@@ -28,6 +28,7 @@ type InputPayload = {
   smoking?: string;
   workout_frequency?: string | null;
   photo_paths?: string[];
+  photo_replacements?: unknown;
   consent_fake_info?: boolean;
   consent_no_show?: boolean;
   consent_fee?: boolean;
@@ -322,14 +323,27 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "사진 업로드 정보가 올바르지 않습니다. 다시 업로드해주세요." }, { status: 400 });
   }
 
-  const existingPhotoPaths = Array.isArray(currentRes.data.photo_paths)
-    ? currentRes.data.photo_paths
-        .map((path) => normalizePath(path))
-        .filter((path): path is string => typeof path === "string" && path.length > 0)
-        .slice(0, 2)
-    : [];
+  const storedPhotoSlots = Array.isArray(currentRes.data.photo_paths) ? currentRes.data.photo_paths : [];
+  const existingPhotoPaths = storedPhotoSlots.map(normalizePath).filter(Boolean).slice(0, 2);
 
-  const finalPhotoPaths = nextPhotoPaths ?? existingPhotoPaths;
+  let finalPhotoPaths = nextPhotoPaths ?? existingPhotoPaths;
+  if ("photo_replacements" in body) {
+    const replacements = body.photo_replacements;
+    const invalid = () => NextResponse.json({ error: "사진 업로드 정보가 올바르지 않습니다. 다시 업로드해주세요." }, { status: 400 });
+    if ("photo_paths" in body || !Array.isArray(replacements) || replacements.length !== 2) return invalid();
+    // Only this server-read row supplies retained slots. Never compact sparse
+    // legacy slots or accept the client's preview URL as the existing photo.
+    const [first, second] = replacements as unknown[];
+    if ((first === null) === (second === null)) return invalid();
+    const replacement = normalizePath(first === null ? second : first);
+    if (!isOwnedPhotoPath(replacement, user.id)) return invalid();
+    const retained = normalizePath(storedPhotoSlots[first === null ? 0 : 1]);
+    if (!retained) {
+      return NextResponse.json({ error: "유지할 기존 사진을 찾을 수 없어요. 사진 두 장을 모두 선택해 주세요." }, { status: 400 });
+    }
+    if (retained === replacement) return invalid();
+    finalPhotoPaths = first === null ? [retained, replacement] : [replacement, retained];
+  }
   if (finalPhotoPaths.length !== 2) {
     return NextResponse.json({ error: "Exactly two photos are required." }, { status: 400 });
   }

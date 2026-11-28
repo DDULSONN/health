@@ -262,7 +262,11 @@ function DatingOneOnOnePageContent() {
 
   const allConsented = consentFakeInfo && consentNoShow && consentFee && consentPrivacy && consentNoDirectContact;
   const canSubmitForm = isEditMode ? true : Boolean(status?.canWrite);
-  const selectedPhotos = [photoSlotOne, photoSlotTwo].filter((file): file is File => Boolean(file));
+  const photoSlots = [photoSlotOne, photoSlotTwo] as const;
+  const selectedPhotoCount = Number(Boolean(photoSlotOne)) + Number(Boolean(photoSlotTwo));
+  const photoSummary = isEditMode
+    ? selectedPhotoCount ? `사진 ${selectedPhotoCount}장 변경` : "기존 사진 유지"
+    : `사진 ${selectedPhotoCount}장`;
   const writeBlockedMessage = useMemo(() => {
     if (isEditMode || !status || status.canWrite) return "";
     if (!status.phoneVerified || status.reason === "PHONE_NOT_VERIFIED") {
@@ -323,18 +327,20 @@ function DatingOneOnOnePageContent() {
       return "";
     }
     if (step === 4) {
-      for (const [index, file] of selectedPhotos.entries()) {
+      for (const [index, file] of photoSlots.entries()) {
+        if (!file) continue;
         const photoError = getOneOnOnePhotoError(file);
         if (photoError) return `사진 ${index + 1}: ${photoError}`;
       }
-      if ((!isEditMode && selectedPhotos.length !== 2) || (isEditMode && selectedPhotos.length > 0 && selectedPhotos.length !== 2)) {
-        return isEditMode ? "사진을 변경하려면 사진 1과 사진 2를 모두 선택해주세요." : "사진 1과 사진 2를 모두 업로드해주세요.";
+      if (!isEditMode && selectedPhotoCount !== 2) {
+        return "사진 1과 사진 2를 모두 업로드해주세요.";
       }
     }
     return "";
   };
 
   const moveToStep = (nextStep: number) => {
+    if (activeSubmitRef.current) return;
     setError("");
     setFormStep(Math.min(5, Math.max(1, nextStep)));
     scrollToFormTop();
@@ -467,13 +473,20 @@ function DatingOneOnOnePageContent() {
     };
   }, [editId, isEditMode, isLocalPreview, router, supabase, loadAttempt]);
 
-  const handleSlotChange = (slot: 1 | 2, files: FileList | null) => {
-    const picked = files?.[0] ?? null;
-    void photoPreparation.select(slot - 1, picked, (prepared) => {
-      setError("");
-      if (slot === 1) setPhotoSlotOne(prepared);
-      else setPhotoSlotTwo(prepared);
-    });
+  const handleSlotChange = async (slot: 1 | 2, input: HTMLInputElement) => {
+    const picked = input.files?.[0];
+    if (!picked || activeSubmitRef.current) return;
+    try {
+      await photoPreparation.select(slot - 1, picked, (prepared) => {
+        setError("");
+        if (slot === 1) setPhotoSlotOne(prepared);
+        else setPhotoSlotTwo(prepared);
+      });
+    } finally {
+      // Keep the native gallery handle until the asynchronous snapshot has
+      // settled, and don't detach a newer selection that superseded this one.
+      if (input.files?.[0] === picked) input.value = "";
+    }
   };
 
   const clearSlot = (slot: 1 | 2) => {
@@ -535,11 +548,12 @@ function DatingOneOnOnePageContent() {
     let checkingSave = false;
     setSubmitting(true);
     try {
-      const uploadedPaths: string[] = [];
-      if (selectedPhotos.length > 0) {
-        for (const [index, file] of selectedPhotos.entries()) {
+      const uploadedBySlot: [string | null, string | null] = [null, null];
+      if (selectedPhotoCount > 0) {
+        for (const [index, file] of photoSlots.entries()) {
+          if (!file) continue;
           const uploaded = draft.paths.get(file);
-          if (uploaded) { uploadedPaths.push(uploaded); continue; }
+          if (uploaded) { uploadedBySlot[index] = uploaded; continue; }
           setInfo(`사진 ${index + 1} 업로드 중...`);
           const fd = new FormData();
           fd.append("file", file);
@@ -548,10 +562,11 @@ function DatingOneOnOnePageContent() {
           });
           if (uploadDraftRef.current !== draft) return;
           draft.paths.set(file, path);
-          uploadedPaths.push(path);
+          uploadedBySlot[index] = path;
         }
       }
 
+      const [firstUpload, secondUpload] = uploadedBySlot;
       const payload = {
         sex,
         name: name.trim(),
@@ -564,7 +579,8 @@ function DatingOneOnOnePageContent() {
         preferred_partner_text: preferredPartnerText.trim(),
         smoking,
         workout_frequency: workoutFrequency || null,
-        ...(uploadedPaths.length > 0 ? { photo_paths: uploadedPaths } : {}),
+        ...(firstUpload && secondUpload ? { photo_paths: [firstUpload, secondUpload] }
+          : isEditMode && (firstUpload || secondUpload) ? { photo_replacements: uploadedBySlot } : {}),
         consent_fake_info: consentFakeInfo,
         consent_no_show: consentNoShow,
         consent_fee: consentFee,
@@ -884,17 +900,17 @@ function DatingOneOnOnePageContent() {
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-black text-neutral-900">사진 2장</p>
-                  <span className="text-xs font-bold text-neutral-400">{isEditMode && selectedPhotos.length === 0 ? "기존 사진 유지" : `${selectedPhotos.length}/2 선택`}</span>
+                  <span className="text-xs font-bold text-neutral-400">{isEditMode ? photoSummary : `${selectedPhotoCount}/2 선택`}</span>
                 </div>
-                <p className="mt-2 text-sm leading-6 text-neutral-500">얼굴이 잘 보이는 사진을 한 장씩 선택해주세요.</p>
+                <p className="mt-2 text-sm leading-6 text-neutral-500">{isEditMode ? "바꿀 사진만 골라 주세요. 나머지 사진은 그대로 유지돼요." : "얼굴이 잘 보이는 사진을 한 장씩 선택해주세요."}</p>
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   {[{ slot: 1 as const, file: photoSlotOne }, { slot: 2 as const, file: photoSlotTwo }].map(({ slot, file }) => (
                     <label key={slot} className="flex aspect-[4/5] cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-neutral-300 bg-neutral-50 px-3 text-center">
                       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-xl text-neutral-500 shadow-sm">+</span>
                       <span className="mt-3 text-sm font-black text-neutral-700">사진 {slot}</span>
                       <span className="mt-1 max-w-full truncate text-xs text-neutral-400">{file ? file.name : "눌러서 선택"}</span>
-                      <input type="file" accept={DATING_PHOTO_ACCEPT} disabled={submitting} onChange={(e) => { handleSlotChange(slot, e.target.files); e.currentTarget.value = ""; }} className="sr-only" />
-                      {file && <button type="button" onClick={(e) => { e.preventDefault(); clearSlot(slot); }} className="mt-3 text-xs font-black text-rose-600 underline">선택 취소</button>}
+                      <input type="file" accept={DATING_PHOTO_ACCEPT} disabled={submitting} onChange={(e) => void handleSlotChange(slot, e.currentTarget)} className="sr-only" />
+                      {file && <button type="button" disabled={submitting} onClick={(e) => { e.preventDefault(); clearSlot(slot); }} className="mt-3 text-xs font-black text-rose-600 underline">선택 취소</button>}
                     </label>
                   ))}
                 </div>
@@ -902,7 +918,7 @@ function DatingOneOnOnePageContent() {
                 <p className="mt-3 text-xs leading-5 text-neutral-500">사진당 12MB 이하. {HEIC_HELP}</p>
                 {isEditMode && existingPhotoUrls.length > 0 && (
                   <div className="mt-4">
-                    <p className="text-xs text-neutral-500">새 사진을 선택하지 않으면 아래 기존 사진이 유지됩니다.</p>
+                    <p className="text-xs text-neutral-500">현재 저장된 사진</p>
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       {existingPhotoUrls.map((url, idx) => (
                         <a key={`existing-${idx}`} href={url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-neutral-200 bg-white">
@@ -925,14 +941,14 @@ function DatingOneOnOnePageContent() {
                   { step: 1, label: "기본 정보", value: `${name} · ${sex === "male" ? "남자" : "여자"}` },
                   { step: 2, label: "프로필", value: `${birthYear}년생 · ${heightCm}cm · ${job} · ${region}` },
                   { step: 3, label: "소개", value: `${introText}\n강점: ${strengthsText}\n원하는 상대: ${preferredPartnerText}` },
-                  { step: 4, label: "생활과 사진", value: `${smokingLabel(smoking)} · ${workoutLabel((workoutFrequency || null) as CardItem["workout_frequency"])} · ${isEditMode && selectedPhotos.length === 0 ? "기존 사진 유지" : `사진 ${selectedPhotos.length}장`}` },
+                  { step: 4, label: "생활과 사진", value: `${smokingLabel(smoking)} · ${workoutLabel((workoutFrequency || null) as CardItem["workout_frequency"])} · ${photoSummary}` },
                 ].map((item) => (
                   <div key={item.step} className="flex items-start gap-3 px-4 py-4">
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-black text-neutral-400">{item.label}</p>
                       <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-neutral-800">{item.value}</p>
                     </div>
-                    <button type="button" onClick={() => moveToStep(item.step)} className="shrink-0 rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-black text-neutral-600">수정</button>
+                    <button type="button" disabled={submitting} onClick={() => moveToStep(item.step)} className="shrink-0 rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-black text-neutral-600">수정</button>
                   </div>
                 ))}
               </div>

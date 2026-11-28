@@ -89,6 +89,7 @@ const unitFiles = [
   'check-open-card-profile-reuse-mail.cjs',
   'check-dating-photo-preparation.cjs',
   'check-dating-photo-upload.cjs',
+  'check-dating-1on1-photo-slots.cjs',
   'check-dating-trust-ux.cjs',
   'check-dating-1on1-recommendations.cjs',
   'check-dating-1on1-repeat-rotation-sql.cjs',

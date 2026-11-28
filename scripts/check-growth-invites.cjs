@@ -16,9 +16,9 @@ const baselines = {
  // First-use presentation reviewed against 550ef281. Existing handlers are pinned
  // by check-onboarding-polish; draft, error/retry and signup journeys use real-page browser tests.
  'app/onboarding/dating/page.tsx': '63dfc19bb7f2a140fd3c4c0c61ee6ea945b702b8fb4ffef846f0c8341c416c03',
- // Explicit confirmation and bounded, resumable photo uploads are covered by
- // check-dating-1on1-photo-recovery-browser; save/analytics pinned below.
- 'app/dating/1on1/page.tsx': 'beca4fecf969f8a9052b4b10ad2e32e9c2b3c2481f5b1bfd89ce28f4b466d9fa',
+ // Explicit confirmation, deferred native-file reset, and both full and
+ // per-slot uploads are covered by check-dating-1on1-photo-recovery-browser.
+ 'app/dating/1on1/page.tsx': '65e411710ac655913dd25044bcf92f5e00265bc47e1f53c9808cc916a26a984d',
  // Bounded raw/lite/blur upload and error text; save-after-all-upload contract
  // and unchanged-photo preservation exercised by check-dating-trust-ux-browser.cjs.
  'app/community/dating/cards/new/page.tsx': '578f51961a523fcc40bb18e4a48e01be7a0f733c3b253611a1a5695c19e40530',
@@ -135,5 +135,5 @@ test('reviewed save/upload/edit/analytics handler stays pinned', () => {
  const start = source.indexOf('  const handleSubmit =');
  const end = source.indexOf('\n  const returnTo =', start);
  assert.ok(start > 0 && end > start);
- assert.equal(hash(source.slice(start, end)), '8f35869bf6929b0ec2581c4f2859e0036fdd8d8b9791beccc04ffe345a395c01');
+ assert.equal(hash(source.slice(start, end)), '4da564e745c3ccdefd7deb2a34427baf7552f826c36c45cfff81d672ab1a0683');
 });

@@ -22,14 +22,18 @@ async function main() {
   let browser, passed = 0;
   try {
     browser = await chromium.launch({ headless: true });
-    for (const width of [360, 1280]) for (const scenario of ['network', 'too-large']) {
+    const scenarios = process.argv.includes('--one-slot') ? ['one-slot'] : ['network', 'too-large', 'one-slot'];
+    for (const width of [360, 1280]) for (const scenario of scenarios) {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
       const page = await context.newPage();
       page.setDefaultTimeout(15_000);
       const errors = [], uploads = [], saves = [], unexpected = [];
       const counts = { first: 0, second: 0 };
       const failedSecondRequests = scenario === 'network' ? 0 : 1;
-      const editCard = scenario === 'network' ? { ...card, status: 'rejected', admin_tags: ['one_on_one_user_deleted'] } : card;
+      const replacingOne = scenario === 'one-slot';
+      const replacingSlot = width === 360 ? 'second' : 'first';
+      const archived = scenario === 'network' || (replacingOne && width === 360);
+      const editCard = archived ? { ...card, status: 'rejected', admin_tags: ['one_on_one_user_deleted'] } : card;
       let failSecond = true;
       page.on('pageerror', error => errors.push(error.message));
       const failure = /사진 2\s*[:·]/;
@@ -42,6 +46,22 @@ async function main() {
         document.addEventListener('submit', event => {
           window.photoFormSubmissions.push(event.submitter?.textContent ?? null);
         }, true);
+      });
+      if (replacingOne) await context.addInitScript(() => {
+        const originalRead = File.prototype.arrayBuffer;
+        window.photoPickerFixture = [];
+        File.prototype.arrayBuffer = async function () {
+          const picker = [...document.querySelectorAll('input[type="file"]')]
+            .find(input => input.files?.[0] === this);
+          if (!picker) return originalRead.call(this);
+          // A device-backed handle can remain lazy until the async read settles.
+          await new Promise(resolve => setTimeout(resolve, 30));
+          const bytes = await originalRead.call(this);
+          const retainedUntilRead = picker.files?.[0] === this;
+          window.photoPickerFixture.push(retainedUntilRead);
+          if (!retainedUntilRead) throw new DOMException('Fixture picker released before read', 'NotReadableError');
+          return bytes;
+        };
       });
       if (scenario === 'network') await context.addInitScript(() => {
         const originalFetch = window.fetch;
@@ -103,10 +123,20 @@ async function main() {
         await next().click();
         const photoInputs = page.locator('input[type="file"]');
         assert.equal(await photoInputs.count(), 2);
-        await photoInputs.nth(0).setInputFiles({ name: 'first.png', mimeType: 'image/png', buffer: smaller });
-        await photoInputs.nth(1).setInputFiles({ name: 'second.png', mimeType: 'image/png', buffer: larger });
-        await page.getByText('first.png', { exact: true }).waitFor();
-        await page.getByText('second.jpg', { exact: true }).waitFor();
+        if (!replacingOne || replacingSlot === 'first') {
+          await photoInputs.nth(0).setInputFiles({ name: 'first.png', mimeType: 'image/png', buffer: smaller });
+        }
+        if (!replacingOne || replacingSlot === 'second') {
+          await photoInputs.nth(1).setInputFiles({ name: 'second.png', mimeType: 'image/png', buffer: larger });
+        }
+        if (!replacingOne || replacingSlot === 'first') await page.getByText('first.png', { exact: true }).waitFor();
+        if (!replacingOne || replacingSlot === 'second') await page.getByText('second.jpg', { exact: true }).waitFor();
+        if (replacingOne) {
+          const retainedIndex = replacingSlot === 'first' ? 1 : 0;
+          assert.equal(await page.getByAltText(`기존 사진 ${retainedIndex + 1}`, { exact: true }).getAttribute('src'), original[retainedIndex]);
+          assert.deepEqual(await page.evaluate(() => window.photoPickerFixture), [true], 'temporary photo handle is kept until the async read finishes');
+          assert.equal(await photoInputs.nth(1 - retainedIndex).inputValue(), '', 'same photo can be picked again after preparation');
+        }
         if (scenario === 'network') {
           // Mock the unreadable temporary File object an iCloud/webview picker
           // can return, not the actual photo or device. A failed replacement
@@ -130,6 +160,24 @@ async function main() {
         assert.deepEqual(uploads, []);
         assert.deepEqual(saves, []);
         await save().click();
+        if (replacingOne) {
+          await page.waitForFunction(() => window.fixtureRedirect === '/mypage');
+          assert.deepEqual(uploads.map(upload => upload.slot), [replacingSlot], 'only the explicitly replaced slot is uploaded');
+          assert.equal(saves.length, 1, 'one explicit save, without emitting the other photo');
+          assert.equal(saves[0].id, card.id);
+          assert.equal(saves[0].intro_text, draftIntro);
+          assert.deepEqual(saves[0].photo_replacements, replacingSlot === 'first'
+            ? [serverPath('first'), null] : [null, serverPath('second')]);
+          assert.equal('photo_paths' in saves[0], false);
+          assert.equal('status' in saves[0], false);
+          assert.equal('admin_tags' in saves[0], false);
+          assert.equal(await page.evaluate(() => window.photoFormSubmissions.length), 1);
+          if (archived) await page.getByText(/프로필은 계속 내려간 상태이며/).waitFor();
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
+          passed += 1;
+          continue;
+        }
         const alert = page.getByRole('alert');
         await alert.waitFor();
         const message = await alert.innerText();
