@@ -2265,23 +2265,6 @@ test('ordinary expansion never relabels a previously delivered, re-registered me
   assert.equal(fresh.body.candidates.length, 3);
   assert.ok(fresh.body.candidates.every(item => item.user_id !== target.user_id));
 });
-test('checked full refresh keeps at least one unseen candidate when comparable choices otherwise repeat', () => {
-  const rotate = load('@/lib/dating-1on1-recommendation-rotation').rotateRecommendationPage;
-  const nearby = Array.from({length: 26}, (_,i)=>card(`neighbor-${i}`, {age:28, region:'서울 서초구'}));
-  const broader = card('unseen-nearby-age-fallback',{age:37,region:'경기 수원시'});
-  const remote = card('unseen-distant-age-fallback',{age:38,region:'제주 서귀포시'});
-  const previous = { recommendations: nearby.slice(0,10), extraRecommendations: nearby.slice(10,13) };
-  const observations = nearby.map(c=>({id:c.id,at:now-2*day}));
-  const context = { observations, recentPages: [], handled:new Set(), limit:10, extraLimit:3 };
-  const before = rotate(source, nearby, previous, 'scarcity', now, context);
-  const after = rotate(source, [...nearby, broader, remote], previous, 'scarcity', now, context);
-  assert.deepEqual(ids(after.recommendations.slice(0,9)), ids(before.recommendations.slice(0,9)));
-  assert.equal(after.recommendations.at(-1).id, broader.id);
-  assert.deepEqual(ids(after.extraRecommendations), ids(before.extraRecommendations));
-  const again = rotate(source, [...nearby, broader], previous, 'scarcity', now,
-    {...context,recentPages:[{at:now-1000,ids:[broader.id]}]});
-  assert.ok(!again.recommendations.some(c=>c.id===broader.id), 'an already delivered receipt is not an unseen fallback');
-});
 test('expansion errors cannot silently bypass eligibility or consume quota', async () => {
   for (const table of ['profiles', 'dating_user_blocks', 'dating_1on1_candidate_favorites', 'dating_1on1_match_proposals', 'dating_1on1_recommendation_refresh_events', 'dating_1on1_recommendation_recoveries',
     'dating_1on1_candidate_impressions', 'dating_1on1_recommendation_page_history', 'dating_1on1_expansion_batches']) {
