@@ -142,5 +142,13 @@ export function rotateRecommendationPage<T extends RecommendationCandidate>(
   // Recent canceled/skipped requests are not a safety block. Treat them as a
   // ranking hint here too, instead of permanently trapping extras in 3 cards.
   const extraRecommendations = select(candidates.filter(c => !mainIds.has(c.id) && meta(c).ageMatch), context.extraLimit);
+  // If all selected people were already delivered, use at most one main slot
+  // for an unseen adult outside the usual fit bands. Leave all other choices
+  // unchanged. This runs only on a new, explicitly requested saved page.
+  if (priorIds.size > 0 && recommendations.length > 0 &&
+    ![...recommendations, ...extraRecommendations].some(c => meta(c).fresh)) {
+    const unseen = fair(candidates.filter(c => meta(c).fresh))[0];
+    if (unseen) recommendations[recommendations.length - 1] = unseen;
+  }
   return { recommendations, extraRecommendations };
 }

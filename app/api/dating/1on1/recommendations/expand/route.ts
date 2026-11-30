@@ -62,11 +62,13 @@ export async function POST(req: Request) {
     let result = await response.json();
     if (result.source_card_id !== sourceId || !Array.isArray(result.candidates)) return reply({ error: "현재 사용 중인 프로필을 다시 불러와 주세요." }, 409);
     if (!validIds(result.candidates.map((candidate: { id?: string } | null) => candidate?.id))) return unavailable();
-    // Count may change between the preview and the tap. Never use up the
-    // existing daily expansion when winter stock is gone or no longer relevant.
-    if (winter && (result.repeated !== true || !result.candidates.length)) {
+    // A fresh empty ordinary lookup leaves today's batch unused, just as a
+    // winter preview that no longer qualifies does. Never unlock/refill a
+    // stored batch here, even when all of its candidates became unavailable.
+    if ((winter && result.repeated !== true) || (!batch && !result.candidates.length)) {
       if (getKstDateString() !== day) return reply({ error: "날짜가 바뀌었어요. 추가 후보를 다시 확인해 주세요." }, 409);
-      return reply({ source_card_id: sourceId, day_key: day, candidates: [], impression_ticket: null, expires_at: expiresAt(day) });
+      return reply({ source_card_id: sourceId, day_key: day, candidates: [], impression_ticket: null,
+        expires_at: expiresAt(day), ...(!winter ? { claimed: false } : {}) });
     }
     if (!batch) {
       const ids = result.candidates.map((candidate: { id: string }) => candidate.id);

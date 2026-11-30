@@ -54,6 +54,7 @@ const unitFiles = [
   'check-dating-read-recovery.cjs',
   'check-dating-expansion-mail.cjs',
   'check-dating-1on1-expansion.cjs',
+  'check-dating-1on1-scarcity-ranking.cjs',
   'check-winter-candidate-alerts.cjs',
   'check-signed-image-optimization.cjs',
   'check-signup-stories.cjs',

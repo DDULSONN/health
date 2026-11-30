@@ -1911,7 +1911,10 @@ function allCandidates(body) {
 }
 
 async function runExpansion(tables, snapshotIds, intercept) {
-  const db = mockDatabase(tables, intercept);
+  const db = mockDatabase({
+    dating_1on1_recommendation_pages: [], dating_1on1_recommendation_page_history: [],
+    dating_1on1_single_candidate_swaps: [], ...tables,
+  }, intercept);
   const response = await createLoader({}, now)('@/lib/dating-1on1-recommendation-service')
     .loadOneOnOneRecommendations(db, { id: 'user-source' }, undefined, { candidateIds: snapshotIds });
   return { response, body: await response.json(), calls: db.calls };
@@ -2205,7 +2208,7 @@ for (const size of [0, 3, 10, 13, 14, 16, 80]) test('expansion is additive, read
   }
 });
 for (const mode of ['ban', 'withdrawn', 'hidden', 'favorite', 'user-block', 'reverse-block', 'admin-block',
-  'phone-block', 'contact-block', 'rejected', 'matched', 'old-pending', 'old-activity', 'new-identity', 'phone-unverified']) {
+  'phone-block', 'contact-block', 'rejected', 'matched', 'old-pending', 'new-identity', 'phone-unverified']) {
   test('stored expansion revalidates ' + mode + ' without refilling', async () => {
     const tables = activeFixture(50);
     const first = await runExpansion(tables); assert.equal(first.body.candidates.length, 3);
@@ -2221,7 +2224,6 @@ for (const mode of ['ban', 'withdrawn', 'hidden', 'favorite', 'user-block', 'rev
     if (mode === 'contact-block') tables.dating_contact_blocks = [{ user_id: user, block_type: 'phone', value_hash: load('@/lib/dating-contact-blocks').hashDatingContactBlockValue('phone', tables.profiles[0].phone_e164) }];
     if (mode === 'rejected' || mode === 'matched') tables.dating_1on1_match_proposals = [pair({ candidate_card_id: id, candidate_user_id: user, state: mode === 'rejected' ? 'candidate_rejected' : 'mutual_accepted' })];
     if (mode === 'old-pending') tables.dating_1on1_match_proposals = [pair({ candidate_card_id: id, candidate_user_id: user, source_selected_at: new Date(now - 30 * day).toISOString() })];
-    if (mode === 'old-activity') profile.last_meaningful_activity_at = '2025-01-01';
     if (mode === 'new-identity') tables.dating_1on1_cards.push({ ...row, id: 'new-' + id, created_at: new Date(now - 100).toISOString() });
     if (mode === 'phone-unverified') profile.phone_e164 = null;
     const result = await runExpansion(tables, snapshot);
@@ -2230,8 +2232,59 @@ for (const mode of ['ban', 'withdrawn', 'hidden', 'favorite', 'user-block', 'rev
     assert.ok(result.body.candidates.length <= 2);
   });
 }
+test('ordinary expansion can reach later-age and inactive profiles, in an existing safety pool', async () => {
+  const tables = activeFixture(18);
+  for (const row of tables.dating_1on1_cards.slice(1)) {
+    row.birth_year -= 4;
+    row.region = '경기 수원시';
+  }
+  for (const p of tables.profiles) p.last_meaningful_activity_at = '2025-01-01';
+  const current = await runApi(tables, { atTime: now });
+  const expanded = await runExpansion(tables);
+  assert.equal(expanded.response.status, 200);
+  assert.equal(expanded.body.candidates.length, 3);
+  assert.ok(expanded.body.candidates.every(c => !allCandidates(current.body).some(existing => existing.id === c.id)));
+  const chosen = expanded.body.candidates[0];
+  const snap = ids(expanded.body.candidates);
+  const rechecked = await runExpansion(tables, snap);
+  assert.deepEqual(ids(rechecked.body.candidates), snap);
+  assert.ok(rechecked.calls.every(q => !q.insert && !q.update && !q.delete));
+  const match = await runSelect(tables, { candidateId: chosen.id, atTime: now });
+  assert.equal(match.response.status, 200, 'a broadened but valid candidate may use the unchanged matching flow');
+});
+test('ordinary expansion never relabels a previously delivered, re-registered member as unseen', async () => {
+  const tables = activeFixture(25);
+  const initial = await runExpansion(tables);
+  assert.equal(initial.body.candidates.length, 3);
+  const target = tables.dating_1on1_cards.find(c=>c.id===initial.body.candidates[0].id);
+  const old = { ...target, id: 'archived-expansion-profile', status: 'rejected' };
+  tables.dating_1on1_cards.push(old);
+  tables.dating_1on1_expansion_batches = [{ user_id: 'user-source', day_key: load('@/lib/weekly').getKstDateString(new Date(now - 2 * day)), candidate_ids: [old.id] }];
+  const fresh = await runExpansion(tables);
+  assert.equal(fresh.response.status, 200);
+  assert.equal(fresh.body.candidates.length, 3);
+  assert.ok(fresh.body.candidates.every(item => item.user_id !== target.user_id));
+});
+test('checked full refresh keeps at least one unseen candidate when comparable choices otherwise repeat', () => {
+  const rotate = load('@/lib/dating-1on1-recommendation-rotation').rotateRecommendationPage;
+  const nearby = Array.from({length: 26}, (_,i)=>card(`neighbor-${i}`, {age:28, region:'서울 서초구'}));
+  const broader = card('unseen-nearby-age-fallback',{age:37,region:'경기 수원시'});
+  const remote = card('unseen-distant-age-fallback',{age:38,region:'제주 서귀포시'});
+  const previous = { recommendations: nearby.slice(0,10), extraRecommendations: nearby.slice(10,13) };
+  const observations = nearby.map(c=>({id:c.id,at:now-2*day}));
+  const context = { observations, recentPages: [], handled:new Set(), limit:10, extraLimit:3 };
+  const before = rotate(source, nearby, previous, 'scarcity', now, context);
+  const after = rotate(source, [...nearby, broader, remote], previous, 'scarcity', now, context);
+  assert.deepEqual(ids(after.recommendations.slice(0,9)), ids(before.recommendations.slice(0,9)));
+  assert.equal(after.recommendations.at(-1).id, broader.id);
+  assert.deepEqual(ids(after.extraRecommendations), ids(before.extraRecommendations));
+  const again = rotate(source, [...nearby, broader], previous, 'scarcity', now,
+    {...context,recentPages:[{at:now-1000,ids:[broader.id]}]});
+  assert.ok(!again.recommendations.some(c=>c.id===broader.id), 'an already delivered receipt is not an unseen fallback');
+});
 test('expansion errors cannot silently bypass eligibility or consume quota', async () => {
-  for (const table of ['profiles', 'dating_user_blocks', 'dating_1on1_candidate_favorites', 'dating_1on1_match_proposals', 'dating_1on1_recommendation_refresh_events', 'dating_1on1_recommendation_recoveries']) {
+  for (const table of ['profiles', 'dating_user_blocks', 'dating_1on1_candidate_favorites', 'dating_1on1_match_proposals', 'dating_1on1_recommendation_refresh_events', 'dating_1on1_recommendation_recoveries',
+    'dating_1on1_candidate_impressions', 'dating_1on1_recommendation_page_history', 'dating_1on1_expansion_batches']) {
     const result = await runExpansion(activeFixture(20), undefined, q => q.table === table ? { data: null, error: { code: 'XX000', message: 'test failure' } } : null);
     assert.ok(result.response.status >= 400, table); assert.equal(result.body.candidates, undefined);
     assert.ok(result.calls.every(q => !q.insert && !q.update && !q.delete));

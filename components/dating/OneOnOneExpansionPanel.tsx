@@ -12,7 +12,7 @@ type Candidate = {
   intro_text?: string | null; strengths_text?: string | null; preferred_partner_text?: string | null;
   photo_signed_urls: string[];
 };
-type Payload = { source_card_id: string; day_key: string; expires_at: string; candidates: Candidate[]; impression_ticket?: string | null };
+type Payload = { source_card_id: string; day_key: string; expires_at: string; candidates: Candidate[]; impression_ticket?: string | null; claimed?: boolean };
 type WinterPreview = { source_card_id: string; day_key: string; count: number; repeated: boolean; claimed: boolean };
 const expandApi = "/api/dating/1on1/recommendations/expand";
 const winterAnchor = "one-on-one-winter-candidates";
@@ -29,6 +29,7 @@ function validPayload(value: unknown, source: string): value is Payload {
   return p.source_card_id === source && typeof p.day_key === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.day_key) &&
     typeof p.expires_at === "string" && Date.parse(p.expires_at) > Date.now() &&
     Array.isArray(p.candidates) && p.candidates.length <= 3 &&
+    (p.claimed === undefined || (p.claimed === false && p.candidates.length === 0)) &&
     new Set(p.candidates.map(c => c?.id)).size === p.candidates.length && p.candidates.every(c => c &&
       typeof c.id === "string" && c.id !== source && typeof c.name === "string" && typeof c.region === "string" && typeof c.job === "string" &&
       (c.age === null || (typeof c.age === "number" && Number.isFinite(c.age))) &&
@@ -189,11 +190,15 @@ export default function OneOnOneExpansionPanel({ enabled, sourceCardId, revision
       {busy ? "후보 확인 중…" : open ? "추가 후보 접기" : "후보 넓혀보기"}<span aria-hidden="true">{open ? "−" : "+"}</span>
     </button>
     {open && <div className="mt-2">
-      <p className="text-[11px] leading-5 text-neutral-500">{mode === "winter" ? "최근 노출 기록을 기준으로, 희망 나이대에 맞는 근처 후보만 보여드려요." : "나이 기준은 그대로, 가까운 활동 후보부터 최대 3명. 부족하면 인접 지역까지 살펴봐요."}</p>
+      <p className="text-[11px] leading-5 text-neutral-500">{mode === "winter" ? "최근 노출 기록을 기준으로, 희망 나이대에 맞는 근처 후보만 보여드려요." : "아직 안 본 분부터 최대 3명 보여드려요. 필요하면 나이대와 지역을 넓혀 찾고, 최근 활동이 없는 분도 포함해요."}</p>
       <p className="text-[11px] leading-5 text-neutral-500">오늘 확인한 목록은 유지되며, 새로고침 횟수는 사용하지 않아요.</p>
       {busy && <p role="status" className="mt-2 text-xs text-neutral-500">추가 후보를 확인하고 있어요.</p>}
       {error && <div role="alert" className="mt-2 text-xs leading-5 text-rose-700">{error}<button type="button" className="ml-2 min-h-11 underline" onClick={() => { setMode(null); setError(""); }}>닫고 다시 시도</button></div>}
-      {data?.candidates.length === 0 && <p role="status" className="mt-2 rounded-xl bg-neutral-50 p-3 text-xs leading-5 text-neutral-600">{mode === "winter" ? "지금은 조건에 맞는 새 후보가 없어요. 새로고침 횟수는 그대로예요." : "오늘 더 보여드릴 후보가 없어요. 차단·매칭 진행 등으로 확인 가능한 후보가 줄어들 수 있어요."}</p>}
+      {data?.candidates.length === 0 && <p role="status" className="mt-2 rounded-xl bg-neutral-50 p-3 text-xs leading-5 text-neutral-600">{mode === "winter"
+        ? "지금은 조건에 맞는 새 후보가 없어요. 새로고침 횟수는 그대로예요."
+        : data.claimed === false
+          ? "지금은 더 보여드릴 후보가 없어요. 오늘 추가 후보 열기는 사용되지 않아 나중에 다시 확인할 수 있어요."
+          : "오늘 더 보여드릴 후보가 없어요. 차단·매칭 진행 등으로 확인 가능한 후보가 줄어들 수 있어요."}</p>}
       <div className="mt-2 space-y-3">{data?.candidates.map(candidate => <CandidateImpression as="article" key={candidate.id} ticket={data.impression_ticket} candidateId={candidate.id} className="min-w-0 break-words rounded-xl border border-neutral-200 bg-white p-3">
         <p className="text-sm font-semibold text-neutral-900">{candidate.name} / {candidate.age ?? "-"}세 / {candidate.region}</p>
         <p className="mt-1 text-xs text-neutral-500">{candidate.height_cm ?? "-"}cm / {candidate.job}</p>

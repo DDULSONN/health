@@ -189,9 +189,12 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
   const nowMs = refreshPlan ? Date.parse(refreshPlan.at) : singleRefresh ? Date.parse(singleRefresh.plannedAt) : Date.now();
   const availabilityOnly = singleRefresh?.mode === "availability";
   const winter = expansion?.winter;
+  const isNewExpansion = Boolean(expansion && !expansion.candidateIds);
   const staleSingle = () => NextResponse.json({ code: "SINGLE_REFRESH_STALE", error: "추천 목록이 달라졌어요. 다시 불러와 주세요." }, { status: 409 });
   const unavailableSingle = () => NextResponse.json({ code: "SINGLE_REFRESH_UNAVAILABLE", error: "새 후보를 잠시 확인하지 못했어요." }, { status: 503 });
   const unavailableWinter = () => NextResponse.json({ code: "WINTER_UNAVAILABLE", error: "겨울 후보를 잠시 확인하지 못했어요." }, { status: 503 });
+  const unavailableExpansion = () => winter ? unavailableWinter()
+    : NextResponse.json({ error: "새 후보 이력을 확인하지 못했어요. 다시 시도해 주세요." }, { status: 503 });
   let ownRows: RecommendationCardRow[];
   let candidateRows: RecommendationCardRow[];
   let profiles: Awaited<ReturnType<typeof fetchRecommendationProfiles>>;
@@ -258,7 +261,8 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
   ]);
   const singleSwaps = singleSwapRead?.kind === "ready" ? singleSwapRead.rows : null;
   if (singleRefresh && (!singleSwaps || !impressionResult?.available || !Number.isFinite(nowMs))) return unavailableSingle();
-  if (winter && (!singleSwaps || !impressionResult?.available || !savedPageResult?.available || !recentPages)) return unavailableWinter();
+  if (isNewExpansion && (!singleSwaps || !impressionResult?.available || !savedPageResult?.available || !recentPages))
+    return unavailableExpansion();
   if (refreshPlan && !refreshPlan.partialRepair && (singleSwapRead?.kind === "error" ||
     (singleSwapRead?.kind === "ready" && !savedPageResult?.available))) {
     return NextResponse.json({ error: "최근 후보 교체 기록을 확인하지 못했어요. 새로고침 횟수는 그대로예요." }, { status: 503 });
@@ -423,13 +427,13 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
   // Treat receipts of recommendations already shown anywhere, not only browser
   // impression acknowledgements, as exposure. Resolve historical cards to stable
   // member IDs so re-registering a photo/profile cannot become a new person.
-  const winterExposedUsers = new Set<string>();
-  if (winter) {
-    if (!hiddenCandidates.available) return unavailableWinter();
+  const expansionExposedUsers = new Set<string>();
+  if (isNewExpansion) {
+    if (!hiddenCandidates.available) return unavailableExpansion();
     try {
       const history = await admin.from(EXPANSION_TABLE).select("candidate_ids,day_key").eq("user_id", user.id)
         .gte("day_key", getKstDateString(new Date(nowMs - 30 * 86400000))).lt("day_key", adminRecommendationDate).limit(31);
-      if (history.error) return unavailableWinter();
+      if (history.error) return unavailableExpansion();
       const delivered = new Map<string, number>();
       const record = (ids: readonly string[], at: number) => { for (const id of ids) delivered.set(id, at); };
       for (const page of recentPages ?? []) record(page.ids, page.at);
@@ -438,14 +442,14 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       for (const row of history.data ?? []) record(row.candidate_ids, Date.parse(`${row.day_key}T00:00:00+09:00`));
       for (const swap of singleSwaps ?? []) {
         record([swap.from_candidate_card_id], Date.parse(swap.created_at));
-        winterExposedUsers.add(swap.to_candidate_user_id);
+        expansionExposedUsers.add(swap.to_candidate_user_id);
       }
       const { owners } = await resolvePreviouslyDeliveredUsers(admin, delivered, candidateUniverse);
-      for (const userId of owners.values()) winterExposedUsers.add(userId);
-      for (const row of impressionResult?.rows ?? []) winterExposedUsers.add(row.candidate_user_id);
-      for (const userId of handledUserIds) winterExposedUsers.add(userId);
+      for (const userId of owners.values()) expansionExposedUsers.add(userId);
+      for (const row of impressionResult?.rows ?? []) expansionExposedUsers.add(row.candidate_user_id);
+      for (const userId of handledUserIds) expansionExposedUsers.add(userId);
     } catch {
-      return unavailableWinter();
+      return unavailableExpansion();
     }
   }
 
@@ -655,8 +659,9 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
     const winterRepeated = winter ? getOneOnOneNewCandidateNotice({ source: sourceCard,
       visible: recommendations.filter(notHidden), observations, pageAt, nowMs }) != null : false;
     const expansionCandidates = winter
-      ? winterRepeated ? selectWinterExpansionCandidates(sourceCard, expansionPool, expansionExclusions, winterExposedUsers, nowMs) : []
-      : expansion ? selectExpansionCandidates(sourceCard, expansionPool, expansionExclusions, adminRecommendationDate, nowMs, expansion.candidateIds) : [];
+      ? winterRepeated ? selectWinterExpansionCandidates(sourceCard, expansionPool, expansionExclusions, expansionExposedUsers, nowMs) : []
+      : expansion ? selectExpansionCandidates(sourceCard, expansionPool.filter(card => !expansionExposedUsers.has(card.user_id)),
+        expansionExclusions, adminRecommendationDate, nowMs, expansion.candidateIds, { allowScarcityFallback: true }) : [];
 
     return {
       source_card_id: sourceCard.id,

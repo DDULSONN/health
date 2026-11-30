@@ -155,10 +155,24 @@ test('route persists only server-selected IDs and KST day; no refresh/payment RP
   assert.equal(r.body.expires_at, '2026-10-09T15:00:00.000Z');
   assert.equal(r.body.candidates[0].name, '한글 후보');
 });
+test('a fresh ordinary search with no eligible candidates leaves the daily expansion unused', async () => {
+  const zero = { serviceBody: { source_card_id: sourceId, candidates: [], impression_ticket: 'must-not-be-returned' } };
+  const r = await routeFixture(zero);
+  assert.equal(r.response.status, 200);
+  assert.equal(r.response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(r.body, { source_card_id: sourceId, day_key: day, candidates: [], impression_ticket: null,
+    expires_at: '2026-10-09T15:00:00.000Z', claimed: false });
+  assert.deepEqual(r.plans, [{ candidateIds: undefined }]);
+  assert.deepEqual(r.calls, [['read'], ['user_id', ownerId], ['day_key', day]]);
+  const midnight = await routeFixture({ ...zero, midnight: true });
+  assert.equal(midnight.response.status, 409);
+  assert.equal(midnight.calls.some(c => c[0] === 'rpc'), false);
+});
 test('repeat, empty and concurrent-winner batches are revalidated without replacing', async () => {
   for (const candidate_ids of [[], [candidateId]]) {
     const r = await routeFixture({ saved: { source_card_id: sourceId, day_key: day, candidate_ids } });
     assert.deepEqual(r.plans, [{ candidateIds: candidate_ids }]); assert.equal(r.calls.some(c => c[0] === 'rpc'), false);
+    assert.equal(r.body.claimed, undefined, 'an immutable legacy batch is not reopened');
   }
   const r = await routeFixture({ rpcResult: { data: [{ source_card_id: sourceId, day_key: day, candidate_ids: [otherId] }], error: null } });
   assert.deepEqual(r.plans, [{ candidateIds: undefined }, { candidateIds: [otherId] }]);

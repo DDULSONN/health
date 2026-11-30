@@ -1,5 +1,6 @@
 import { getRegionDistanceMeta } from "@/lib/region-distance";
 import { isCandidateInSourceAgeRange, isRecentlyHandledCandidate, sortCandidatesForSource, type RecommendationCandidate } from "@/lib/dating-1on1-recommendations";
+import { isSingleCandidateBestFitAllowed, rankSingleCandidateAlternatives } from "@/lib/dating-1on1-best-fit";
 
 export const EXPANSION_LIMIT = 3;
 export const EXPANSION_TABLE = "dating_1on1_expansion_batches";
@@ -16,23 +17,49 @@ export function isExpansionEnabled(userId: string, percentage = process.env.DATI
   return (hash >>> 0) % 100 < amount;
 }
 
-export function selectExpansionCandidates<T extends RecommendationCandidate>(
-  source: RecommendationCandidate, candidates: T[], excludedIds: Set<string>,
+type ExpansionCandidate = RecommendationCandidate & { user_id: string };
+
+export function selectExpansionCandidates<T extends ExpansionCandidate>(
+  source: ExpansionCandidate, candidates: T[], excludedIds: ReadonlySet<string>,
   day: string, now: number, snapshotIds?: readonly string[],
+  { allowScarcityFallback = false }: { allowScarcityFallback?: boolean } = {},
 ): T[] {
-  const eligible = candidates.filter(candidate => {
-    if (candidate.id === source.id || candidate.sex === source.sex || excludedIds.has(candidate.id) ||
-        !isCandidateInSourceAgeRange(source, candidate) || isRecentlyHandledCandidate(candidate, now)) return false;
+  // The recommendation service supplies only members who have passed its
+  // active-profile, phone, matching, block, hide and prior-delivery checks.
+  // Widen ranking preferences only, not eligibility or visit history.
+  const safe = candidates.filter(candidate => {
+    const createdAt = Date.parse(candidate.created_at);
+    return isSingleCandidateBestFitAllowed(source, candidate) && !excludedIds.has(candidate.id) &&
+      Number.isFinite(createdAt) && createdAt <= now && !isRecentlyHandledCandidate(candidate, now);
+  });
+  const strict = safe.filter(candidate => {
+    if (!isCandidateInSourceAgeRange(source, candidate)) return false;
     const distance = getRegionDistanceMeta(source.region, candidate.region).distanceKm;
     const activity = Math.max(Date.parse(candidate.last_active_at ?? "") || 0, Date.parse(candidate.created_at) || 0);
     return distance != null && distance <= 180 && activity <= now && activity >= now - 7 * 86400000;
   });
+  const uniqueMembers = (rows: T[]) => {
+    const users = new Set<string>();
+    const picked: T[] = [];
+    for (const card of rows) {
+      if (users.has(card.user_id)) continue;
+      users.add(card.user_id);
+      picked.push(card);
+      if (picked.length >= EXPANSION_LIMIT) break;
+    }
+    return picked;
+  };
   if (snapshotIds) {
-    const byId = new Map(eligible.map(candidate => [candidate.id, candidate]));
-    // Never refill a consumed daily batch when someone is blocked, matched or removed.
-    return [...new Set(snapshotIds)].slice(0, EXPANSION_LIMIT).flatMap(id => byId.get(id) ?? []);
+    const byId = new Map((allowScarcityFallback ? safe : strict).map(candidate => [candidate.id, candidate]));
+    // A widened receipt still revalidates every ID. Keep order and never refill
+    // a consumed daily batch when someone is blocked, matched or removed.
+    return uniqueMembers([...new Set(snapshotIds)].slice(0, EXPANSION_LIMIT).flatMap(id => byId.get(id) ?? []));
   }
-  return sortCandidatesForSource(source, eligible, `expansion:${day}`, now).slice(0, EXPANSION_LIMIT);
+  const preferred = uniqueMembers(sortCandidatesForSource(source, strict, `expansion:${day}`, now));
+  if (!allowScarcityFallback || preferred.length >= EXPANSION_LIMIT) return preferred;
+  const fallback = rankSingleCandidateAlternatives(source, safe,
+    new Set(preferred.map(card => card.user_id)), new Set());
+  return uniqueMembers([...preferred, ...fallback]);
 }
 
 export function isWinterExpansionEnabled(userId: string) {
