@@ -311,9 +311,47 @@ function withoutProfileReadRecoveryView(source) {
   }
   return source;
 }
+function withoutPrimaryRefreshPlacement(source) {
+  const changes = [
+    [`  // A single valid source can have a shortcut immediately above the fold. For
+  // multiple profiles, keep each refresh next to the list it actually changes.
+  const onlyGroup = recommendationGroups.length === 1 ? recommendationGroups[0] : null;
+  const primaryRefreshGroup = viewerLoggedIn && !shortcutsDisabled && !profileError && !recommendationsLoading &&
+    !recommendationsError && !targetMatchId && !focusIncomingRequests && onlyGroup?.source_card_id &&
+    activeCards.some(card => card.id === onlyGroup.source_card_id) ? onlyGroup : null;
+`, ''],
+    [`  function renderRefreshControl(group: OneOnOneRecommendationGroup) {
+    const sourceCardId = String(group.source_card_id ?? "");
+    const refreshing = refreshingRecommendationIds.includes(sourceCardId);
+    const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;
+    const canRefresh = Boolean(sourceCardId && group.can_refresh);
+    return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!canRefresh || replacing || favoriteBusyKeys.length > 0}
+      onCheckUsage={onReload}
+      plusOffer={{ cardId: sourceCardId, active: plusActive }}
+      notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}
+      onRequest={() => onRefreshRecommendations(sourceCardId)} />;
+  }
+`, ''],
+    ['      {primaryRefreshGroup ? <div data-one-on-one-primary-refresh>{renderRefreshControl(primaryRefreshGroup)}</div> : null}\n\n', ''],
+    ['\n                     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n',
+      '\n                     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n                    const canRefresh = Boolean(sourceCardId && group.can_refresh);\n'],
+    [`                        {!starterPreview && group !== primaryRefreshGroup ? renderRefreshControl(group) : null}
+`, `                        {!starterPreview ? <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!canRefresh || replacing || favoriteBusyKeys.length > 0}
+                          onCheckUsage={onReload}
+                          plusOffer={{ cardId: sourceCardId, active: plusActive }}
+                          notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}
+                          onRequest={() => onRefreshRecommendations(sourceCardId)} /> : null}
+`],
+  ];
+  for (const [index, [after, before]] of changes.entries()) {
+    assert.equal(source.split(after).length, 2, `Exact reviewed refresh control placement ${index + 1}`);
+    source = source.replace(after, before);
+  }
+  return source;
+}
 for (const [name, hash] of Object.entries(movedFunctions)) test('extraction preserves rendering/behavior byte-for-byte: ' + name, () => {
   const panelFile = 'components/dating/OneOnOneHomePanel.tsx';
-  const profileView = require('./fixtures/profile-state-contract.cjs').withoutProfileStateNotice(withoutProfileReadRecoveryView(read(panelFile)), panelFile);
+  const profileView = require('./fixtures/profile-state-contract.cjs').withoutProfileStateNotice(withoutProfileReadRecoveryView(withoutPrimaryRefreshPlacement(read(panelFile).replace(/\r\n/g, '\n'))), panelFile);
   let code = require('./fixtures/private-contact-contract.cjs').withoutPrivateView(profileView).replaceAll('(matchId: string, offerId?: string) => void', '(matchId: string) => void');
   if (name === 'OneOnOneHomePanel') {
     // Only the reviewed replacement UI, its local-only feature tip, and the separately tested GET-only quota check are excluded.

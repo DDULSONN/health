@@ -101,7 +101,7 @@ module.exports = async ({ browser, origin }) => {
       const refresh = page.getByRole('button', { name: /후보 새로고침 · 2회/ }).first();
       await refresh.evaluate(el => el.click());
       const modal = page.getByRole('dialog', { name: '후보를 새로고침할까요?' }); await modal.waitFor();
-      await modal.getByRole('button', { name: '1회 사용하기', exact: true }).click();
+      await modal.getByRole('button', { name: '새 후보 찾기', exact: true }).click();
       await page.getByRole('status').filter({ hasText: '횟수를 사용하지 않았어요.' }).waitFor();
       assert.equal(posts, 1);
       const firstSeen = actions.findIndex(a => a.type === 'seen' && a.candidate_ids.includes('candidate-0'));

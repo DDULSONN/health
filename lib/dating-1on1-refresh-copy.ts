@@ -108,11 +108,10 @@ export function buildOneOnOneRefreshConfirmation(usage?: OneOnOneRefreshUsage | 
   const remaining = count(usage?.refresh_remaining)
     ?? (usage?.can_refresh === true ? 1 : null);
   const quota = remaining !== null && remaining > 0
-    ? `사용 전 ${remaining}회 → 이번 사용 후 ${remaining - 1}회 남아요.`
-    : "이용 가능 횟수는 요청 시 확인하며, 성공하면 1회가 사용돼요.";
-  return ["후보 새로고침 1회를 사용할까요?", "", quota,
+    ? `안 본 후보가 나오면: 사용 전 ${remaining}회 → 이번 사용 후 ${remaining - 1}회 남아요.`
+    : "이용 가능 횟수는 요청 시 확인하며, 안 본 후보가 나오면 1회가 사용돼요.";
+  return ["후보를 새로고침할까요?", "", "이미 본 후보만 나오면 횟수는 그대로예요.", quota,
     "새 후보는 나이가 맞는 후보부터 가까운 지역순으로 찾아요. 가까운 기존 후보가 일부 함께 보일 수 있어요.",
-    "이미 본 후보만 다시 보여드릴 때는 횟수를 사용하지 않아요.",
     (count(usage?.refresh_bonus_remaining) ?? 0) > 0
       ? "일반 횟수부터 사용하고, 다 쓰면 보상 횟수를 사용해요. 보상은 사용 전까지 유지되며, 사용하면 다시 충전되지 않아요."
       : limit !== null ? `최근 24시간 기준 최대 ${limit}회 이용할 수 있어요.` : "",

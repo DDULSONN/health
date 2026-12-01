@@ -167,6 +167,20 @@ async function main() {
             assert.equal(posts, 0, 'checking an expired quota display is GET-only');
           }
           await refresh.waitFor();
+          await page.mouse.move(0, 0);
+          const accent = await refresh.evaluate(async el => {
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            await Promise.allSettled(el.getAnimations().map(animation => animation.finished));
+            return getComputedStyle(el).backgroundColor;
+          });
+          assert.equal(accent, 'rgb(198, 0, 53)');
+          assert.equal(await page.getByRole('button', { name: /후보 새로고침 · 2회/ }).count(), 1);
+          if (surface === 'home') {
+            assert.equal(await page.locator('[data-one-on-one-primary-refresh]').getByRole('button', { name: /후보 새로고침 · 2회/ }).count(), 1);
+            const { y, height } = await refresh.boundingBox();
+            assert.ok(y >= 0 && y + height <= 844, 'the primary refresh action is visible without scrolling');
+          }
+          assert.equal(await refresh.getByText('2회 남음', { exact: true }).count(), 1);
           await page.getByText('아직 새로고침이 남아 있어요 👀 어떤 분이 나올지 살펴볼까요?',{exact:true}).waitFor();
           assert.equal(posts,0,'unused hint is read-only');
           const plus = page.locator('[data-one-on-one-plus-status]').first();
@@ -190,6 +204,7 @@ async function main() {
           const confirmation = page.getByRole('dialog', { name: '후보를 새로고침할까요?' });
           await confirmation.waitFor();
           assert.equal(posts, 0, 'no request before explicit consent');
+          assert.match((await confirmation.locator('p').innerText()).split('\n')[0], /이미 본 후보만 나오면 횟수는 그대로/);
           await confirmation.getByText(/사용 전 2회 → 이번 사용 후 1회/).waitFor();
           if (compensated) await confirmation.getByText(/보상은 사용 전까지 유지되며, 사용하면 다시 충전되지 않아요/).waitFor();
           assert.equal(await confirmation.getByRole('button', { name: '취소', exact: true }).evaluate(el => document.activeElement === el), true);
@@ -203,7 +218,7 @@ async function main() {
             await refresh.click();
             await confirmation.waitFor();
           }
-          await confirmation.getByRole('button', { name: '1회 사용하기', exact: true }).evaluate(el => { el.click(); el.click(); });
+          await confirmation.getByRole('button', { name: '새 후보 찾기', exact: true }).evaluate(el => { el.click(); el.click(); });
           await confirmation.waitFor({ state: 'hidden' });
           if (scenario === 'slow-post') {
             const pending = page.getByRole('button', { name: '새로고침 중...' }).first();
@@ -232,7 +247,7 @@ async function main() {
             for (let round = 2; round <= 5; round++) {
               await page.getByRole('button', { name: /후보 새로고침 · 2회/ }).first().click();
               await confirmation.waitFor();
-              await confirmation.getByRole('button', { name: '1회 사용하기', exact: true }).click();
+              await confirmation.getByRole('button', { name: '새 후보 찾기', exact: true }).click();
               await confirmation.waitFor({ state: 'hidden' });
               await page.getByText(`다른 기존 후보 ${round}`, { exact: false }).first().waitFor();
               assert.equal(await page.getByText(`다른 기존 후보 ${round - 1}`, { exact: false }).count(), 0);

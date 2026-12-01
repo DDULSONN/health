@@ -102,6 +102,8 @@ test('repeat-only rotation clearly describes another existing page with no charg
 for (const limit of [1, 2]) for (let remaining = 1; remaining <= limit; remaining++) {
   test(`confirmation clearly distinguishes before/after: ${remaining}/${limit}`, () => {
     const result = copy.buildOneOnOneRefreshConfirmation(quota(remaining, limit));
+    assert.equal(result.split('\n')[2], '이미 본 후보만 나오면 횟수는 그대로예요.');
+    assert.match(result,/안 본 후보가 나오면: 사용 전/);
     assert.ok(result.includes(`사용 전 ${remaining}회 → 이번 사용 후 ${remaining - 1}회`));
     assert.ok(result.includes(`최근 24시간 기준 최대 ${limit}회`));
     assert.ok(result.includes('자정에 초기화되지 않아요'));
@@ -223,26 +225,22 @@ function text(tree) {
 }
 for (const remaining of [0, 1, 2]) for (const replacingSourceId of [null, 'fixture-card', 'other-card']) test(`real home result markup shows ${remaining} remaining and preserves button permission during ${replacingSourceId ?? 'no replacement'}`, () => {
   const source = ast('components/dating/OneOnOneHomePanel.tsx');
-  // The separate presentation-only projection also maps displayedGroups.
-  // Exercise the original render path that actually binds refresh controls.
-  const call = find(source, n => ts.isCallExpression(n) && n.expression.getText(source) === 'displayedGroups.map' &&
-    n.arguments[0]?.getText(source).includes('<OneOnOneRefreshControl'));
-  assert.ok(call);
-  const initialBrowseCount = find(source, n => ts.isVariableDeclaration(n) && n.name.getText(source) === 'INITIAL_BROWSE_COUNT');
-  const render = evaluate('const ' + initialBrowseCount.getText(source) + '; exports.render = ' + call.arguments[0].getText(source) + ';', {
-    ...copy, activeCards: [], candidateViews: [{ regular: [], additional: [] }],
-    refreshingRecommendationIds: [], onRefreshRecommendations() {}, onReload() {},
+  const renderer = find(source, n => ts.isFunctionDeclaration(n) && n.name?.text === 'renderRefreshControl');
+  assert.ok(renderer);
+  const requests = [];
+  const {render} = evaluate(renderer.getText(source) + '; exports.render = renderRefreshControl;', {
+    refreshingRecommendationIds: [], onRefreshRecommendations(id) { requests.push(id); }, onReload() {},
     OneOnOneRefreshControl: 'RefreshControl', refreshNotice: null, plusActive: false,
-    OneOnOneExpansionPanel: 'ExpansionPanel', processingAutoKeys: [], onReported() {}, onAutoSelect() {},
-    onCandidateHidden: undefined, onCandidateRestored: undefined, onFavoriteChanged: undefined, starterPreview: false, arrivedFromOnboarding: false, favoriteBusyKeys: [],
+    favoriteBusyKeys: [],
     singleRefreshBusy: replacingSourceId ? { sourceCardId: replacingSourceId, candidateId: 'candidate' } : null,
-    singleRefreshNotice: null, waitingSingleCandidateGroup: undefined,
-  }).render;
-  const tree = render({ ...quota(remaining), recommendations: [], admin_recommendations: [] }, 0);
-  const control = nodes(tree).find(n => n.type === 'RefreshControl');
+  });
+  const control = render(quota(remaining));
   assert.equal(control.props.blocked, remaining === 0 || replacingSourceId === 'fixture-card');
   assert.equal(control.props.usage.refresh_remaining, remaining);
   assert.equal(control.props.busy, false);
+  assert.deepEqual(requests, []);
+  control.props.onRequest();
+  assert.deepEqual(requests, ['fixture-card']);
 });
 for (const remaining of [0, 1]) for (const replacingSourceId of [null, 'fixture-card', 'other-card']) test(`real mypage refresh button preserves availability ${remaining} during ${replacingSourceId ?? 'no replacement'}`, () => {
   const source = ast(myFile);

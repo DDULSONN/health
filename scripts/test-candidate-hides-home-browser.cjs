@@ -114,7 +114,7 @@ module.exports=async({browser,origin,output})=>{
       await page.getByRole('button',{name:/후보 새로고침 · 2회/}).click();
       const confirmation=page.getByRole('dialog',{name:'후보를 새로고침할까요?'});
       await confirmation.waitFor();assert.equal(refreshes,0);
-      await confirmation.getByRole('button',{name:'1회 사용하기',exact:true}).click();
+      await confirmation.getByRole('button',{name:'새 후보 찾기',exact:true}).click();
       await page.getByRole('button',{name:/후보 새로고침 · 1회/}).waitFor();
       await expandMain();
       assert.equal(await mainTitles('새 명단 후보').count(),10);

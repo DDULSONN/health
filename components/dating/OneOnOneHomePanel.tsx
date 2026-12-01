@@ -323,6 +323,12 @@ export default function OneOnOneHomePanel({
   const starterKeys = getOneOnOneStarterKeys(recommendationGroups);
   const starterPreview = arrivedFromOnboarding && !allCandidatesVisible && !targetMatchId && !focusIncomingRequests && starterKeys.size > 0;
   const displayedGroups = starterPreview ? getOneOnOneStarterGroups(recommendationGroups) : recommendationGroups;
+  // A single valid source can have a shortcut immediately above the fold. For
+  // multiple profiles, keep each refresh next to the list it actually changes.
+  const onlyGroup = recommendationGroups.length === 1 ? recommendationGroups[0] : null;
+  const primaryRefreshGroup = viewerLoggedIn && !shortcutsDisabled && !profileError && !recommendationsLoading &&
+    !recommendationsError && !targetMatchId && !focusIncomingRequests && onlyGroup?.source_card_id &&
+    activeCards.some(card => card.id === onlyGroup.source_card_id) ? onlyGroup : null;
   const viewKey = JSON.stringify([singleRefreshViewerId, recommendationGroups[0]?.source_card_id]);
   const viewOptions = !starterPreview && candidateView?.key === viewKey ? candidateView.options : DEFAULT_CANDIDATE_VIEW;
   const customizedView = viewOptions.nearbyFirst || Boolean(viewOptions.minAge || viewOptions.maxAge);
@@ -393,6 +399,17 @@ export default function OneOnOneHomePanel({
     const key = `${sourceId}:${candidateId}`;
     setFavoriteBusyKeys(keys => busy ? [...new Set([...keys, key])] : keys.filter(value => value !== key));
   }
+  function renderRefreshControl(group: OneOnOneRecommendationGroup) {
+    const sourceCardId = String(group.source_card_id ?? "");
+    const refreshing = refreshingRecommendationIds.includes(sourceCardId);
+    const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;
+    const canRefresh = Boolean(sourceCardId && group.can_refresh);
+    return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!canRefresh || replacing || favoriteBusyKeys.length > 0}
+      onCheckUsage={onReload}
+      plusOffer={{ cardId: sourceCardId, active: plusActive }}
+      notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}
+      onRequest={() => onRefreshRecommendations(sourceCardId)} />;
+  }
   function renderMatchSummaryShortcut(showMobileAction: boolean) {
     return <button type="button" disabled={shortcutsDisabled} onClick={() => jumpToMatchSummary(showMobileAction)}
       className={`rounded-lg px-2 py-2 focus-visible:outline-2 focus-visible:outline-rose-500 disabled:opacity-50 ${showMobileAction
@@ -442,6 +459,8 @@ export default function OneOnOneHomePanel({
           </Link>
         </div> : null}
       </div>
+
+      {primaryRefreshGroup ? <div data-one-on-one-primary-refresh>{renderRefreshControl(primaryRefreshGroup)}</div> : null}
 
       {matchGuideOpen ? (
         <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
@@ -652,7 +671,6 @@ export default function OneOnOneHomePanel({
                     const adminRecommendations = candidateViews[groupIndex]?.additional ?? group.admin_recommendations ?? [];
                     const refreshing = refreshingRecommendationIds.includes(sourceCardId);
                      const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;
-                    const canRefresh = Boolean(sourceCardId && group.can_refresh);
                     const remainingCount = !arrivedFromOnboarding
                       ? Math.max(0, recommendations.length + adminRecommendations.length - INITIAL_BROWSE_COUNT)
                       : 0;
@@ -722,11 +740,7 @@ export default function OneOnOneHomePanel({
                             </p>
                           </div>
                         </div>
-                        {!starterPreview ? <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!canRefresh || replacing || favoriteBusyKeys.length > 0}
-                          onCheckUsage={onReload}
-                          plusOffer={{ cardId: sourceCardId, active: plusActive }}
-                          notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}
-                          onRequest={() => onRefreshRecommendations(sourceCardId)} /> : null}
+                        {!starterPreview && group !== primaryRefreshGroup ? renderRefreshControl(group) : null}
                         {singleRefreshNotice?.sourceCardId === sourceCardId ? <p role="status" className="mt-2 rounded-lg bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-700">{singleRefreshNotice.message}</p> : null}
                         {group === waitingSingleCandidateGroup && viewerLoggedIn && !sessionError && !singleRefreshBusy && !refreshingRecommendationIds.length &&
                           !processingAutoKeys.length && !processingMatchIds.length && !processingContactIds.length &&

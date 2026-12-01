@@ -52,7 +52,7 @@ export function useOneOnOneRefreshConfirmation() {
       <p id={descriptionId} className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-neutral-600">{request.message.split("\n").slice(2).join("\n")}</p>
       <div className="mt-5 grid grid-cols-2 gap-2">
         <button ref={cancelButton} type="button" onClick={() => settle(request, false)} className="min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3 text-sm font-medium text-neutral-700">취소</button>
-        <button type="button" onClick={() => settle(request, true)} className="min-h-[44px] rounded-xl bg-[#f0003d] px-3 text-sm font-semibold text-white hover:bg-[#d90037]">1회 사용하기</button>
+        <button type="button" onClick={() => settle(request, true)} className="min-h-[44px] rounded-xl bg-[#c60035] px-3 text-sm font-semibold text-white hover:bg-[#a9002d]">새 후보 찾기</button>
       </div>
     </dialog>
   ) : null;
@@ -74,20 +74,19 @@ export default function OneOnOneRefreshControl({ usage, busy, blocked = false, n
   const ready = usage?.can_refresh === true;
   const remaining = typeof usage?.refresh_remaining === "number" && Number.isSafeInteger(usage.refresh_remaining) && usage.refresh_remaining >= 0
     ? usage.refresh_remaining : null;
+  const buttonDisabled = !ready || busy || blocked;
   return <div className="mt-3 space-y-2">
-    {!busy && notice?.kind !== "error" && newCandidateCopy ? (
-      <p data-testid="new-candidate-notice" className="rounded-lg bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-600">{newCandidateCopy}</p>
-    ) : null}
-    {!busy && !blocked && !notice && shouldShowOneOnOneRefreshReminder(usage) ? (
-      <p className="rounded-lg border border-rose-100 bg-rose-50/40 px-3 py-2 text-xs leading-5 text-neutral-700">{ONE_ON_ONE_UNUSED_REFRESH_COPY}</p>
-    ) : null}
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <button type="button" aria-label={busy ? "새로고침 중..." : copy.button}
-        disabled={!ready || busy || blocked} onClick={onRequest}
-        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-neutral-300 bg-white px-3.5 text-sm font-semibold text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50">
-        <span aria-hidden="true">↻</span>{busy ? "새로고침 중..." : ready ? "후보 새로고침" : copy.button}
+        disabled={buttonDisabled} onClick={onRequest}
+        className={`inline-flex min-h-[44px] max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-not-allowed ${buttonDisabled
+          ? "bg-neutral-100 text-neutral-600"
+          : "bg-[#c60035] text-white hover:bg-[#a9002d]"}`}>
+        <span aria-hidden="true" className="text-base leading-none">↻</span>
+        <span>{busy ? "새로고침 중..." : ready ? "후보 새로고침" : copy.button}</span>
+        {!busy && remaining !== null ? <span aria-hidden="true"
+          className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${buttonDisabled ? "bg-white text-neutral-600" : "bg-white/15 text-white"}`}>{remaining}회 남음</span> : null}
       </button>
-      {remaining !== null && <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-xs font-medium tabular-nums text-neutral-600">{remaining}회 남음</span>}
       {!ready && remaining === 0 && onCheckUsage ? (
         <button type="button" disabled={busy} onClick={onCheckUsage}
           className="min-h-[44px] text-xs text-neutral-500 underline decoration-neutral-300 underline-offset-4 disabled:opacity-50">
@@ -95,6 +94,12 @@ export default function OneOnOneRefreshControl({ usage, busy, blocked = false, n
         </button>
       ) : null}
     </div>
+    {!busy && notice?.kind !== "error" && newCandidateCopy ? (
+      <p data-testid="new-candidate-notice" className="rounded-lg bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-600">{newCandidateCopy}</p>
+    ) : null}
+    {!busy && !blocked && !notice && shouldShowOneOnOneRefreshReminder(usage) ? (
+      <p className="rounded-lg border border-rose-100 bg-rose-50/40 px-3 py-2 text-xs leading-5 text-neutral-700">{ONE_ON_ONE_UNUSED_REFRESH_COPY}</p>
+    ) : null}
     {typeof usage?.refresh_bonus_remaining === "number" && usage.refresh_bonus_remaining > 0 && (
       <p className="text-xs leading-5 text-neutral-600">보상 새로고침 {usage.refresh_bonus_remaining}회 포함 · 사용 전까지 유지</p>
     )}
