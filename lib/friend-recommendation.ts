@@ -45,6 +45,7 @@ export type FriendPublicItem = {
   id: string; kind: FriendKind; ageBand: string; area: string; photos: string[];
   // Present only after login, verified phone, and server-side safety checks.
   detail?: { name: string; age: number; height: number | null; job: string; intro: string; strengths: string; preference: string };
+  hasActiveOneOnOneRequest?: true;
 };
 export type FriendPublicPage = { prompt: string; expiresAt: string; access: "guest" | "verify" | "member"; items: FriendPublicItem[]; oneOnOneProfile?: "ready" | "needed" };
 

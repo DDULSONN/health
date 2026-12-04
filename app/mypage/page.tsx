@@ -34,7 +34,7 @@ import OneOnOneActionNotice from "@/components/dating/OneOnOneActionNotice";
 import OneOnOneProfileSummary from "@/components/dating/OneOnOneProfileSummary";
 import OneOnOneProfileStateNotice from "@/components/dating/OneOnOneProfileStateNotice";
 import { oneOnOneProfileState } from "@/lib/dating-1on1-profile-state";
-import FriendRecommendButton from "@/components/dating/sharing/FriendRecommendButton";
+import FriendRecommendButton, { FriendRecommendationBasketButton } from "@/components/dating/sharing/FriendRecommendButton";
 import OneOnOneExpansionPanel from "@/components/dating/OneOnOneExpansionPanel";
 import CandidateImpression from "@/components/dating/CandidateImpression";
 import OneOnOneCandidateReplaceButton from "@/components/dating/OneOnOneCandidateReplaceButton";
@@ -10252,6 +10252,7 @@ export default function MyPage() {
 
       <section id="one-on-one-status" className={`${showMatchingGroup(matchingFilter, "one_on_one", myOneOnOneCards.length) ? "" : "hidden"} mb-3 rounded-xl border border-neutral-200 bg-white p-4`}>
         <h2 className="mb-3 text-base font-bold text-neutral-950">1:1 진행 내역</h2>
+        <FriendRecommendationBasketButton />
         <ContactCarePanel key={summary?.profile.email ?? "member"} />
         <div className="mb-3 rounded-xl border border-neutral-200 bg-[#fbfaf8] px-3 py-3">
           <p className="text-xs font-semibold text-neutral-900">1:1 이용 안내</p>

@@ -7,7 +7,8 @@ const {start}=require('./preview-friend-recommendation.cjs'),{chromium}=require(
     const ctx=await browser.newContext({viewport:{width,height:844}});await ctx.route('**/*',route=>new URL(route.request().url()).origin===s.origin?route.continue():route.abort());
     await ctx.addCookies([{name:'fixture_role',value:'sender',url:s.origin}]);const page=await ctx.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
     await ctx.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.copiedLink=value;}}}));
-    await page.goto(s.origin);await page.getByRole('button',{name:'친구에게 추천',exact:true}).click();await page.getByRole('button',{name:'친구에게 보내기'}).waitFor();
+    await page.goto(s.origin);await page.getByRole('button',{name:'친구에게 추천',exact:true}).click();
+    await page.getByRole('button',{name:'공유 링크 만들기',exact:true}).click();await page.getByRole('button',{name:'친구에게 보내기'}).waitFor();
     await page.getByRole('button',{name:'링크 복사',exact:true}).click();const link=await page.evaluate(()=>window.copiedLink);assert.ok(link.startsWith(s.origin+'/s/'));
     await page.screenshot({path:path.join(s.output,`sender-${width}.png`),fullPage:true});await page.getByRole('button',{name:'친구 추천 닫기'}).click();
     await ctx.addCookies([{name:'fixture_role',value:'guest',url:s.origin}]);await page.goto(link);await page.getByRole('link',{name:'가입하고 프로필 보기'}).waitFor();assert.equal(await page.getByText('산책을 좋아해요').count(),0);assert.equal(await page.getByText('추천회원',{exact:true}).count(),0);
@@ -39,7 +40,30 @@ const {start}=require('./preview-friend-recommendation.cjs'),{chromium}=require(
   await p.waitForFunction(anchor=>document.activeElement?.id===anchor,'candidate-'+share.items[0].id);assert.equal(f.state.matchCalls,0);cases++;
   p.once('dialog',dialog=>dialog.dismiss());await p.getByRole('button',{name:'이 분에게 매칭 요청'}).click();assert.equal(f.state.matchCalls,0);
   p.once('dialog',dialog=>dialog.accept());await p.getByRole('button',{name:'이 분에게 매칭 요청'}).click();await p.getByRole('link',{name:'보낸 요청 확인'}).waitFor();assert.equal(f.state.matchCalls,1);cases++;
+  // Reverse-direction ongoing match, even after the viewer's old card is gone.
+  f.tables.dating_1on1_match_proposals.push({id:id(94),source_user_id:id(2),candidate_user_id:id(3),state:'source_selected'});
+  f.tables.dating_1on1_cards.splice(f.tables.dating_1on1_cards.findIndex(card=>card.id===id(33)),1);
+  await p.reload();const ongoing=p.getByRole('link',{name:'진행 중인 요청 보기',exact:true});await ongoing.waitFor();
+  assert.equal(await ongoing.getAttribute('href'),'/mypage?section=matching&match=one_on_one');
+  assert.equal(await p.getByRole('link',{name:'내 프로필 작성하고 돌아오기'}).count(),0);
+  assert.equal(await p.getByRole('button',{name:'이 분에게 매칭 요청'}).count(),0);assert.equal(f.state.matchCalls,1);cases++;
   await ctx.close();
+  // One auth CTA for several cards, stays anchored to what the guest selected.
+  const guest=await browser.newContext({viewport:{width:320,height:844}});const gp=await guest.newPage();gp.on('pageerror',e=>errors.push(e.message));
+  await guest.route('**/*',route=>new URL(route.request().url()).origin===s.origin?route.continue():route.abort());
+  await gp.goto(s.origin+'/basket'); // Install anonymous fixtures 5–7.
+  await guest.addCookies([{name:'fixture_role',value:'guest',url:s.origin}]);
+  const bundle=await service.createFriendLink(f.admin,id(1),id(92),'fit',[{kind:'open_card',cardId:id(13)},{kind:'one_on_one',cardId:id(22),ticket:`ticket:${id(1)}:${id(22)}`}]);
+  await gp.goto(s.origin+'/s/'+bundle.token);
+  const signup=gp.getByRole('link',{name:'가입하고 프로필 보기'}),login=gp.getByRole('link',{name:'이미 회원이라면 로그인'});await signup.waitFor();
+  assert.equal(await signup.count(),1);assert.equal(await login.count(),1);assert.equal(await gp.locator('article').count(),2);
+  await gp.getByRole('radio').nth(1).check();const selected='/s/'+bundle.token+'#candidate-'+bundle.items[1].id;
+  assert.equal(new URL(await signup.getAttribute('href'),s.origin).searchParams.get('share_return'),selected);
+  assert.equal(new URL(await login.getAttribute('href'),s.origin).searchParams.get('next'),selected);
+  await gp.goto(s.origin+selected);await signup.waitFor();assert.equal(await gp.getByRole('radio').nth(1).isChecked(),true);
+  assert.equal(await gp.getByText('추천이름',{exact:true}).count(),0);
+  assert.equal(await gp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await gp.screenshot({path:path.join(s.output,'guest-two-320.png'),fullPage:true});await guest.close();cases++;
   await require('./check-friend-share-sender-browser.cjs').runSenderChecks(s,browser);
   await require('./check-friend-basket-browser.cjs').runBasketChecks(s,browser);
   await require('./check-friend-settings-browser.cjs').runSettingsChecks(s,browser);

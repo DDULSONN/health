@@ -2,13 +2,24 @@ import { FRIEND_TOKEN, FRIEND_UUID, friendReturnPath, type FriendPrompt, type Fr
 
 export const FRIEND_SHARE_REQUEST_TIMEOUT_MS = 15_000;
 export type CreatedFriendLink = { path: string; expiresAt: string };
+export type FriendUnavailableItem = Pick<FriendSelection, "kind" | "cardId">;
 
 export function isFriendLinkCurrent(link: CreatedFriendLink | null, now = Date.now()): boolean {
   return !!link && !!friendReturnPath(link.path) && Date.parse(link.expiresAt) > now;
 }
 
 export class FriendLinkRequestError extends Error {
-  constructor(message: string, public status = 0) { super(message); }
+  constructor(message: string, public status = 0, public unavailableItems: FriendUnavailableItem[] = [], public expired = false) {
+    super(message);
+  }
+}
+
+function submittedUnavailableItems(value: unknown, items: FriendSelection[]): FriendUnavailableItem[] {
+  if (!Array.isArray(value) || value.length > 3) return [];
+  // Match only identities we submitted. Never render unchecked server data or
+  // accidentally mark the entire basket unavailable on a transient error.
+  return items.filter(({ kind, cardId }) => value.some(item => item && typeof item === "object" &&
+    item.kind === kind && item.cardId === cardId)).map(({ kind, cardId }) => ({ kind, cardId }));
 }
 
 // Bound both fetch and body parsing. A dropped response may already have created
@@ -37,12 +48,15 @@ export async function requestFriendLink(
         body: JSON.stringify(body),
       });
       const result = await response.json();
-      if (!response.ok) throw new FriendLinkRequestError(typeof result?.error === "string" ? result.error : "링크를 만들지 못했어요.", response.status);
+      if (!response.ok) throw new FriendLinkRequestError(
+        typeof result?.error === "string" ? result.error : "링크를 만들지 못했어요.", response.status,
+        response.status === 409 || response.status === 410 ? submittedUnavailableItems(result?.unavailableItems, body.items) : [],
+      );
       if (!friendReturnPath(result?.path) || typeof result?.expiresAt !== "string" || !Number.isFinite(Date.parse(result.expiresAt))) {
         throw new FriendLinkRequestError("추천 링크를 확인하지 못했어요. 다시 시도해 주세요.");
       }
       const link = { path: result.path, expiresAt: result.expiresAt };
-      if (!isFriendLinkCurrent(link)) throw new FriendLinkRequestError("이전 링크가 만료됐어요. 새 링크를 만들어 주세요.", 410);
+      if (!isFriendLinkCurrent(link)) throw new FriendLinkRequestError("이전 링크가 만료됐어요. 새 링크를 만들어 주세요.", 410, [], true);
       return link;
     })()]);
   } finally {

@@ -30,9 +30,16 @@ type Card = {
 export class FriendError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
+type UnavailableFriendItem = Pick<FriendSelection, "kind" | "cardId">;
+class UnavailableFriendItemsError extends FriendError {
+  constructor(public items: UnavailableFriendItem[]) {
+    super(409, "추천할 수 없는 후보가 있어요. 후보 목록을 다시 확인해 주세요.");
+  }
+}
 export const FRIEND_HEADERS = { "Cache-Control": "private, no-store, max-age=0", "Vary": "Cookie, Authorization", "X-Robots-Tag": "noindex, nofollow, noarchive", "Referrer-Policy": "no-referrer" };
 export const friendJson = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: FRIEND_HEADERS });
 export function friendFailure(error: unknown) {
+  if (error instanceof UnavailableFriendItemsError) return friendJson({ error: error.message, unavailableItems: error.items }, error.status);
   if (error instanceof FriendError) return friendJson({ error: error.message }, error.status);
   // Avoid logging bearer links, private profiles, or database request bodies.
   console.error("[friend recommendation] unavailable", { code: (error as { code?: string })?.code ?? "unknown" });
@@ -105,8 +112,7 @@ export async function friendCard(admin: FriendAdmin, kind: FriendKind, id: strin
     kind === "paid_card" ? "id,user_id,nickname,gender,age,region,height_cm,job,strengths_text,ideal_text,intro_text,photo_visibility,photo_paths,status,expires_at,instagram_id" :
       "id,owner_user_id,display_nickname,sex,age,region,height_cm,job,strengths_text,ideal_type,photo_visibility,photo_paths,status,expires_at,instagram_id";
   const query = admin.from(table).select(fields).eq("id", id);
-  // Check the live Open Card visibility, not the saved link receipt. The photo
-  // proxy uses this same read before and after image processing.
+  // This applies equally to the preview and the photo proxy's before/after reads.
   const result = await (kind === "open_card" && audience === "guest" ? query.eq("members_only", false) : query).maybeSingle();
   if (result.error) throw result.error;
   const row = result.data as unknown as Record<string, unknown> | null;
@@ -130,39 +136,75 @@ export async function friendCard(admin: FriendAdmin, kind: FriendKind, id: strin
     instagram: typeof row.instagram_id === "string" ? row.instagram_id : null,
   };
 }
+async function checkFriendSelections(admin: FriendAdmin, sender: FriendMember, selections: readonly FriendSelection[], original?: readonly FriendItem[]) {
+  const items: FriendItem[] = [];
+  const unavailable: UnavailableFriendItem[] = [];
+  for (const [index, selection] of selections.entries()) {
+    try {
+      // A matching retry already proved the impression for this same selection.
+      // Recheck consent and live availability without requiring a fresh ticket.
+      if (!original && selection.kind === "one_on_one" && !verifyImpressionTicket(selection.ticket, sender.user_id, [selection.cardId])) {
+        const favorite = await admin.from("dating_1on1_candidate_favorites").select("id").eq("user_id", sender.user_id).eq("candidate_card_id", selection.cardId).limit(1);
+        if (favorite.error) throw favorite.error;
+        if (!favorite.data?.length) throw new FriendError(409, "현재 추천할 수 없는 프로필이에요.");
+      }
+      const card = await friendCard(admin, selection.kind, selection.cardId, "member");
+      const previousItem = original?.[index];
+      if (card.user_id === sender.user_id || (previousItem && card.user_id !== previousItem.user_id) ||
+        items.some(item => item.user_id === card.user_id)) throw new FriendError(410, "현재 추천할 수 없는 프로필이에요.");
+      const [target, preference] = await Promise.allSettled([friendMember(admin, card.user_id), friendPreference(admin, card.user_id)]);
+      // A transport or policy lookup fault is not evidence that a candidate
+      // disappeared. Keep the caller's selection intact on uncertainty.
+      if (preference.status === "rejected") throw preference.reason;
+      if (target.status === "rejected") throw target.reason;
+      const pref = preference.value;
+      if (!pref.enabled || (previousItem && Number(pref.revision) !== Number(previousItem.revision)) ||
+        await friendPairBlocked(admin, sender, target.value, card.instagram)) throw new FriendError(410, "현재 추천할 수 없는 프로필이에요.");
+      items.push(previousItem ?? { id: randomUUID(), kind: selection.kind, card_id: card.id, user_id: card.user_id, revision: pref.revision, label: card.name.slice(0, 30) });
+    } catch (error) {
+      if (!(error instanceof FriendError) || ![403, 409, 410].includes(error.status)) throw error;
+      unavailable.push({ kind: selection.kind, cardId: selection.cardId });
+    }
+  }
+  if (unavailable.length) throw new UnavailableFriendItemsError(unavailable);
+  return items;
+}
+async function validateFriendShareRetry(admin: FriendAdmin, sender: FriendMember, link: FriendLink, prompt: FriendPrompt, selections: readonly FriendSelection[]) {
+  if (link.prompt !== prompt || link.items.length !== selections.length ||
+    link.items.some((item, index) => item.kind !== selections[index].kind || item.card_id !== selections[index].cardId)) {
+    throw new FriendError(409, "공유 선택이 바뀌었어요. 다시 시도해 주세요.");
+  }
+  if (!FRIEND_TOKEN.test(link.token) || link.user_id !== sender.user_id || link.revoked_at ||
+    !(Date.parse(link.expires_at) > Date.now())) throw new FriendError(410, "만료되었거나 종료된 추천이에요.");
+  await checkFriendSelections(admin, sender, selections, link.items);
+  return link;
+}
 export async function createFriendLink(admin: FriendAdmin, userId: string, requestKey: string, prompt: FriendPrompt, selections: FriendSelection[]) {
   await friendPolicy(admin);
   const sender = await friendMember(admin, userId);
-  // Retry returns only the same request, never extends the expiry.
+  // Retry returns only the same request, never extends the expiry or drops a
+  // selected candidate. Recipient reads can still hide stale items normally.
   const old = await admin.from("dating_friend_shares").select("*").eq("user_id", userId).eq("request_key", requestKey).maybeSingle();
   if (old.error) throw old.error;
-  if (old.data) {
-    const previous = old.data as FriendLink;
-    if (previous.prompt !== prompt || previous.items.length !== selections.length || previous.items.some((p, i) => p.kind !== selections[i].kind || p.card_id !== selections[i].cardId)) throw new FriendError(409, "공유 선택이 바뀌었어요. 다시 시도해 주세요.");
-    await readFriendLink(admin, previous.token, userId);
-    return previous;
-  }
-  const items: FriendItem[] = [];
-  for (const selection of selections) {
-    if (selection.kind === "one_on_one" && !verifyImpressionTicket(selection.ticket, userId, [selection.cardId])) {
-      const favorite = await admin.from("dating_1on1_candidate_favorites").select("id").eq("user_id", userId).eq("candidate_card_id", selection.cardId).limit(1);
-      if (favorite.error) throw favorite.error;
-      if (!favorite.data?.length) throw new FriendError(409, "후보 목록을 다시 확인한 뒤 추천해 주세요.");
-    }
-    const card = await friendCard(admin, selection.kind, selection.cardId, "member");
-    const [target, pref] = await Promise.all([friendMember(admin, card.user_id), friendPreference(admin, card.user_id)]);
-    if (card.user_id === userId || !pref.enabled || await friendPairBlocked(admin, sender, target, card.instagram)) throw new FriendError(410, "현재 추천할 수 없는 프로필이에요.");
-    if (items.some(item => item.user_id === card.user_id)) throw new FriendError(400, "같은 회원은 한 번만 담아 주세요.");
-    items.push({ id: randomUUID(), kind: selection.kind, card_id: card.id, user_id: card.user_id, revision: pref.revision, label: card.name.slice(0, 30) });
-  }
-  const result = await admin.rpc("create_dating_friend_share", { p_user: userId, p_request_key: requestKey, p_token: randomBytes(32).toString("base64url"), p_prompt: prompt, p_items: items });
+  if (old.data) return validateFriendShareRetry(admin, sender, old.data as FriendLink, prompt, selections);
+  const items = await checkFriendSelections(admin, sender, selections);
+  const token = randomBytes(32).toString("base64url");
+  const result = await admin.rpc("create_dating_friend_share", { p_user: userId, p_request_key: requestKey, p_token: token, p_prompt: prompt, p_items: items });
   if (result.error) {
     if (result.error.message.includes("share limit")) throw new FriendError(429, "만든 링크가 많아요. 이전 링크를 종료하거나 내일 다시 이용해 주세요.");
-    if (/profile|request conflict/.test(result.error.message)) throw new FriendError(409, "공유 설정이 바뀌었어요. 다시 확인해 주세요.");
+    if (result.error.code === "P0001" && ["profile unavailable", "profile changed"].includes(result.error.message)) {
+      // The SQL transaction may see a newer preference revision than our
+      // preflight. Report only a revalidated candidate change, never guess.
+      await checkFriendSelections(admin, sender, selections, items);
+      throw new FriendError(409, "공유 설정이 바뀌었어요. 다시 확인해 주세요.");
+    }
+    if (result.error.message.includes("request conflict")) throw new FriendError(409, "공유 선택이 바뀌었어요. 다시 시도해 주세요.");
     throw result.error;
   }
   const created = (Array.isArray(result.data) ? result.data[0] : result.data) as FriendLink | null;
   if (!created || !FRIEND_TOKEN.test(created.token ?? "") || !created.id) throw new FriendError(503, "추천 링크를 확인하지 못했어요. 다시 시도해 주세요.");
+  // A concurrent retry can create the same request between the read and RPC.
+  if (created.token !== token) return validateFriendShareRetry(admin, sender, created, prompt, selections);
   return created;
 }
 export async function readFriendLink(admin: FriendAdmin, token: string, viewerId: string | null, onlyItem?: string) {

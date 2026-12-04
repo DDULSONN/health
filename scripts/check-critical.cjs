@@ -36,6 +36,7 @@ const unitFiles = [
   'check-love-pass-swipe.cjs',
   'check-dating-open-quick-pass.cjs',
   'check-friend-recommendation.cjs',
+  'check-friend-active-request.cjs',
   'check-release-db.cjs',
   'check-home-candidate-hides.cjs',
   'check-matching-engagement.cjs',

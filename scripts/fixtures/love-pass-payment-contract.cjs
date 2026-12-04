@@ -79,6 +79,14 @@ function withoutLovePassPaymentAdditions(source, kind) {
 
 function withoutLovePassMypageAdditions(source) {
   source = source.replace(/\r\n/g, '\n');
+  // Only undo the two reviewed basket UI lines. Keep every existing payment,
+  // matching, and contact-disclosure action protected by the same snapshot.
+  const basketImport = 'import FriendRecommendButton, { FriendRecommendationBasketButton } from "@/components/dating/sharing/FriendRecommendButton";\n';
+  const basketMount = '        <h2 className="mb-3 text-base font-bold text-neutral-950">1:1 진행 내역</h2>\n        <FriendRecommendationBasketButton />\n';
+  assert.equal(source.split(basketImport).length, 2, 'Exact friend recommendation basket import');
+  assert.equal(source.split(basketMount).length, 2, 'Render the friend basket once in the 1:1 history section');
+  source = source.replace(basketImport, 'import FriendRecommendButton from "@/components/dating/sharing/FriendRecommendButton";\n')
+    .replace(basketMount, basketMount.slice(0, basketMount.indexOf('        <FriendRecommendationBasketButton')));
   const additions = [
     '  if (order.product_type === "dating_love_pass_30d") return "짐툴 연애 패스";\n',
     '  if (order.product_type === "dating_love_pass_30d") return "연애 패스 혜택 적용 완료";\n',

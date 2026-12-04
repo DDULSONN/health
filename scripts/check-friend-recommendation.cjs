@@ -207,6 +207,90 @@ for(const mode of ['off','off-on','revoked','expired','deleted-profile','banned'
 for(const table of ['dating_user_blocks','dating_1on1_admin_user_blocks','dating_1on1_phone_blocks','dating_contact_blocks'])test('safety lookup failure denies rather than treating blocks as empty: '+table,async()=>{const f=fixture(),link=await share(f);f.state.failTable=table;await assert.rejects(f.load('@/lib/friend-recommendation-server').readFriendLink(f.admin,link.token,id(3)));});
 for(const pair of [[1,2],[2,1],[3,2],[2,3],[3,1]])test('both directions blocked: '+pair,async()=>{const f=fixture(),link=await share(f);f.tables.dating_user_blocks.push({id:id(80),blocker_user_id:id(pair[0]),blocked_user_id:id(pair[1])});await assert.rejects(f.load('@/lib/friend-recommendation-server').readFriendLink(f.admin,link.token,id(3)));});
 test('create requires auth/origin, cannot revoke another sender link, refuses guessed private candidate',async()=>{const f=fixture(),route=f.load('@/app/api/dating/friend-shares/route');f.state.viewer=null;assert.equal((await route.POST(f.request('/',{items:[]}))).status,401);f.state.viewer=id(1);assert.equal((await route.POST(f.request('/',{},'https://evil.invalid'))).status,403);const link=await share(f);f.state.viewer=id(3);assert.equal((await route.POST(f.request('/',{action:'revoke',id:link.id}))).status,200);assert.equal(f.tables.dating_friend_shares[0].revoked_at,null);await assert.rejects(f.load('@/lib/friend-recommendation-server').createFriendLink(f.admin,id(1),id(91),'fit',[{kind:'one_on_one',cardId:id(22)}]),/후보 목록/);});
+const openSelection = (cardId = id(12)) => ({ kind: 'open_card', cardId });
+const oneOnOneSelection = (cardId = id(22)) => ({ kind: 'one_on_one', cardId });
+const createSelection = (f, items, requestKey = id(91)) =>
+  f.load('@/app/api/dating/friend-shares/route').POST(f.request('/', { items, requestKey, prompt: 'fit' }));
+function addOtherOpenCard(f, options = {}) {
+  f.tables.dating_cards.push({ ...f.tables.dating_cards[0], id: id(13), owner_user_id: id(4),
+    display_nickname: '다른 추천회원', ...options });
+}
+async function expectUnavailable(response, expected) {
+  assert.ok([409, 410].includes(response.status));
+  assert.match(response.headers.get('cache-control'), /private, no-store/);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ['error', 'unavailableItems']);
+  assert.equal(typeof body.error, 'string');
+  assert.deepEqual(body.unavailableItems, expected);
+  assert.doesNotMatch(JSON.stringify(body), /private_handle|추천회원|user_id|revision|token|ticket/);
+}
+
+test('known unavailable selections are returned together without creating a partial link', async () => {
+  const f = fixture();
+  addOtherOpenCard(f, { status: 'hidden' });
+  const missing = { ...oneOnOneSelection(), ticket: 'old-ticket' };
+  const selections = [openSelection(id(13)), openSelection(), missing];
+  await expectUnavailable(await createSelection(f, selections), [openSelection(id(13)), oneOnOneSelection()]);
+  assert.equal(f.tables.dating_friend_shares.length, 0);
+  assert.equal((await createSelection(f, [openSelection()], id(92))).status, 200);
+  assert.equal(f.tables.dating_friend_shares.length, 1);
+  assert.deepEqual(f.tables.dating_friend_shares[0].items.map(item => item.card_id), [id(12)]);
+});
+
+test('duplicate owner marks only the extra submitted selection', async () => {
+  const f = fixture();
+  addOtherOpenCard(f, { owner_user_id: id(2) });
+  await expectUnavailable(await createSelection(f, [openSelection(), openSelection(id(13))]), [openSelection(id(13))]);
+  assert.equal(f.tables.dating_friend_shares.length, 0);
+});
+
+test('stale selection on idempotent replay never returns a partial link or silently replaces it', async () => {
+  const f = fixture();
+  addOtherOpenCard(f);
+  const selections = [openSelection(), openSelection(id(13))];
+  const first = await createSelection(f, selections);
+  assert.equal(first.status, 200);
+  const created = await first.json();
+  assert.deepEqual(await (await createSelection(f, selections)).json(), created);
+  f.tables.dating_cards[1].status = 'hidden';
+  await expectUnavailable(await createSelection(f, selections), [openSelection(id(13))]);
+  assert.equal(f.tables.dating_friend_shares.length, 1);
+  assert.equal(f.tables.dating_friend_shares[0].items.length, 2);
+  assert.equal(f.tables.dating_friend_shares[0].revoked_at, null);
+  f.tables.dating_friend_shares[0].expires_at = '2020-01-01T00:00:00Z';
+  const expired = await createSelection(f, selections);
+  assert.equal(expired.status, 410);
+  assert.deepEqual(Object.keys(await expired.json()), ['error']);
+});
+
+test('share preference revision race identifies only the newly unavailable candidate', async () => {
+  const f = fixture(), actualRpc = f.admin.rpc;
+  addOtherOpenCard(f);
+  f.admin.rpc = async (name, args) => {
+    if (name !== 'create_dating_friend_share') return actualRpc(name, args);
+    // Simulate opt-out and opt-in between app eligibility and transaction.
+    f.tables.dating_friend_share_preferences.push({ user_id: id(4), enabled: true, revision: 1 });
+    return { data: null, error: { code: 'P0001', message: 'profile changed' } };
+  };
+  await expectUnavailable(await createSelection(f, [openSelection(), openSelection(id(13))]), [openSelection(id(13))]);
+  assert.equal(f.tables.dating_friend_shares.length, 0);
+});
+
+test('lookup and RPC faults never identify or remove a submitted selection', async () => {
+  const f = fixture();
+  f.state.failTable = 'dating_1on1_cards';
+  const response = await createSelection(f, [oneOnOneSelection(id(99)),
+    { ...oneOnOneSelection(), ticket: `ticket:${id(1)}:${id(22)}` }]);
+  assert.equal(response.status, 503);
+  assert.deepEqual(Object.keys(await response.json()), ['error']);
+  assert.equal(f.tables.dating_friend_shares.length, 0);
+  const rpc = fixture();
+  rpc.admin.rpc = async () => ({ data: null, error: { code: '08006', message: 'profile changed' } });
+  const failedRpc = await createSelection(rpc, [openSelection()]);
+  assert.equal(failedRpc.status, 503);
+  assert.deepEqual(Object.keys(await failedRpc.json()), ['error']);
+});
+
 test('admin only, bounded page, no bearer token in monitoring',async()=>{const f=fixture(),link=await share(f),route=f.load('@/app/api/admin/friend-shares/route');assert.equal((await route.GET(f.request('/'))).status,403);f.state.admin=true;const res=await route.GET(f.request('/'));const data=await res.json();assert.equal(data.items[0].nickname,'보낸회원');assert.equal(data.items[0].items[0].nickname,'추천회원 (계정: 추천회원)');assert.doesNotMatch(JSON.stringify(data),new RegExp(link.token));assert.ok(f.state.calls.some(c=>c.table==='dating_friend_shares'&&c.limit===21));assert.equal((await route.POST(f.request('/',{id:link.id,note:'운영 확인'}))).status,200);assert.ok(f.tables.dating_friend_shares[0].revoked_at);});
 test('opening link never sends request; only explicit verified request delegates to existing matching endpoint',async()=>{const f=fixture(),link=await share(f),route=f.load('@/app/api/dating/friend-shares/[token]/request/route');f.state.viewer=id(3);const context={params:Promise.resolve({token:link.token})};assert.equal(f.state.matchCalls,0);const open=await route.POST(f.request('/',{itemId:link.items[0].id}),context);assert.equal(open.status,200);assert.match((await open.json()).href,/\/apply$/);assert.equal(f.state.matchCalls,0);});
 test('real photo route returns raster blur for guests; revoked links cannot reload pixels',async()=>{const f=fixture(),link=await share(f),route=f.load('@/app/api/dating/friend-shares/[token]/photos/[itemId]/[index]/route');f.state.viewer=null;const context={params:Promise.resolve({token:link.token,itemId:link.items[0].id,index:'0'})};const response=await route.GET(f.request('/'),context);assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'image/webp');const metadata=await require('sharp')(Buffer.from(await response.arrayBuffer())).metadata();assert.ok(metadata.width<=120);f.tables.dating_friend_shares[0].revoked_at=new Date().toISOString();assert.equal((await route.GET(f.request('/'),context)).status,410);});

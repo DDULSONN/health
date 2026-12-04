@@ -18,7 +18,7 @@ function BasketPreview() {
       {[["open_card", "오픈카드"], ["one_on_one", "1:1 매칭"]].map(([key, text]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={`min-h-11 rounded-xl text-sm font-semibold ${tab === key ? "bg-rose-600 text-white" : "text-neutral-500"}`}>{text}</button>)}
     </div>
     <FriendRecommendationBasketButton />
-    <p className="text-xs text-neutral-500">카드에서 ‘친구에게 추천’을 누르면 여기에 담겨요.</p>
+    <p className="text-xs text-neutral-500">카드에서 ‘추천에 담기’를 누르면 여기에 담겨요.</p>
     {candidates.map(([n, name]) => <article key={n} aria-label={name} className="rounded-2xl border border-neutral-200 bg-white p-4">
       <h2 className="font-semibold">{name} · 31세 · 서울</h2><p className="my-2 text-sm text-neutral-500">산책과 운동을 좋아해요.</p>
       <FriendRecommendButton kind={tab === "open_card" ? "open_card" : "one_on_one"} cardId={id(n)} label={name} {...(tab === "one_on_one" ? { ticket: `ticket:${id(1)}:${id(n)}` } : {})} />
