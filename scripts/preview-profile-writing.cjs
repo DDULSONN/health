@@ -14,7 +14,7 @@ async function startPreview(port = 0, entry = 'profile-writing-browser.tsx') {
         'next/link': adapter, 'next/image': adapter, 'next/navigation': adapter,
         '@/lib/supabase/client': adapter, '@/components/DatingAdultNotice': adapter, '@': root,
       } },
-      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_SITE_URL': JSON.stringify('http://127.0.0.1') })],
+      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_SITE_URL': JSON.stringify('http://127.0.0.1'), 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"' })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: path.join(__dirname, 'fixtures/profile-ux-loader.cjs') }] },
     });
     compiler.run((error, stats) => { compiler.close(() => {}); if (error || stats.hasErrors()) reject(error || Error(stats.toString({ all: false, errors: true }))); else resolve(); });

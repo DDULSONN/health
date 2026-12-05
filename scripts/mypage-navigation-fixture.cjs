@@ -19,7 +19,7 @@ async function main() {
         'next/link': adapter, 'next/image': adapter, 'next/navigation': adapter,
         '@/lib/supabase/client': adapter, '@': root,
       } },
-      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined' })],
+      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"' })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/,
         use: path.join(__dirname, 'fixtures/mypage-navigation-loader.cjs') }] },
     });

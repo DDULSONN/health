@@ -5,12 +5,18 @@ const root = path.resolve(__dirname, '..');
 async function start({ port = 0, entry, adapter: customAdapter } = {}) {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gymtools-button-tone-'));
   const adapter = customAdapter || path.join(__dirname, 'fixtures/recommendation-refresh-adapters.tsx');
+  const renderInstagramSpotlight = process.env.SPOTLIGHT_BROWSER_FIXTURE_ENABLED === '1';
   await new Promise((resolve, reject) => {
     const compiler = webpack({ mode: 'development', devtool: false, entry: entry || path.join(__dirname, 'fixtures/site-button-tone-browser.tsx'),
       output: { path: output, filename: 'fixture.js' }, resolve: { extensions: ['.tsx', '.ts', '.js'], fallback: { crypto: false }, alias: {
         'next/link': adapter, 'next/image': adapter, 'next/navigation': adapter, '@/lib/supabase/client': adapter, '@/components/DatingAdultNotice': adapter, '@': root,
-      } }, plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined' })],
-      module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: path.join(__dirname, 'fixtures/mypage-navigation-loader.cjs') }] } });
+      } }, plugins: [new webpack.DefinePlugin({
+        'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined',
+        'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': JSON.stringify(renderInstagramSpotlight ? '1' : '0'),
+      })],
+      module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: {
+        loader: path.join(__dirname, 'fixtures/mypage-navigation-loader.cjs'), options: { renderInstagramSpotlight },
+      } }] } });
     compiler.run((err, stats) => { compiler.close(() => {}); if (err || stats.hasErrors()) reject(err || Error(stats.toString({ all: false, errors: true }))); else resolve(); });
   });
   const css = (await require('postcss')([require('@tailwindcss/postcss')({ base: root })]).process(fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8'), { from: path.join(root, 'app/globals.css') })).css + '\n:root{--font-geist-sans:Arial;--font-geist-mono:monospace}';

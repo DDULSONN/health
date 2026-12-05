@@ -9,7 +9,7 @@ const {chromium}=require('./test-browser-runtime.cjs'),root=path.resolve(__dirna
   const compiler=webpack({mode:'development',devtool:false,entry:path.join(__dirname,'fixtures/recommendation-refresh-browser.tsx'),
    output:{path:output,filename:'fixture.js'},resolve:{extensions:['.tsx','.ts','.js'],fallback:{crypto:false},alias:{
     'next/link':adapter,'next/image':adapter,'next/navigation':adapter,'@/lib/supabase/client':adapter,'@/components/DatingAdultNotice':adapter,'@':root}},
-   plugins:[new webpack.DefinePlugin({'process.env.NEXT_PUBLIC_OPENKAKAO_URL':'undefined'})],
+   plugins:[new webpack.DefinePlugin({'process.env.NEXT_PUBLIC_OPENKAKAO_URL':'undefined','process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED':JSON.stringify('0')})],
    module:{rules:[{test:/\.tsx?$/,exclude:/node_modules/,use:path.join(__dirname,'fixtures/mypage-navigation-loader.cjs')}]}});
   compiler.run((err,stats)=>{compiler.close(()=>{});if(err||stats.hasErrors())reject(err||Error(stats.toString({all:false,errors:true})));else resolve();});
  });

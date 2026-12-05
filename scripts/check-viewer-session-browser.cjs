@@ -14,7 +14,7 @@ const root=path.resolve(__dirname,'..');
       resolve:{extensions:['.tsx','.ts','.js'],fallback:{crypto:false},alias:{
         'next/link':adapter,'next/image':adapter,'next/navigation':adapter,
         '@/lib/supabase/client':adapter,'@/components/DatingAdultNotice':adapter,'@':root}},
-      plugins:[new webpack.DefinePlugin({'process.env.NEXT_PUBLIC_OPENKAKAO_URL':'undefined'})],
+      plugins:[new webpack.DefinePlugin({'process.env.NEXT_PUBLIC_OPENKAKAO_URL':'undefined','process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED':'"0"'})],
       module:{rules:[{test:/\.tsx?$/,exclude:/node_modules/,use:path.join(__dirname,'fixtures/mypage-navigation-loader.cjs')}]}});
     compiler.run((error,stats)=>compiler.close(()=>error||stats.hasErrors()?reject(error||Error(stats.toString({all:false,errors:true}))):resolve()));
   });
@@ -55,7 +55,7 @@ const root=path.resolve(__dirname,'..');
       try{
         const tab=mode==='open-card-error'?'open_cards':'one_on_one';
         await page.goto(origin+`/community/dating/cards?tab=${tab}&scenario=${scenario}`);
-        const guest=page.getByText('로그인하면 내 1대1 진행 상태를 볼 수 있어요.',{exact:true});
+        const guest=page.getByRole('link',{name:'가입하고 내 소개 쓰기',exact:true});
         const retry=page.getByRole('button',{name:'로그인 상태 다시 확인',exact:true});
         if(scenario==='persistent'){
           await retry.waitFor();assert.equal(await guest.count(),0);assert.equal(matchReads,0);

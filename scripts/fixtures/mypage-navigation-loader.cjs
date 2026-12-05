@@ -3,6 +3,7 @@ const ts = require('typescript');
 module.exports = function (source) {
   const preserveHomeLazy = this.getOptions?.().preserveHomeLazy === true;
   const renderAdminCounts = this.getOptions?.().renderAdminCounts === true;
+  const renderInstagramSpotlight = this.getOptions?.().renderInstagramSpotlight === true;
   return ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     // Unchanged lazy admin/payment widgets are outside this presentation fixture.
@@ -22,6 +23,11 @@ module.exports = function (source) {
             return ts.factory.createPropertyAccessExpression(ts.factory.createCallExpression(
               ts.factory.createIdentifier('require'), undefined,
               [ts.factory.createStringLiteral('@/components/dating/OneOnOneHomePanel')]), 'default');
+          }
+          if (renderInstagramSpotlight && node.arguments[0]?.getText().includes('@/components/dating/InstagramSpotlightCard')) {
+            return ts.factory.createPropertyAccessExpression(ts.factory.createCallExpression(
+              ts.factory.createIdentifier('require'), undefined,
+              [ts.factory.createStringLiteral('@/components/dating/InstagramSpotlightCard')]), 'default');
           }
           return ts.factory.createArrowFunction(undefined, undefined, [], undefined,
             ts.factory.createToken(ts.SyntaxKind.EqualsGreaterThanToken), ts.factory.createNull());

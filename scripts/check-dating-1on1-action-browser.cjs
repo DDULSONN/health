@@ -24,7 +24,11 @@ async function main() {
         'next/link': adapter, 'next/image': adapter, 'next/navigation': adapter,
         '@/lib/supabase/client': adapter, '@/components/DatingAdultNotice': adapter, '@': root,
       } },
-      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined' })],
+      plugins: [new webpack.DefinePlugin({
+        'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined',
+        // Mirror Next's compile-time flag; the synthetic journey can opt in.
+        'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': JSON.stringify(process.env.SPOTLIGHT_JOURNEY_FIXTURE === '1' ? '1' : '0'),
+      })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: path.join(__dirname, 'fixtures/mypage-navigation-loader.cjs') }] },
     });
     compiler.run((error, stats) => { compiler.close(() => {}); if (error || stats.hasErrors()) reject(error || Error(stats.toString({ all: false, errors: true }))); else resolve(); });

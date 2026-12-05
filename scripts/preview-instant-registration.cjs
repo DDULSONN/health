@@ -8,7 +8,7 @@ async function startPreview(port=3152) {
   await new Promise((resolve,reject)=>{
     const compiler=webpack({mode:'development',devtool:false,entry:path.join(__dirname,'fixtures/instant-registration-browser.tsx'),output:{path:output,filename:'fixture.js'},
       resolve:{extensions:['.tsx','.ts','.js'],fallback:{crypto:false},alias:{'next/link':adapter,'next/navigation':adapter,'@/lib/supabase/client':adapter,'@/components/DatingAdultNotice':adapter,'@':root}},
-      plugins:[new webpack.DefinePlugin({'process.env.NEXT_PUBLIC_OPENKAKAO_URL':'undefined'})],
+      plugins:[new webpack.DefinePlugin({'process.env.NEXT_PUBLIC_OPENKAKAO_URL':'undefined','process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED':'"0"'})],
       module:{rules:[{test:/\.tsx?$/,exclude:/node_modules/,use:path.join(__dirname,'fixtures/profile-ux-loader.cjs')}]} });
     compiler.run((error,stats)=>{compiler.close(()=>{});if(error||stats.hasErrors())reject(error||Error(stats.toString({all:false,errors:true})));else resolve();});
   });

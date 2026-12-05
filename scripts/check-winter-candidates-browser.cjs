@@ -26,7 +26,10 @@ async function build(output) {
         "next/link": adapter, "next/image": adapter, "next/navigation": adapter,
         "@/lib/supabase/client": adapter, "@/components/DatingAdultNotice": adapter, "@": root,
       } },
-      plugins: [new webpack.DefinePlugin({ "process.env.NEXT_PUBLIC_OPENKAKAO_URL": "undefined" })],
+      plugins: [new webpack.DefinePlugin({
+        "process.env.NEXT_PUBLIC_OPENKAKAO_URL": "undefined",
+        "process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED": JSON.stringify("0"),
+      })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/,
         use: { loader: path.join(__dirname, "fixtures/mypage-navigation-loader.cjs"), options: { renderAdminCounts: false } } }] },
     });
