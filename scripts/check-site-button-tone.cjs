@@ -18,17 +18,47 @@ function contract(source) {
   result.dispose();
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
+function withoutInstagramSpotlightAdmin(source) {
+  source = source.replace(/\r\n?/g, '\n');
+  // Only these feature-gated additions are reviewed separately by the actual
+  // admin spotlight browser test. Keep the old voucher and match contract.
+  if (source.includes('const AdminInstagramSpotlightPanel = dynamic(')) {
+    const additions = [
+      'const AdminInstagramSpotlightPanel = dynamic(() => import("@/components/admin/AdminInstagramSpotlightPanel"));\n',
+      'const INSTAGRAM_SPOTLIGHT_ENABLED = process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED === "1";\n',
+      '  | "instagram_spotlight"\n',
+      `            {INSTAGRAM_SPOTLIGHT_ENABLED ? (
+              <button
+                type="button"
+                aria-pressed={adminManageTab === "instagram_spotlight"}
+                onClick={() => setAdminManageTab("instagram_spotlight")}
+                className={` + '\`h-8 rounded-md border px-3 text-xs font-medium ${\n' + `                  adminManageTab === "instagram_spotlight" ? "border-violet-600 bg-violet-600 text-white" : "border-violet-200 bg-white text-violet-800"
+                }\`}
+              >
+                인스타 소개 신청
+              </button>
+            ) : null}
+`,
+      '          {INSTAGRAM_SPOTLIGHT_ENABLED && adminManageTab === "instagram_spotlight" ? <AdminInstagramSpotlightPanel /> : null}\n\n',
+    ];
+    for (const fragment of additions) {
+      assert.equal(source.split(fragment).length, 2, 'exactly one reviewed Instagram spotlight admin addition');
+      source = source.replace(fragment, '');
+    }
+  }
+  return source;
+}
 // Normalize reviewed additive metadata and the separate Love Pass SKU result
 // branch; keep the prior matching/payment action contract pinned.
 function withoutNewCandidateNoticeType(source) {
   source = require('./fixtures/love-pass-payment-contract.cjs').withoutLovePassMypageAdditions(source);
   source = require('./fixtures/profile-state-contract.cjs').withoutProfileStateNotice(source, 'app/mypage/page.tsx');
-  source = source.replace(/\r\n?/g, '\n');
+  source = withoutInstagramSpotlightAdmin(source);
   const line = '  new_candidate_notice?: import("@/lib/dating-1on1-new-candidate-notice").OneOnOneNewCandidateNotice | null;\n';
   assert.equal(source.split(line).length, 2, 'exactly one reviewed optional metadata type');
   return source.replace(line, '');
 }
-module.exports = { contract, withoutNewCandidateNoticeType };
+module.exports = { contract, withoutInstagramSpotlightAdmin, withoutNewCandidateNoticeType };
 if (require.main === module) {
   const { test } = require('node:test');
   const baseline = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/site-button-tone-contract.json'), 'utf8'));

@@ -8,6 +8,8 @@ for (const key of Object.keys(env)) {
   if (/SUPABASE|SOLAPI|RESEND|TOSS|KAKAO|SERVICE_ROLE|CRON_SECRET|PAYMENT_SECRET|SMTP/i.test(key)) delete env[key];
 }
 const unitFiles = [
+  'check-instagram-spotlight-feed.cjs',
+  'check-instagram-spotlight-backend.cjs',
   'check-member-contact-block.cjs',
   'check-support-auto-reply.cjs',
   'check-operator-page-repair.cjs',
@@ -131,6 +133,7 @@ const unitFiles = [
 ];
 const browserFiles = [
   'check-support-browser.cjs',
+  'check-instagram-spotlight-browser.cjs',
   'check-love-pass-journey-browser.cjs',
   'check-love-pass-placement-browser.cjs',
   'check-mobile-navigation-browser.cjs',

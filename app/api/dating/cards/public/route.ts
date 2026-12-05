@@ -10,6 +10,10 @@ import { shouldRunAtMostEvery } from "@/lib/throttled-task";
 import { NextResponse } from "next/server";
 import { resolveDatingViewerSex, type DatingSex } from "@/lib/dating-viewer-sex";
 import { isAllowedAdminUser } from "@/lib/admin";
+import {
+  attachInstagramSpotlightPins, INSTAGRAM_SPOTLIGHT_HEAD_LIMIT,
+  type InstagramSpotlightPinFields, type InstagramSpotlightPlacement,
+} from "@/lib/instagram-spotlight-feed";
 
 const RAW_COUNT_MAX = 40;
 const PREVIEW_LIMIT_FOR_GUEST = 6;
@@ -17,6 +21,90 @@ const LITE_PUBLIC_BUCKET = "dating-card-lite";
 const LITE_PUBLIC_PROBE_TTL_MS = 6 * 60 * 60 * 1000;
 const LITE_PUBLIC_NEGATIVE_PROBE_TTL_MS = 5 * 60 * 1000;
 const OPEN_CARD_SYNC_INTERVAL_SEC = 45;
+
+type OpenCardFeedRow = {
+  id: string;
+  owner_user_id: string;
+  sex: DatingSex;
+  display_nickname: string;
+  age: number | null;
+  region: string | null;
+  height_cm: number | null;
+  job: string | null;
+  training_years: number | null;
+  ideal_type: string | null;
+  strengths_text: string | null;
+  photo_visibility: string | null;
+  total_3lift: number | null;
+  percent_all: number | null;
+  is_3lift_verified: boolean | null;
+  photo_paths: unknown;
+  blur_paths: unknown;
+  blur_thumb_path: string | null;
+  instagram_id: string | null;
+  expires_at: string | null;
+  created_at: string;
+  published_at: string | null;
+  members_only: boolean | null;
+} & InstagramSpotlightPinFields;
+
+function readSpotlightRow(value: unknown, sex: DatingSex): OpenCardFeedRow | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const optionalText = (value: unknown) => typeof value === "string" ? value : null;
+  const optionalNumber = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : null;
+  if (typeof row.id !== "string" || typeof row.owner_user_id !== "string" ||
+    typeof row.display_nickname !== "string" || typeof row.created_at !== "string" ||
+    typeof row.expires_at !== "string" || typeof row.published_at !== "string" ||
+    row.sex !== sex || row.status !== "public" || row.members_only === true || row.photo_visibility !== "public" ||
+    !Array.isArray(row.photo_paths) || !row.photo_paths.length ||
+    !row.photo_paths.every((path) => typeof path === "string" && path.startsWith(`cards/${row.owner_user_id}/raw/`)) ||
+    // Only this internal response needs the value for existing contact blocks.
+    typeof row.instagram_id !== "string" || !row.instagram_id.trim()) return null;
+  return {
+    id: row.id, owner_user_id: row.owner_user_id, sex, display_nickname: row.display_nickname,
+    age: optionalNumber(row.age), region: optionalText(row.region), height_cm: optionalNumber(row.height_cm),
+    job: optionalText(row.job), training_years: optionalNumber(row.training_years), ideal_type: optionalText(row.ideal_type),
+    strengths_text: optionalText(row.strengths_text), photo_visibility: "public",
+    total_3lift: optionalNumber(row.total_3lift), percent_all: optionalNumber(row.percent_all),
+    is_3lift_verified: typeof row.is_3lift_verified === "boolean" ? row.is_3lift_verified : null,
+    photo_paths: row.photo_paths, blur_paths: row.blur_paths, blur_thumb_path: optionalText(row.blur_thumb_path),
+    instagram_id: row.instagram_id, expires_at: row.expires_at, created_at: row.created_at, published_at: row.published_at,
+    members_only: false,
+  };
+}
+
+async function readInstagramSpotlights(admin: ReturnType<typeof createAdminClient>, sex: DatingSex) {
+  try {
+    const { data, error } = await admin.rpc("get_dating_instagram_spotlight_feed", { p_target_sex: sex })
+      .abortSignal(AbortSignal.timeout(1500));
+    if (error || !Array.isArray(data)) return [];
+    return (data as Array<InstagramSpotlightPlacement & { card: unknown }>).flatMap((entry) => {
+      const card = readSpotlightRow(entry?.card, sex);
+      return card && card.id === entry.card_id ? [{ card_id: entry.card_id, published_at: entry.published_at, card }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function readVisibleInstagramSpotlightIds(
+  admin: ReturnType<typeof createAdminClient>, viewerId: string, sex: DatingSex, checkedIds: Set<string>
+) {
+  if (!checkedIds.size) return [];
+  const placements = (await readInstagramSpotlights(admin, sex)).filter((entry) => checkedIds.has(entry.card_id));
+  if (!placements.length) return [];
+  const blocked = await getDatingBlockedUserIds(admin, viewerId);
+  const rows = await filterDatingCardsByContactBlocks(
+    admin, viewerId, placements.map((entry) => entry.card).filter((row) => !blocked.has(row.owner_user_id))
+  );
+  if (!rows.length) return [];
+  const owners = [...new Set(rows.map((row) => row.owner_user_id))];
+  const profiles = await admin.from("profiles").select("user_id,phone_verified,is_banned").in("user_id", owners);
+  if (profiles.error || !Array.isArray(profiles.data)) return [];
+  const eligible = new Set(profiles.data.filter((row) => row.phone_verified === true && row.is_banned !== true).map((row) => row.user_id));
+  return rows.filter((row) => eligible.has(row.owner_user_id)).map((row) => row.id);
+}
 
 type LitePublicProbeCacheValue = {
   exists: boolean;
@@ -233,6 +321,13 @@ export async function GET(req: Request) {
   };
 
   const { searchParams } = new URL(req.url);
+  const spotlightStatusOnly = searchParams.get("spotlightStatus") === "1";
+  const spotlightStatus = (activeIds: string[], status = 200) => NextResponse.json(
+    { activeIds }, { status, headers: personalizedNoStoreHeaders() }
+  );
+  if (spotlightStatusOnly && (!user?.id || process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED !== "1")) {
+    return spotlightStatus([]);
+  }
   const requestedLimit = Math.min(parseIntSafe(searchParams.get("limit"), 20), 50);
   const isGuestPreview = !user?.id;
   const limit = isGuestPreview ? Math.min(requestedLimit, PREVIEW_LIMIT_FOR_GUEST) : requestedLimit;
@@ -280,6 +375,7 @@ export async function GET(req: Request) {
       if (resolution.status === "resolved" && resolution.targetSex) {
         sex = resolution.targetSex;
       } else {
+        if (spotlightStatusOnly) return spotlightStatus([]);
         return NextResponse.json(
           {
             items: [],
@@ -292,6 +388,16 @@ export async function GET(req: Request) {
           { headers: personalizedNoStoreHeaders() }
         );
       }
+    }
+  }
+
+  if (spotlightStatusOnly) {
+    const rawIds = searchParams.getAll("pinId").slice(0, INSTAGRAM_SPOTLIGHT_HEAD_LIMIT);
+    const checkedIds = new Set(rawIds.map(parseCursorId).filter((id): id is string => id !== null));
+    try {
+      return spotlightStatus(user?.id ? await readVisibleInstagramSpotlightIds(adminClient, user.id, sex, checkedIds) : []);
+    } catch {
+      return spotlightStatus([], 503);
     }
   }
 
@@ -326,6 +432,10 @@ export async function GET(req: Request) {
   }
 
   const queryStart = Date.now();
+  const spotlightTask = user?.id && limit > 0 && !cursorCreatedAt && !cursorId &&
+    process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED === "1"
+    ? readInstagramSpotlights(adminClient, sex)
+    : null;
   let { data, error } = await query;
   const queryMs = Date.now() - queryStart;
   if (queryMs > 200) {
@@ -379,8 +489,15 @@ export async function GET(req: Request) {
 
   const rows = data ?? [];
   const hasMore = rows.length > limit;
-  let pageRows = hasMore ? rows.slice(0, limit) : rows;
-  const lastScannedRow = pageRows.length ? pageRows[pageRows.length - 1] : null;
+  const regularRows: OpenCardFeedRow[] = hasMore ? rows.slice(0, limit) : rows;
+  const lastScannedRow = regularRows.at(-1) ?? null;
+  const placements = (await spotlightTask) ?? [];
+  const ordinaryIds = new Set(regularRows.map((row) => row.id));
+  const atomicSpotlights = new Map(placements.map((entry) => [entry.card_id, entry.card]));
+  let pageRows: OpenCardFeedRow[] = [
+    ...regularRows,
+    ...[...atomicSpotlights.values()].filter((row) => !ordinaryIds.has(row.id)),
+  ];
   if (user?.id) {
     const blockedUserIds = await getDatingBlockedUserIds(adminClient, user.id);
     pageRows = pageRows.filter((row) => !blockedUserIds.has(String(row.owner_user_id ?? "")));
@@ -407,6 +524,25 @@ export async function GET(req: Request) {
   }
   if (bannedOwnerIds.size > 0) {
     pageRows = pageRows.filter((row) => !bannedOwnerIds.has(String(row.owner_user_id ?? "")));
+  }
+  if (placements.length) {
+    const eligibleSpots = pageRows.flatMap((row) => {
+      const spot = atomicSpotlights.get(row.id);
+      if (!spot || phoneVerifiedByOwner.get(String(row.owner_user_id ?? "")) !== true) return [];
+      // The regular list and atomic spotlight reads can overlap a card edit.
+      // Do not re-order a newer regular row under stale consent, or apply a
+      // pin if the block filter examined a different contact value.
+      if (ordinaryIds.has(row.id) && (row.owner_user_id !== spot.owner_user_id ||
+        row.instagram_id !== spot.instagram_id || row.members_only === true || row.photo_visibility !== "public" ||
+        row.published_at !== spot.published_at || row.sex !== spot.sex || row.display_nickname !== spot.display_nickname ||
+        row.age !== spot.age || row.region !== spot.region || row.height_cm !== spot.height_cm || row.job !== spot.job ||
+        row.training_years !== spot.training_years || row.ideal_type !== spot.ideal_type ||
+        row.strengths_text !== spot.strengths_text || JSON.stringify(row.photo_paths) !== JSON.stringify(spot.photo_paths))) return [];
+      return [row];
+    });
+    pageRows = attachInstagramSpotlightPins(
+      pageRows.filter((row) => ordinaryIds.has(row.id)), eligibleSpots, placements, Date.now()
+    );
   }
 
   const items = await Promise.all(
@@ -441,6 +577,10 @@ export async function GET(req: Request) {
         expires_at: row.expires_at,
         created_at: row.created_at,
         published_at: row.published_at,
+        ...(row.instagram_spotlight_until ? {
+          instagram_spotlight_until: row.instagram_spotlight_until,
+          ...(row.instagram_spotlight_only ? { instagram_spotlight_only: true } : {}),
+        } : {}),
       };
     })
   );

@@ -83,6 +83,8 @@ const AdminRegistrationSexCounts = dynamic(() => import("@/components/admin/Admi
 const AdminActiveOneOnOneCounts = dynamic(() => import("@/components/admin/AdminActiveOneOnOneCounts"));
 const AdminUserContactExchangesPanel = dynamic(() => import("@/components/admin/AdminUserContactExchangesPanel"));
 const AdminContactCarePanel = dynamic(() => import("@/components/admin/AdminContactCarePanel"));
+const AdminInstagramSpotlightPanel = dynamic(() => import("@/components/admin/AdminInstagramSpotlightPanel"));
+const INSTAGRAM_SPOTLIGHT_ENABLED = process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED === "1";
 const AdminContactVoucherPanel = dynamic(() => import("@/components/admin/AdminContactVoucherPanel"));
 const AdminFriendSharesPanel = dynamic(() => import("@/components/admin/AdminFriendSharesPanel"));
 const FriendShareSettings = dynamic(() => import("@/components/dating/sharing/FriendShareSettings"));
@@ -1241,6 +1243,7 @@ type AdminManageTab =
   | "mail_center"
   | "one_on_one_candidates"
   | "one_on_one_contact"
+  | "instagram_spotlight"
   | "apply_credits"
   | "swipe_subscriptions"
   | "more_view"
@@ -11962,6 +11965,18 @@ export default function MyPage() {
             >
               1:1 번호 공개
             </button>
+            {INSTAGRAM_SPOTLIGHT_ENABLED ? (
+              <button
+                type="button"
+                aria-pressed={adminManageTab === "instagram_spotlight"}
+                onClick={() => setAdminManageTab("instagram_spotlight")}
+                className={`h-8 rounded-md border px-3 text-xs font-medium ${
+                  adminManageTab === "instagram_spotlight" ? "border-violet-600 bg-violet-600 text-white" : "border-violet-200 bg-white text-violet-800"
+                }`}
+              >
+                인스타 소개 신청
+              </button>
+            ) : null}
               <button
                 type="button"
                 onClick={() => setAdminManageTab("apply_credits")}
@@ -15148,6 +15163,8 @@ export default function MyPage() {
               ) : null}
             </div>
           )}
+
+          {INSTAGRAM_SPOTLIGHT_ENABLED && adminManageTab === "instagram_spotlight" ? <AdminInstagramSpotlightPanel /> : null}
 
           {adminManageTab === "one_on_one_contact" && (
           <div className="mb-3 rounded-xl border border-violet-200 bg-white p-3">

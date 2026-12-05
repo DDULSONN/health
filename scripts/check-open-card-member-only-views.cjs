@@ -26,8 +26,8 @@ const expectedSignedPath = (path, suffix = '') => '/i/signed/dating-card-photos/
 const cdn = 'https://fixture.supabase.invalid';
 
 function fixture({ signedIn = false, legacy = false, missingFlag = false, blocked = false, contactBlocked = false,
-  cards = pageData } = {}) {
-  const queries = [], publicPhotoReads = [], writeAttempts = [];
+  cards = pageData, spotlightEnabled = false, spotlights = [], instagramBlocked = null } = {}) {
+  const queries = [], publicPhotoReads = [], writeAttempts = [], spotlightCalls = [];
   const user = signedIn ? { id: viewer, email: 'viewer@example.invalid' } : null;
   const tables = {
     dating_cards: cards,
@@ -84,9 +84,16 @@ function fixture({ signedIn = false, legacy = false, missingFlag = false, blocke
       };
       return query;
     },
-    async rpc(name) {
+    rpc(name, args) {
+      if (name === 'get_dating_instagram_spotlight_feed') {
+        spotlightCalls.push(args);
+        return { abortSignal: async (signal) => {
+          assert.ok(signal instanceof AbortSignal);
+          return { data: spotlights, error: null };
+        } };
+      }
       assert.equal(name, 'get_dating_love_pass_swipe_users');
-      return { data: [], error: null };
+      return Promise.resolve({ data: [], error: null });
     },
     storage: { from: bucket => ({
       getPublicUrl: object => {
@@ -110,7 +117,9 @@ function fixture({ signedIn = false, legacy = false, missingFlag = false, blocke
     '@/lib/request-rate-limit': { extractClientIp: () => null, checkRouteRateLimit: async () => ({ allowed: true }) },
     '@/lib/dating-blocks': { getDatingBlockedUserIds: async () => new Set(blocked ? [hidden.owner_user_id] : []) },
     '@/lib/dating-contact-blocks': {
-      filterDatingCardsByContactBlocks: async (_admin, _user, rows) => contactBlocked ? rows.filter(row => row.owner_user_id !== hidden.owner_user_id) : rows,
+      filterDatingCardsByContactBlocks: async (_admin, _user, rows) => rows.filter(row =>
+        (!contactBlocked || row.owner_user_id !== hidden.owner_user_id) &&
+        (!instagramBlocked || row.instagram_id !== instagramBlocked)),
     },
     '@/lib/edge-kv': { kvGetString: async key => key.startsWith('litepublic:missing:') ? null : 'present', kvSetString: async () => writeAttempts.push('cache set') },
     '@/lib/dating-viewer-sex': { resolveDatingViewerSex: async () => ({ status: 'resolved', viewerSex: 'female', targetSex: 'male', source: 'open_card' }) },
@@ -131,18 +140,77 @@ function fixture({ signedIn = false, legacy = false, missingFlag = false, blocke
     cache.set(key, out);
     new Function('exports', 'require', 'process', 'fetch', 'console', outputText)(out, name => {
       if (Object.hasOwn(deps, name)) return deps[name];
-      if (name === '@/lib/images' || name === '@/lib/dating-card-photo-visibility') return load(name.slice(2) + '.ts');
+      if (name === '@/lib/images' || name === '@/lib/dating-card-photo-visibility'
+        || name === '@/lib/instagram-spotlight-feed') return load(name.slice(2) + '.ts');
       assert.fail(`Unexpected dependency: ${name}`);
-    }, { env: { NEXT_PUBLIC_SUPABASE_URL: cdn } }, () => assert.fail('Unexpected upstream fetch'), { log() {}, warn() {}, error() {} });
+    }, { env: { NEXT_PUBLIC_SUPABASE_URL: cdn, NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED: spotlightEnabled ? '1' : '0' } },
+    () => assert.fail('Unexpected upstream fetch'), { log() {}, warn() {}, error() {} });
     return out;
   }
   return {
-    admin, queries, publicPhotoReads, writeAttempts,
+    admin, queries, publicPhotoReads, writeAttempts, spotlightCalls,
     list: params => load('app/api/dating/cards/public/route.ts').GET(new Request('https://fixture.invalid/api/dating/cards/list?' + params)),
     swipe: () => load('lib/dating-swipe.ts'),
     landing: () => load('app/landing/page.tsx', '\nexport { loadLandingCards };').loadLandingCards(),
   };
 }
+
+test('pin status only validates requested eligible cards without ordinary list, image, or queue reads', async () => {
+  const candidate = { ...row(8), photo_visibility: 'public' };
+  const pinned = { card_id: candidate.id, card: candidate, published_at: new Date().toISOString() };
+  const checked = `spotlightStatus=1&sex=female&pinId=${candidate.id}`;
+  const active = fixture({ signedIn: true, spotlightEnabled: true, cards: [candidate], spotlights: [pinned] });
+  const response = await active.list(checked);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Cache-Control'), /no-store/);
+  assert.deepEqual(await response.json(), { activeIds: [candidate.id] });
+  assert.deepEqual(active.spotlightCalls, [{ p_target_sex: 'male' }], 'resolved target wins over request');
+  assert.deepEqual(active.queries.map(q => q.table), ['profiles']);
+  assert.deepEqual(active.publicPhotoReads, []);
+  assert.deepEqual(active.writeAttempts, []);
+  const blocked = fixture({ signedIn: true, spotlightEnabled: true, cards: [candidate], spotlights: [pinned],
+    instagramBlocked: candidate.instagram_id });
+  assert.deepEqual(await (await blocked.list(checked)).json(), { activeIds: [] }, 'existing Instagram contact block also applies to pin-only candidates');
+  const notRequested = fixture({ signedIn: true, spotlightEnabled: true, cards: [candidate], spotlights: [pinned] });
+  assert.deepEqual(await (await notRequested.list('spotlightStatus=1&pinId=invalid')).json(), { activeIds: [] });
+  assert.deepEqual(notRequested.spotlightCalls, []);
+  for (const options of [{ signedIn: false, spotlightEnabled: true }, { signedIn: true, spotlightEnabled: false }]) {
+    const noAccess = fixture({ ...options, cards: [candidate], spotlights: [pinned] });
+    assert.deepEqual(await (await noAccess.list(checked)).json(), { activeIds: [] });
+    assert.deepEqual(noAccess.spotlightCalls, []);
+    assert.deepEqual(noAccess.queries, []);
+  }
+});
+
+test('initial spotlight page promotes the same ID without moving its regular cursor or leaking contact data', async () => {
+  const oldest = { ...row(1), photo_visibility: 'public' };
+  const another = { ...row(2), photo_visibility: 'public' };
+  const latest = row(3);
+  const placements = [oldest, another].map(card => ({ card_id: card.id, card, published_at: new Date().toISOString() }));
+  const f = fixture({ signedIn: true, spotlightEnabled: true, cards: [oldest, another, latest], spotlights: placements,
+    instagramBlocked: another.instagram_id });
+  const first = await (await f.list('sex=male&limit=1')).json();
+  assert.deepEqual(first.items.map(({ id }) => id), [latest.id, oldest.id]);
+  assert.equal(first.items[1].instagram_spotlight_only, true);
+  assert.equal(typeof first.items[1].instagram_spotlight_until, 'string');
+  assert.equal(first.items[1].instagram_id, undefined);
+  assert.equal(first.nextCursorId, latest.id);
+  assert.equal(first.nextCursorCreatedAt, latest.published_at);
+  const secondArgs = new URLSearchParams({ sex: 'male', limit: '2', cursorId: first.nextCursorId,
+    cursorCreatedAt: first.nextCursorCreatedAt });
+  const second = await (await f.list(secondArgs)).json();
+  assert.deepEqual(second.items.map(({ id }) => id), [oldest.id]);
+  assert.equal(second.items[0].instagram_spotlight_only, undefined);
+  assert.equal(f.spotlightCalls.length, 1);
+
+  // If the regular read already observed a new photo, its data wins and it
+  // does not inherit the old copy's promotion.
+  const edited = { ...oldest, photo_paths: [`cards/${oldest.owner_user_id}/raw/new.jpg`] };
+  const stale = fixture({ signedIn: true, spotlightEnabled: true, cards: [edited], spotlights: placements.slice(0, 1) });
+  const raced = await (await stale.list('sex=male')).json();
+  assert.deepEqual(raced.items.map(({ id }) => id), [edited.id]);
+  assert.equal(raced.items[0].instagram_spotlight_until, undefined);
+});
 
 for (const legacy of [false, true]) test(`guest exclusion precedes page/cursor cutoff (legacy=${legacy})`, async () => {
   const f = fixture({ legacy });

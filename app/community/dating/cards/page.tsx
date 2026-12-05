@@ -12,6 +12,11 @@ import PaidRegistrationStatus from "@/components/dating/PaidRegistrationStatus";
 import InstantOpenCardHint from "@/components/dating/InstantOpenCardHint";
 import { openCardWaitDescription } from "@/lib/open-card-wait-description";
 import OpenCardExtras from "@/components/dating/OpenCardExtras";
+import InstagramSpotlightFeed from "@/components/dating/InstagramSpotlightFeed";
+import {
+  appendDistinctOpenCards, reconcileInstagramSpotlightPins, splitInstagramSpotlightRows,
+  type InstagramSpotlightPinFields,
+} from "@/lib/instagram-spotlight-feed";
 import { canOfferInstantOpenCard } from "@/lib/paid-application-prefill";
 import { usePaidRegistrationStatus } from "@/lib/use-paid-registration-status";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -57,8 +62,9 @@ import type {
 const OneOnOneHomePanel = dynamic(() => import("@/components/dating/OneOnOneHomePanel"), {
   loading: () => <p role="status" className="mb-5 rounded-2xl border border-neutral-200 bg-white p-5 text-sm text-neutral-500">1대1 정보를 불러오는 중...</p>,
 });
+const InstagramSpotlightCard = dynamic(() => import("@/components/dating/InstagramSpotlightCard"));
 
-type PublicCard = {
+type PublicCard = InstagramSpotlightPinFields & {
   id: string;
   sex: "male" | "female";
   display_nickname: string;
@@ -2561,7 +2567,7 @@ function OpenCardsContent() {
     try {
       const m = await fetchBySex("male", 0, maleCursorCreatedAt, maleCursorId);
       if (openCardsScopeRef.current !== scope || initialCardsRequestRef.current !== version || !acceptsOpenCardsAudience(scope, m.audience)) return;
-      setMales((prev) => [...prev, ...(m.items ?? [])]);
+      setMales((prev) => appendDistinctOpenCards(prev, m.items ?? []));
       setMaleCursorCreatedAt(m.nextCursorCreatedAt ?? null);
       setMaleCursorId(m.nextCursorId ?? null);
       setMaleHasMore(Boolean(m.hasMore));
@@ -2577,7 +2583,7 @@ function OpenCardsContent() {
     try {
       const f = await fetchBySex("female", 0, femaleCursorCreatedAt, femaleCursorId);
       if (openCardsScopeRef.current !== scope || initialCardsRequestRef.current !== version || !acceptsOpenCardsAudience(scope, f.audience)) return;
-      setFemales((prev) => [...prev, ...(f.items ?? [])]);
+      setFemales((prev) => appendDistinctOpenCards(prev, f.items ?? []));
       setFemaleCursorCreatedAt(f.nextCursorCreatedAt ?? null);
       setFemaleCursorId(f.nextCursorId ?? null);
       setFemaleHasMore(Boolean(f.hasMore));
@@ -3027,6 +3033,60 @@ function OpenCardsContent() {
   const openCardsAudienceBlocked = Boolean(
     cardsAudience && cardsAudience.status !== "guest" && cardsAudience.status !== "admin" && cardsAudience.status !== "resolved"
   );
+  useEffect(() => {
+    const scope = openCardsScope;
+    if (process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED !== "1" || !scope || scope === "guest" ||
+      homeFeatureTab !== "open_cards" || openCardsAudienceBlocked ||
+      !splitInstagramSpotlightRows(activeOpenItems, Date.now()).pinned.length) return;
+
+    let controller: AbortController | null = null;
+    let isDisposed = false;
+    let lastStartedAt = 0;
+    const checkActivePins = async () => {
+      if (isDisposed || controller || document.visibilityState !== "visible" || openCardsScopeRef.current !== scope ||
+        homeFeatureTabRef.current !== "open_cards" || activeSexRef.current !== activeSex) return;
+      const now = Date.now();
+      if (now - lastStartedAt < 10_000) return;
+      const checked = splitInstagramSpotlightRows(activeOpenItems, now).pinned.map((card) => card.id);
+      if (!checked.length) return;
+      lastStartedAt = now;
+      const version = initialCardsRequestRef.current;
+      const params = new URLSearchParams({ spotlightStatus: "1", sex: activeSex });
+      checked.forEach((id) => params.append("pinId", id));
+      const pending = new AbortController();
+      controller = pending;
+      let timedOut = false;
+      const timeout = window.setTimeout(() => { timedOut = true; pending.abort(); }, 4500);
+      let allowed: string[] = [];
+      try {
+        const response = await fetch(`/api/dating/cards/list?${params}`, { cache: "no-store", signal: pending.signal });
+        if (response.ok) {
+          const payload: { activeIds?: unknown } = await response.json();
+          if (Array.isArray(payload.activeIds)) allowed = payload.activeIds.filter((id): id is string => typeof id === "string");
+        }
+      } catch {
+        // Fail closed for the optional promotion, not for paid or ordinary rows.
+      } finally {
+        window.clearTimeout(timeout);
+        if (controller === pending) controller = null;
+      }
+      if (isDisposed || (pending.signal.aborted && !timedOut) || openCardsScopeRef.current !== scope ||
+        homeFeatureTabRef.current !== "open_cards" || activeSexRef.current !== activeSex ||
+        initialCardsRequestRef.current !== version) return;
+      const update = activeSex === "male" ? setMales : setFemales;
+      update((prev) => reconcileInstagramSpotlightPins(prev, checked, allowed));
+    };
+    const timer = window.setInterval(checkActivePins, 30_000);
+    document.addEventListener("visibilitychange", checkActivePins);
+    window.addEventListener("focus", checkActivePins);
+    return () => {
+      isDisposed = true;
+      controller?.abort();
+      document.removeEventListener("visibilitychange", checkActivePins);
+      window.removeEventListener("focus", checkActivePins);
+      window.clearInterval(timer);
+    };
+  }, [activeOpenItems, activeSex, homeFeatureTab, openCardsAudienceBlocked, openCardsScope]);
 
   const handleOneOnOneContactNudge = useCallback(
     async (matchId: string, presetKey: OneOnOneContactNudgePresetKey) => {
@@ -3223,6 +3283,7 @@ function OpenCardsContent() {
         </div>
       ) : null}
       {showOpenCardSection ? <OpenCardExtras userId={viewerSessionReady && viewerLoggedIn && viewerPhoneVerified && !viewerSessionError ? draftUserId : null} /> : null}
+      {process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED === "1" && showOpenCardSection && viewerSessionReady && viewerLoggedIn && !viewerSessionError && draftUserId ? <InstagramSpotlightCard key={draftUserId} /> : null}
       {showOpenCardSection && homeAdLink && isOneOnOneWaitNotice ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1">
           <p className="min-w-0 py-2 text-xs font-semibold text-neutral-700">1:1 매칭은 대기가 없어요</p>
@@ -3949,7 +4010,6 @@ function Section({
   onGuideToggle: () => void;
 }) {
   const pinnedPaidItems = paidItems;
-  const hasAnyItems = pinnedPaidItems.length > 0 || items.length > 0;
 
   return (
     <section>
@@ -3980,35 +4040,33 @@ function Section({
           </div>
         ) : null}
       </div>
-      {!hasAnyItems ? (
-        <p className="rounded-[26px] border border-black/5 bg-white p-5 text-sm text-neutral-500 shadow-[0_10px_28px_rgba(15,23,42,0.04)]">
-          현재 공개중인 카드가 없습니다.
-        </p>
-      ) : (
-        <>
-          {pinnedPaidItems.length > 0 && (
-            <div className="mb-3 grid grid-cols-2 gap-2.5 md:gap-3">
-              {pinnedPaidItems.map((card) => (
-                <PaidCardRow key={card.id} card={card} viewerLoggedIn={viewerLoggedIn} rememberScroll={rememberScroll} />
-              ))}
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-2.5 md:gap-3">
-            {items.map((card) => (
-              <CardRow key={card.id} card={card} viewerLoggedIn={viewerLoggedIn} rememberScroll={rememberScroll} />
+      <InstagramSpotlightFeed
+        items={items}
+        paidCards={pinnedPaidItems.length > 0 ? (
+          <div className="mb-3 grid grid-cols-2 gap-2.5 md:gap-3">
+            {pinnedPaidItems.map((card) => (
+              <PaidCardRow key={card.id} card={card} viewerLoggedIn={viewerLoggedIn} rememberScroll={rememberScroll} />
             ))}
           </div>
-          {hasMore && viewerLoggedIn && (
-            <button
-              type="button"
-              onClick={onMore}
-              className="mt-4 min-h-[48px] w-full rounded-lg border border-neutral-200 bg-white text-sm font-bold text-neutral-700 hover:bg-neutral-50"
-            >
-              더보기
-            </button>
-          )}
-        </>
-      )}
+        ) : null}
+        emptyNotice={(
+          <p className="rounded-[26px] border border-black/5 bg-white p-5 text-sm text-neutral-500 shadow-[0_10px_28px_rgba(15,23,42,0.04)]">
+            현재 공개중인 카드가 없습니다.
+          </p>
+        )}
+        pagination={hasMore && viewerLoggedIn ? (
+          <button
+            type="button"
+            onClick={onMore}
+            className="mt-4 min-h-[48px] w-full rounded-lg border border-neutral-200 bg-white text-sm font-bold text-neutral-700 hover:bg-neutral-50"
+          >
+            더보기
+          </button>
+        ) : null}
+        renderCard={(card) => (
+          <CardRow key={card.id} card={card} viewerLoggedIn={viewerLoggedIn} rememberScroll={rememberScroll} />
+        )}
+      />
     </section>
   );
 }
