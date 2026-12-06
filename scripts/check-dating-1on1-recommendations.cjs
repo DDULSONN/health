@@ -2758,6 +2758,50 @@ for (const nearestAvailable of [true, false]) test(`single-slot radius expands o
   assert.deepEqual(f.tables, snapshot, 'the only operation that could change state is the simulated atomic swap');
 });
 
+for (const mode of ['better-seen', 'similar-fresh', 'seen-without-photos', 'old-schema']) {
+  test(`individual refresh balances novelty against fit without changing the regular deck or quota: ${mode}`, async () => {
+    const f = singleFixture(16);
+    const [nearSeen, farFresh, nearFresh] = f.cards.slice(13);
+    nearSeen.region = nearFresh.region = f.own.region;
+    nearFresh.birth_year = f.own.birth_year - 2; // Just one year outside the preferred age range.
+    farFresh.region = '부산 해운대구';
+    if (mode !== 'similar-fresh') nearFresh.status = 'rejected';
+    if (mode === 'seen-without-photos') nearSeen.photo_paths = [];
+    f.tables.dating_1on1_candidate_impressions.push({ viewer_user_id: f.own.user_id, candidate_user_id: nearSeen.user_id,
+      first_seen_at: new Date(now - 2 * day).toISOString() });
+    const [before] = (await singleReaders(f).get()).body.items;
+    const donorId = before.single_refresh_candidate_ids[0];
+    const snapshot = structuredClone(f.tables);
+    const expected = { 'better-seen': nearSeen, 'similar-fresh': nearFresh, 'seen-without-photos': farFresh, 'old-schema': farFresh }[mode];
+    const expectFresh = expected !== nearSeen;
+    const atTime = now + 100;
+    expectSingleAvailability(await singleReaders(f, { atTime }).availability(before), before,
+      expectFresh && mode !== 'old-schema', f, snapshot);
+
+    const response = await singleReaders(f, { atTime, rpc: (args, name) => {
+      if (mode === 'old-schema' && name === FALLBACK_SWAP_RPC) {
+        assert.equal(args.p_to_candidate_card_id, nearSeen.id);
+        return { data: null, error: { code: 'PGRST202' } };
+      }
+      assert.equal(name, expectFresh ? FRESH_SWAP_RPC : FALLBACK_SWAP_RPC);
+      assert.equal(args.p_to_candidate_card_id, expected.id);
+      f.tables[SWAPS].push({ user_id: args.p_user_id, source_card_id: args.p_source_card_id, generation_key: args.p_generation_key,
+        from_candidate_card_id: donorId, to_candidate_card_id: expected.id, to_candidate_user_id: expected.user_id,
+        created_at: new Date(atTime).toISOString() });
+      return { data: { ok: true, code: 'swapped' }, error: null };
+    }}).replace(payloadForSingle(before, donorId));
+    assert.equal(response.response.status, 200, JSON.stringify(response.body));
+    assert.deepEqual(response.body, { ok: true, changed: true, ...(expectFresh ? {} : { replacement_kind: 'seen_fallback' }) });
+    assert.equal(response.rpcCalls.length, mode === 'old-schema' ? 2 : 1);
+    assert.ok(noWrites(response.calls));
+    assert.deepEqual({ ...f.tables, [SWAPS]: [] }, snapshot, 'no writes to the base deck, quota, or proposals');
+    const [after] = (await singleReaders(f, { atTime: atTime + 1 }).get()).body.items;
+    assert.deepEqual(ids(after.recommendations), ids(before.recommendations).map(id => id === donorId ? expected.id : id));
+    assert.deepEqual(ids(after.admin_recommendations), ids(before.admin_recommendations));
+    assert.deepEqual(singleQuota(after), singleQuota(before));
+  });
+}
+
 function detailQueryIds(q, kind = 'any') {
   const light = q.fields === 'id,user_id,sex,birth_year,region,photo_paths';
   return q.table === 'dating_1on1_cards' && q.fields.includes('photo_paths') &&

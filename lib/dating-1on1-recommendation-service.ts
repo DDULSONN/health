@@ -65,7 +65,7 @@ import { candidateHideUserIdsAt, readCandidateHides } from "@/lib/dating-candida
 import { getOneOnOneNewCandidateNotice } from "@/lib/dating-1on1-new-candidate-notice";
 import { getOneOnOneCandidateAvailability } from "@/lib/dating-1on1-candidate-availability";
 import { partialRecommendationPage, type PartialRefreshChange } from "@/lib/dating-1on1-partial-refresh";
-import { rankSingleCandidateAlternatives } from "@/lib/dating-1on1-best-fit";
+import { rankBalancedSingleCandidateReplacements } from "@/lib/dating-1on1-best-fit";
 import {
   applySingleCandidateSwaps, rankUnseenSingleCandidates, readSingleCandidateSwaps, repeatSingleCandidateIds,
   resolvePreviouslyDeliveredUsers, singleCandidateGenerationKey, singleCandidateWidened,
@@ -840,15 +840,15 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         const donorUserId = owners.get(swap.from_candidate_card_id);
         if (donorUserId) excludedUsers.add(donorUserId);
       }
-      const choices = rankSingleCandidateAlternatives(source,
-        availabilityOnly ? eligible.filter(card => !pastMembers.has(card.user_id)) : eligible,
-        excludedUsers, pastMembers, lastExposedAt);
+      const choices = rankBalancedSingleCandidateReplacements(source, eligible, excludedUsers, pastMembers, lastExposedAt);
+      if (availabilityOnly && !choices.some(card => !pastMembers.has(card.user_id))) return available(false);
       const noAlternative = () => NextResponse.json({ code: "NO_UNSEEN_CANDIDATE",
         error: "지금 보여드릴 다른 후보가 없어 현재 후보는 그대로예요." }, { status: 409 });
       const persisted = savedPageResult.page;
       const generationAt = persisted?.source_card_id === sourceCardId && Date.parse(persisted.refreshed_at) === pageAt &&
         persisted.source_profile_key === recommendationSourceKey(source) ? persisted.refreshed_at : new Date(pageAt).toISOString();
       let resolvedConflicts = 0;
+      let seenFallbackRpcMissing = false;
       for (let i = 0; i < choices.length; i += SINGLE_REFRESH_PHOTO_CHECK_BATCH) {
         if (!canContinue()) return unavailableSingle();
         // Do not stop after the first 48 records or hydrate profiles that have
@@ -868,7 +868,6 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
           const current = await getCurrentOneOnOneCardIds(admin, batch, profiles);
           const valid = batch.filter(card => current.has(card.id));
           if (!valid.length) continue;
-          if (singleRefresh.mode === "availability") return canContinue() ? available(true) : unavailableSingle();
           if (!canContinue()) return unavailableSingle();
           const choiceDetails = await fetchRecommendationDetails(admin, valid.map(card => card.id));
           for (const replacement of valid) {
@@ -877,6 +876,11 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
               recommendationSourceKey(detail) !== recommendationSourceKey(replacement)) continue;
             if (!canContinue()) return unavailableSingle();
             const seenFallback = pastMembers.has(replacement.user_id);
+            // Test the same displayability as the POST without returning any
+            // profile data or writing a swap. Do not promise a new candidate
+            // when the button would pick a better-fitting revisit first.
+            if (singleRefresh.mode === "availability") return available(!seenFallback);
+            if (seenFallback && seenFallbackRpcMissing) continue;
             const result = await admin.rpc(seenFallback
               ? "commit_dating_1on1_single_candidate_fallback_swap" : "commit_dating_1on1_single_candidate_swap", {
                 p_user_id: user.id,
@@ -892,9 +896,12 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
                 ...(seenFallback ? { p_expected_swap_count: singleSwaps.length,
                   p_expected_swap_latest_at: singleSwapRead?.kind === "ready" ? singleSwapRead.latestAt : null } : {}),
               });
-            // An old schema has no repeat fallback. No write occurred, and
-            // newer code must never bypass the old RPC's exclusion checks.
-            if (seenFallback && result.error && ["PGRST202", "42883"].includes(result.error.code)) return noAlternative();
+            // An old schema has no repeat fallback. No write occurred; use
+            // only the original unseen-only RPC for later fresh alternatives.
+            if (seenFallback && result.error && ["PGRST202", "42883"].includes(result.error.code)) {
+              seenFallbackRpcMissing = true;
+              continue;
+            }
             if (result.error || typeof result.data?.ok !== "boolean") return unavailableSingle();
             if (result.data.ok) return NextResponse.json({ ok: true, changed: true,
               ...(seenFallback ? { replacement_kind: "seen_fallback" } : {}) });

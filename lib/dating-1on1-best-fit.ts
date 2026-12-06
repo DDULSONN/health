@@ -41,6 +41,28 @@ export function rankSingleCandidateAlternatives<T extends SingleCandidateProfile
   deliveredUserIds: ReadonlySet<string>,
   lastExposedAtByUserId?: ReadonlyMap<string, number>,
 ): T[] {
+  return rankAlternatives(source, pool, excludedUserIds, deliveredUserIds, lastExposedAtByUserId, false);
+}
+
+/** A new face wins among similar fits, not at the cost of a much worse fit. */
+export function rankBalancedSingleCandidateReplacements<T extends SingleCandidateProfile>(
+  source: SingleCandidateProfile,
+  pool: readonly T[],
+  excludedUserIds: ReadonlySet<string>,
+  deliveredUserIds: ReadonlySet<string>,
+  lastExposedAtByUserId?: ReadonlyMap<string, number>,
+): T[] {
+  return rankAlternatives(source, pool, excludedUserIds, deliveredUserIds, lastExposedAtByUserId, true);
+}
+
+function rankAlternatives<T extends SingleCandidateProfile>(
+  source: SingleCandidateProfile,
+  pool: readonly T[],
+  excludedUserIds: ReadonlySet<string>,
+  deliveredUserIds: ReadonlySet<string>,
+  lastExposedAtByUserId: ReadonlyMap<string, number> | undefined,
+  fitBeforeNovelty: boolean,
+): T[] {
   const sourceAge = source.age;
   if (!hasUsableAdultAge(sourceAge)) return [];
 
@@ -51,14 +73,19 @@ export function rankSingleCandidateAlternatives<T extends SingleCandidateProfile
     const km = measured != null && Number.isFinite(measured) && measured >= 0 ? measured : null;
     const band = km === null ? 0 : DISTANCE_BANDS_KM.findIndex(max => km <= max);
     const ageDeviation = distanceFromPreferredAge(source, sourceAge, age);
+    const fitCost = band + Math.ceil(ageDeviation / YEARS_PER_DISTANCE_BAND);
+    // One small widening is comparable. Larger departures in age and
+    // distance add up; unknown distance is not evidence of a nearby fit.
+    const fitTier = fitCost <= 1 ? 0 : fitCost === 2 ? 1 : fitCost <= 4 ? 2 : 3;
     const seen = deliveredUserIds.has(candidate.user_id);
+    const seenRank = seen ? 1 : 0;
+    const unknownDistanceRank = km === null ? 1 : 0;
     const exposed = lastExposedAtByUserId?.get(candidate.user_id);
     const lastSeen = seen && typeof exposed === "number" && Number.isFinite(exposed) ? exposed : Infinity;
     const created = Date.parse(candidate.created_at);
     return [{ candidate, ranks: [
-      seen ? 1 : 0,
-      km === null ? 1 : 0,
-      band + Math.ceil(ageDeviation / YEARS_PER_DISTANCE_BAND),
+      ...(fitBeforeNovelty ? [unknownDistanceRank, fitTier, seenRank] : [seenRank, unknownDistanceRank]),
+      fitCost,
       ageDeviation > 0 ? 1 : 0,
       ageDeviation,
       band,

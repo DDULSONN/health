@@ -21,7 +21,8 @@ function load(name) {
   return mod.exports;
 }
 
-const { rankSingleCandidateAlternatives: rank, isSingleCandidateBestFitAllowed: allowed } = load('@/lib/dating-1on1-best-fit');
+const { rankSingleCandidateAlternatives: rank, rankBalancedSingleCandidateReplacements: rankReplacement,
+  isSingleCandidateBestFitAllowed: allowed } = load('@/lib/dating-1on1-best-fit');
 const { getRegionDistanceMeta } = load('@/lib/region-distance');
 const source = Object.freeze({ id: 'source', user_id: 'viewer', sex: 'male', age: 32, region: '서울 마포구', created_at: '2026-11-01T00:00:00.000Z' });
 const candidate = (id, fields = {}) => ({ ...source, id, user_id: `user-${id}`, sex: 'female', age: 30, ...fields });
@@ -61,6 +62,30 @@ test('unseen options always lead; prior viewers remain available as off-page fal
   assert.deepEqual(ids(rank(source, [nearSeen, farSeen, farUnseen], empty, members([nearSeen, farSeen]))),
     ['unseen-far', 'seen-local', 'seen-far']);
   assert.deepEqual(ids(rank(source, [farSeen], empty, members([farSeen]))), ['seen-far']);
+});
+
+test('individual replacement prefers a compatible nearby revisit to major widening, without changing extra-deck ranking', () => {
+  const nearbySeen = candidate('seen-local');
+  const farUnseen = candidate('unseen-far', { region: '부산 해운대구' });
+  const ageUnseen = candidate('unseen-age-gap', { age: 47 });
+  const tinyWidening = candidate('unseen-slightly-older', { age: 34 });
+  const unknownRegion = candidate('unseen-unknown-region', { region: '기록없음' });
+  const seen = members([nearbySeen]);
+  const pool = [farUnseen, nearbySeen, ageUnseen, tinyWidening, unknownRegion];
+  assert.deepEqual(ids(rankReplacement(source, pool, empty, seen)),
+    ['unseen-slightly-older', 'seen-local', 'unseen-far', 'unseen-age-gap', 'unseen-unknown-region']);
+  assert.equal(ids(rank(source, pool, empty, seen)).at(-1), 'seen-local', 'ordinary expansion keeps its prior ordering');
+  assert.deepEqual(ids(rankReplacement(source, [ageUnseen], empty, seen)), ['unseen-age-gap'], 'no new hard age or region gate');
+});
+
+test('individual replacement widens nearby age and regional distance independently', () => {
+  const nearSimilarAge = candidate('near', { age: 35 });
+  const fartherPreferredAge = candidate('farther', { region: '대전', age: 32 });
+  const fartherOutsideAge = candidate('farther-older', { region: '대전', age: 35 });
+  const nearMajorGap = candidate('near-large-gap', { age: 40 });
+  const rows = [nearMajorGap, fartherOutsideAge, fartherPreferredAge, nearSimilarAge];
+  assert.deepEqual(ids(rankReplacement(source, rows, empty, members([fartherPreferredAge]))),
+    ['near', 'farther', 'farther-older', 'near-large-gap']);
 });
 
 test('seen profiles with comparable fit rotate the least recently exposed before exact distance and creation', () => {
