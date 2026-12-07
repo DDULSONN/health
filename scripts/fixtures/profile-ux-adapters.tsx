@@ -11,7 +11,10 @@ const router = { replace: (url: string) => { fixtureWindow().fixtureRedirect = u
 export const useRouter = () => router;
 const params = new URLSearchParams(window.location.search);
 export const useSearchParams = () => params;
-export const useParams = () => ({ id: /^\/community\/dating\/cards\/([^/]+)\/apply\/?$/.exec(window.location.pathname)?.[1] });
+export const useParams = () => ({
+  id: /^\/community\/dating\/cards\/([^/]+)\/apply\/?$/.exec(window.location.pathname)?.[1] ||
+    /^\/dating\/paid\/([^/]+)(?:\/apply)?\/?$/.exec(window.location.pathname)?.[1],
+});
 const client = { auth: {
   getUser: async () => {
     const mode = fixtureWindow().fixtureAuthMode;

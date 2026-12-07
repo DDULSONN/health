@@ -138,6 +138,29 @@ export function buildDatingCardPreviewUrl(rawPath: string): string {
   return url ? `${url}&preview=1` : "";
 }
 
+export const PAID_DATING_CARD_IMAGE_SCOPE = "paidCardId";
+export const PAID_DATING_CARD_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export function isPaidDatingCardRawPath(path: string, ownerId?: string): boolean {
+  const parts = path.split("/");
+  return parts.length === 4 && parts[0] === "cards" && PAID_DATING_CARD_ID.test(parts[1]) &&
+    (ownerId == null || parts[1] === ownerId) && parts[2] === "raw" &&
+    /^[\w.-]+\.(?:avif|gif|heic|heif|jpe?g|png|webp)$/i.test(parts[3]);
+}
+
+export function buildPaidDatingCardImageUrl(
+  cardId: string,
+  objectPath: string,
+  options?: { preview?: boolean }
+): string {
+  const url = buildSignedImageUrlAllowRaw("dating-card-photos", objectPath);
+  if (!url || !PAID_DATING_CARD_ID.test(cardId)) return "";
+  // Legacy objects outside the current owner-prefixed namespace still use
+  // the older generic checks; a paid card ID cannot authorize those objects.
+  if (!isPaidDatingCardRawPath(objectPath)) return url;
+  return `${url}&${PAID_DATING_CARD_IMAGE_SCOPE}=${cardId}${options?.preview ? "&preview=1" : ""}`;
+}
+
 export function buildAdminCardPreviewImageUrl(
   objectPath: string,
   options?: ImageTransformOptions

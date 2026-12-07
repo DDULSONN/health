@@ -12,6 +12,7 @@ import PaidRegistrationStatus from "@/components/dating/PaidRegistrationStatus";
 import InstantOpenCardHint from "@/components/dating/InstantOpenCardHint";
 import { openCardWaitDescription } from "@/lib/open-card-wait-description";
 import OpenCardExtras from "@/components/dating/OpenCardExtras";
+import OpenCardImage from "@/components/dating/OpenCardImage";
 import InstagramSpotlightFeed from "@/components/dating/InstagramSpotlightFeed";
 import {
   appendDistinctOpenCards, reconcileInstagramSpotlightPins, splitInstagramSpotlightRows,
@@ -4075,6 +4076,9 @@ function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard;
   const router = useRouter();
   const isPriority = card.display_mode !== "instant_public";
   const theme = getCardVisualTheme(card.id);
+  const photos = card.photo_visibility === "public" && Array.isArray(card.image_urls)
+    ? [...new Set(card.image_urls.filter(Boolean))].slice(0, 2) : [];
+  const singlePhoto = photos[0] || card.thumbUrl;
   const detailHref = viewerLoggedIn ? `/dating/paid/${card.id}` : buildLoginRedirect(`/dating/paid/${card.id}`);
   const applyHref = viewerLoggedIn ? `/dating/paid/${card.id}/apply` : buildLoginRedirect(`/dating/paid/${card.id}/apply`);
   const warmRoute = useCallback(() => {
@@ -4105,22 +4109,15 @@ function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard;
         <div className={`absolute inset-0 bg-gradient-to-b ${theme.overlay}`} aria-hidden />
         <div className="absolute -left-10 bottom-[-30px] h-36 w-36 rounded-full bg-white/10" aria-hidden />
         <div className="absolute -right-10 top-[-24px] h-32 w-32 rounded-full bg-white/10" aria-hidden />
-        {card.thumbUrl ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={card.thumbUrl} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover opacity-28 blur-sm" />
-            {card.photo_visibility === "public" && Array.isArray(card.image_urls) && card.image_urls.length >= 2 ? (
-              <div className="absolute inset-0 grid grid-cols-2 gap-1 px-2 py-2">
-                {card.image_urls.slice(0, 2).map((url, index) => (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img key={`${card.id}-home-photo-${index}`} src={url} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
-                ))}
-              </div>
-            ) : (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img src={card.thumbUrl} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-contain px-2 py-2" />
-            )}
-          </>
+        {photos.length >= 2 ? (
+          <div className="absolute inset-0 grid grid-cols-2 gap-1 px-2 py-2">
+            {photos.map((url) => (
+              <OpenCardImage key={url} src={url} loading="lazy" className="h-full w-full object-contain" />
+            ))}
+          </div>
+        ) : singlePhoto ? (
+          <OpenCardImage src={singlePhoto} alternateSrc={card.thumbUrl} loading="lazy"
+            className="absolute inset-0 h-full w-full object-contain px-2 py-2" />
         ) : null}
 
         <div className="relative z-10 flex items-start justify-between gap-3">

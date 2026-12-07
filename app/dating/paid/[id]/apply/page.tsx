@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import ApplicationCompleteNotice from "@/components/dating/ApplicationCompleteNotice";
+import OpenCardImage from "@/components/dating/OpenCardImage";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { formatRemainingToKorean } from "@/lib/dating-open";
@@ -301,11 +302,10 @@ export default function PaidCardApplyPage() {
         </div>
         {Array.isArray(card.image_urls) && card.image_urls[0] && (
           <div className="mt-2 h-40 rounded-lg overflow-hidden bg-neutral-50 border border-neutral-100 flex items-center justify-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <OpenCardImage
               src={card.image_urls[0]}
-              alt=""
-              decoding="async"
+              alternateSrc={card.photo_visibility === "public" ? card.image_urls[1] : undefined}
+              showUnavailable
               className={`h-full w-full object-contain ${card.photo_visibility === "public" ? "" : "blur-[9px]"}`}
             />
           </div>

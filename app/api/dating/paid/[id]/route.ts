@@ -1,5 +1,5 @@
 import { createAdminClient, createClient } from "@/lib/supabase/server";
-import { buildPublicLiteImageUrl, buildSignedImageUrl, buildSignedImageUrlAllowRaw, extractStorageObjectPathFromBuckets } from "@/lib/images";
+import { buildPaidDatingCardImageUrl, buildPublicLiteImageUrl, buildSignedImageUrl, buildSignedImageUrlAllowRaw, extractStorageObjectPathFromBuckets } from "@/lib/images";
 import { checkRouteRateLimit, extractClientIp } from "@/lib/request-rate-limit";
 import { kvGetString, kvSetString } from "@/lib/edge-kv";
 import { ensureBlurThumbFromRaw } from "@/lib/dating-blur-thumb";
@@ -34,14 +34,6 @@ function toBlurWebpPath(path: string): string {
 
 function toBlurPathFromRaw(rawPath: string): string {
   return rawPath.replace("/raw/", "/blur/").replace(/\.[^.\/]+$/, ".webp");
-}
-
-function toThumbPath(rawPath: string): string {
-  return rawPath.replace("/raw/", "/thumb/").replace(/\.[^.\/]+$/, ".webp");
-}
-
-function toLitePath(rawPath: string): string {
-  return rawPath.replace("/raw/", "/lite/").replace(/\.[^.\/]+$/, ".webp");
 }
 
 async function getLitePublicUrlIfAvailable(
@@ -158,10 +150,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         .slice(0, 2)
     : [];
 
-  const createSignedUrl = async (path: string, allowRaw = false) => {
-    const primary = allowRaw
-      ? buildSignedImageUrlAllowRaw("dating-card-photos", path)
-      : buildSignedImageUrl("dating-card-photos", path);
+  const createSignedUrl = (path: string) => {
+    const primary = buildSignedImageUrl("dating-card-photos", path);
     if (primary) {
       cacheMiss += 1;
       return primary;
@@ -181,10 +171,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const imageUrls: string[] = [];
   if (data.photo_visibility === "public") {
     for (const rawPath of rawPaths) {
-      let url = await getLitePublicUrlIfAvailable(admin, toLitePath(rawPath));
-      if (!url) url = await getLitePublicUrlIfAvailable(admin, toThumbPath(rawPath));
-      if (!url) url = await createSignedUrl(rawPath, true);
-      if (url) imageUrls.push(url);
+      const url = buildPaidDatingCardImageUrl(String(data.id), rawPath, { preview: true });
+      if (url) {
+        imageUrls.push(url);
+        cacheMiss += 1;
+      }
     }
   } else {
     for (let index = 0; index < rawPaths.length; index += 1) {
@@ -199,7 +190,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         blurThumbPath = (await ensureBlurThumbFromRaw(admin, rawPath)) ?? "";
         if (blurThumbPath) {
           blurUrl = await getLitePublicUrlIfAvailable(admin, toBlurWebpPath(blurThumbPath));
-          if (!blurUrl) blurUrl = await createSignedUrl(blurThumbPath);
+          if (!blurUrl) blurUrl = createSignedUrl(blurThumbPath);
         }
       }
 
@@ -213,20 +204,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const blurWebpPath = toBlurWebpPath(blurThumbPath);
       let blurUrl = await getLitePublicUrlIfAvailable(admin, blurWebpPath);
       if (!blurUrl) {
-        blurUrl = await createSignedUrl(blurThumbPath);
+        blurUrl = createSignedUrl(blurThumbPath);
       }
       if (blurUrl) imageUrls.push(blurUrl);
     }
   }
 
-  if (data.photo_visibility === "public" && imageUrls.length === 0) {
-    for (const rawPath of rawPaths) {
-      const rawUrl = await createSignedUrl(rawPath, true);
-      if (rawUrl) {
-        imageUrls.push(rawUrl);
-      }
-    }
-  }
   console.log(
     `[signedUrl.stats] requestId=${requestId} path=/api/dating/paid/[id] signCalls=${signCalls} cacheHit=${cacheHit} cacheMiss=${cacheMiss}`
   );

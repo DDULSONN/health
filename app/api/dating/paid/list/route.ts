@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { getDatingBlockedUserIds } from "@/lib/dating-blocks";
 import { filterDatingCardsByContactBlocks } from "@/lib/dating-contact-blocks";
 import { checkRouteRateLimit, extractClientIp } from "@/lib/request-rate-limit";
-import { buildPublicLiteImageUrl, buildSignedImageUrl, buildSignedImageUrlAllowRaw, extractStorageObjectPathFromBuckets } from "@/lib/images";
+import { buildPaidDatingCardImageUrl, buildPublicLiteImageUrl, buildSignedImageUrl, extractStorageObjectPathFromBuckets } from "@/lib/images";
 import { kvGetString, kvSetString } from "@/lib/edge-kv";
 import { shouldRunAtMostEvery } from "@/lib/throttled-task";
 import { ensureBlurThumbFromRaw } from "@/lib/dating-blur-thumb";
@@ -50,14 +50,6 @@ function jsonNoStore(status: number, payload: Record<string, unknown>) {
     },
     });
   }
-
-function toLitePath(rawPath: string): string {
-  return rawPath.replace("/raw/", "/lite/").replace(/\.[^.\/]+$/, ".webp");
-}
-
-function toThumbPath(rawPath: string): string {
-  return rawPath.replace("/raw/", "/thumb/").replace(/\.[^.\/]+$/, ".webp");
-}
 
 function toBlurWebpPath(path: string): string {
   return path.includes("/blur/") ? path.replace(/\.[^.\/]+$/, ".webp") : path;
@@ -114,20 +106,6 @@ async function getLitePublicUrlIfAvailable(
 }
 
 type SignCounters = { signCalls: number; cacheHit: number; cacheMiss: number; rawSigned: number; blurSigned: number };
-
-async function createSignedUrl(
-  _admin: ReturnType<typeof createAdminClient>,
-  _requestId: string,
-  path: string,
-  counters: SignCounters,
-  allowRaw = false
-) {
-  const proxy = allowRaw
-    ? buildSignedImageUrlAllowRaw("dating-card-photos", path)
-    : buildSignedImageUrl("dating-card-photos", path);
-  if (proxy) counters.cacheMiss += 1;
-  return proxy;
-}
 
 export async function GET(req: Request) {
   const requestId = crypto.randomUUID();
@@ -286,16 +264,11 @@ export async function GET(req: Request) {
         const imageUrls: string[] = [];
         if (row.photo_visibility === "public" && rawPaths.length > 0) {
           for (const rawPath of rawPaths) {
-            const litePath = toLitePath(rawPath);
-            let imageUrl = await getLitePublicUrlIfAvailable(admin, litePath);
-            if (!imageUrl) {
-              const thumbPath = toThumbPath(rawPath);
-              imageUrl = await getLitePublicUrlIfAvailable(admin, thumbPath);
+            const imageUrl = buildPaidDatingCardImageUrl(String(row.id), rawPath, { preview: true });
+            if (imageUrl) {
+              imageUrls.push(imageUrl);
+              counters.cacheMiss += 1;
             }
-            if (!imageUrl) {
-              imageUrl = await createSignedUrl(admin, requestId, rawPath, counters, true);
-            }
-            if (imageUrl) imageUrls.push(imageUrl);
           }
           thumbUrl = imageUrls[0] ?? "";
           if (thumbUrl) counters.rawSigned += 1;
@@ -308,7 +281,8 @@ export async function GET(req: Request) {
             const blurWebpPath = toBlurWebpPath(blurThumbPath);
             thumbUrl = await getLitePublicUrlIfAvailable(admin, blurWebpPath);
             if (!thumbUrl) {
-              thumbUrl = await createSignedUrl(admin, requestId, blurThumbPath, counters);
+              thumbUrl = buildSignedImageUrl("dating-card-photos", blurThumbPath);
+              if (thumbUrl) counters.cacheMiss += 1;
             }
             if (thumbUrl) imageUrls.push(thumbUrl);
           }

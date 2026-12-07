@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatRemainingToKorean } from "@/lib/dating-open";
 import PhoneVerifiedBadge from "@/components/PhoneVerifiedBadge";
+import OpenCardImage from "@/components/dating/OpenCardImage";
 import { readPaidCardDetail } from "@/lib/dating-detail-cache";
 
 type PaidCardDetail = {
@@ -120,11 +121,9 @@ export default function PaidCardDetailPage() {
           >
             {card.image_urls.map((url, idx) => (
               <div key={`${card.id}-${idx}`} className="flex h-56 w-full items-center justify-center bg-neutral-50 md:h-64">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <OpenCardImage
                   src={url}
-                  alt=""
-                  decoding="async"
+                  showUnavailable
                   className={`max-h-full max-w-full h-auto w-auto object-contain object-center ${card.photo_visibility === "public" ? "" : "blur-[9px]"}`}
                 />
               </div>

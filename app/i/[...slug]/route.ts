@@ -5,7 +5,7 @@ import { isDatingCardBlurPath } from "@/lib/dating-card-photo-visibility";
 import { hasDatingBlockBetween } from "@/lib/dating-blocks";
 import { hasDatingContactBlockBetween } from "@/lib/dating-contact-blocks";
 import { isAllowedAdminUser } from "@/lib/admin";
-import { extractStorageObjectPathFromBuckets } from "@/lib/images";
+import { extractStorageObjectPathFromBuckets, isPaidDatingCardRawPath, PAID_DATING_CARD_ID, PAID_DATING_CARD_IMAGE_SCOPE } from "@/lib/images";
 import { getRequestAuthContext } from "@/lib/supabase/request";
 import { createAdminClient } from "@/lib/supabase/server";
 import sharp from "sharp";
@@ -56,6 +56,19 @@ function pickUpstreamHeaders(src: Headers): Headers {
 function isCacheableImage(headers: Headers): boolean {
   const contentType = headers.get("content-type")?.toLowerCase() ?? "";
   return contentType.startsWith("image/");
+}
+
+function isPaidRasterImage(headers: Headers): boolean {
+  const mime = headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  return Boolean(mime && /^image\/(?:avif|gif|hei[cf](?:-sequence)?|jpeg|jpg|png|webp)$/.test(mime));
+}
+
+function acceptsWebp(req: Request): boolean {
+  return (req.headers.get("Accept") ?? "").split(",").some((item) => {
+    const [mime, ...params] = item.toLowerCase().split(";").map((part) => part.trim());
+    const q = params.find((part) => /^q\s*=/.test(part));
+    return mime === "image/webp" && (q == null || Number(q.split("=", 2)[1]) > 0);
+  });
 }
 
 function decodeSegments(parts: string[]): string {
@@ -165,6 +178,34 @@ async function checkMemberOnlyOpenCardPhoto(req: Request, objectPath: string): P
     }
   }
   return await canReadDatingCardPhoto(admin, objectPath, user.id, isAdmin) ? "allowed" : "denied";
+}
+
+async function canReadScopedPaidCardPhoto(req: Request, paidCardId: string, objectPath: string): Promise<boolean> {
+  if (!PAID_DATING_CARD_ID.test(paidCardId) || !isPaidDatingCardRawPath(objectPath)) return false;
+  const admin = createAdminClient();
+  const { data: card, error } = await admin.from("dating_paid_cards")
+    .select("id,user_id,status,expires_at,photo_visibility,photo_paths,instagram_id")
+    .eq("id", paidCardId).maybeSingle();
+  if (error || !card || card.id !== paidCardId || card.status !== "approved" || card.photo_visibility !== "public" ||
+    !(Date.parse(card.expires_at ?? "") > Date.now()) || !card.user_id || !isPaidDatingCardRawPath(objectPath, card.user_id) ||
+    !pathList(card.photo_paths).map(storedOpenCardPhotoPath).filter(Boolean).slice(0, 2).includes(objectPath)) {
+    return false;
+  }
+
+  const [profile, auth] = await Promise.all([
+    admin.from("profiles").select("is_banned").eq("user_id", card.user_id).maybeSingle(),
+    getRequestAuthContext(req),
+  ]);
+  if (profile.error || !profile.data || profile.data.is_banned === true) return false;
+  const user = auth.user;
+  if (!user) return true; // Existing paid-card detail/list also allow guests.
+  if (user.deleted_at) return false;
+  if (user.id === card.user_id) return true;
+  const [blocked, contactBlocked] = await Promise.all([
+    hasDatingBlockBetween(admin, user.id, card.user_id),
+    hasDatingContactBlockBetween(admin, user.id, card.user_id, { userBInstagramIds: [card.instagram_id] }),
+  ]);
+  return !blocked && !contactBlocked;
 }
 
 async function canReadSwipeRelatedDatingCardPhoto(
@@ -627,7 +668,7 @@ async function fetchAdminDatingCardPreview(
   }
 }
 
-async function fetchSigned(bucket: string, objectPath: string, method: string, requestId: string, preferPreview = false) {
+async function fetchSigned(bucket: string, objectPath: string, method: string, requestId: string, preferPreview = false, allowThumbPreview = false) {
   if (BLOCKED_SIGNED_PREFIXES[bucket]?.some((prefix) => objectPath.startsWith(prefix))) {
     return new Response("Not Found", { status: 404 });
   }
@@ -636,11 +677,16 @@ async function fetchSigned(bucket: string, objectPath: string, method: string, r
   if (preferPreview && bucket === "dating-card-photos" && objectPath.includes("/raw/")) {
     // The raw object's authorization has already passed. Prefer a small,
     // private derivative, but preserve old photos without one.
-    const liteUrl = await createSignedUpstreamUrl(bucket, toLitePath(objectPath), requestId, false);
-    if (liteUrl) {
-      const preview = await fetch(liteUrl, { method, cache: "no-store" }).catch(() => null);
-      if (preview?.ok && isCacheableImage(preview.headers)) upstream = preview;
-      else await preview?.body?.cancel().catch(() => {});
+    const previewPaths = allowThumbPreview ? [toLitePath(objectPath), toThumbPath(objectPath)] : [toLitePath(objectPath)];
+    for (const path of previewPaths) {
+      const previewUrl = await createSignedUpstreamUrl(bucket, path, requestId, false);
+      if (!previewUrl) continue;
+      const preview = await fetch(previewUrl, { method, cache: "no-store" }).catch(() => null);
+      if (preview?.ok && (allowThumbPreview ? isPaidRasterImage(preview.headers) : isCacheableImage(preview.headers))) {
+        upstream = preview;
+        break;
+      }
+      await preview?.body?.cancel().catch(() => {});
     }
   }
   if (!upstream) {
@@ -772,15 +818,36 @@ async function handler(req: Request, params: Promise<{ slug: string[] }>) {
   const objectPath = decodeSegments(encodedPathParts);
   if (!bucket || !objectPath) return new Response("Bad Request", { status: 400 });
 
+  const searchParams = new URL(req.url).searchParams;
+  const scopedPaidIds = searchParams.getAll(PAID_DATING_CARD_IMAGE_SCOPE);
+  if (scopedPaidIds.length &&
+    (scopedPaidIds.length !== 1 || mode !== "signed" || bucket !== "dating-card-photos" ||
+     !PAID_DATING_CARD_ID.test(scopedPaidIds[0]) || !isPaidDatingCardRawPath(objectPath))) {
+    return withoutPhotoCache(new Response("Not Found", { status: 404 }));
+  }
   const openCardPhoto = (mode === "signed" && bucket === "dating-card-photos") ||
     ((mode === "public-lite" || mode === "signed") && bucket === "dating-card-lite");
   if (openCardPhoto) {
     const visibility = await checkMemberOnlyOpenCardPhoto(req, objectPath).catch(() => "denied" as const);
     if (visibility === "denied") return withoutPhotoCache(new Response("Not Found", { status: 404 }));
+    if (scopedPaidIds.length) {
+      // Reusing an ordinary card's photo for an approved paid card does not
+      // change either card's visibility. Check the exact requested context.
+      const allowed = await canReadScopedPaidCardPhoto(req, scopedPaidIds[0], objectPath).catch(() => false);
+      if (!allowed) return withoutPhotoCache(new Response("Not Found", { status: 404 }));
+      const preferPreview = searchParams.get("preview") === "1" && acceptsWebp(req);
+      const response = await fetchSigned(bucket, objectPath, req.method, requestId, preferPreview, true);
+      if (response.ok && !isPaidRasterImage(response.headers)) {
+        await response.body?.cancel().catch(() => {});
+        return withoutPhotoCache(new Response("Bad Gateway", { status: 502 }));
+      }
+      response.headers.set("X-Content-Type-Options", "nosniff");
+      return withoutPhotoCache(response);
+    }
     if (visibility === "allowed") {
       // Private access must continue when the old public mirror is removed.
       return withoutPhotoCache(await fetchSigned("dating-card-photos", objectPath, req.method, requestId,
-        new URL(req.url).searchParams.get("preview") === "1"));
+        searchParams.get("preview") === "1"));
     }
   }
 
@@ -808,7 +875,7 @@ async function handler(req: Request, params: Promise<{ slug: string[] }>) {
     }
     const response = OPTIMIZED_BUCKETS.has(bucket)
       ? await optimizeSignedImageResponse(req, bucket, objectPath, req.method, requestId)
-      : await fetchSigned(bucket, objectPath, req.method, requestId, new URL(req.url).searchParams.get("preview") === "1");
+      : await fetchSigned(bucket, objectPath, req.method, requestId, searchParams.get("preview") === "1");
     // Authorization-dependent recordings must not be reused across account
     // sessions or after a card is hidden, including optimized GET and HEAD.
     return openCardPhoto || SENSITIVE_SIGNED_BUCKETS.has(bucket) || isPermissionedLitePhoto(bucket, objectPath) ? withoutPhotoCache(response) : response;
