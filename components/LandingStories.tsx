@@ -41,7 +41,7 @@ export default function LandingStories() {
 
   return <div className="landing-stories" aria-labelledby={headingId}>
     <div className="landing-stories-heading">
-      <h1 id={headingId}>실제 리뷰</h1>
+      <h2 id={headingId}>실제 리뷰</h2>
       <button type="button" aria-label={paused ? "후기 자동 이동 재생" : "후기 자동 이동 일시정지"}
         onClick={() => { if (rail.current) rail.current.scrollLeft = 0; setPaused(value => !value); }}>
         {paused ? "재생" : "일시정지"}
@@ -83,8 +83,8 @@ export default function LandingStories() {
 const STYLES = `
 .landing-stories { min-width: 0; color: #202024; }
 .landing-stories-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.landing-stories-heading h1 { margin: 0; font-size: 13px; font-weight: 700; color: #707078; }
-.landing-stories-heading button { min-height: 32px; padding: 4px 0 4px 8px; border: 0; background: transparent; color: #89848b; font-size: 11px; cursor: pointer; }
+.landing-stories-heading h2 { margin: 0; font-size: clamp(1.15rem, 2.3vw, 1.6rem); font-weight: 800; letter-spacing: -0.035em; color: #211d21; }
+.landing-stories-heading button { min-height: 44px; padding: 4px 0 4px 10px; border: 0; background: transparent; color: #625b62; font-size: 12px; cursor: pointer; }
 .landing-stories-rail { overflow: hidden; border-radius: 12px; }
 .landing-stories-track { display: flex; width: max-content; animation: landing-stories-drift 90s linear infinite; }
 .landing-stories-group { display: flex; flex: 0 0 auto; gap: 12px; padding-right: 12px; }
@@ -95,8 +95,8 @@ const STYLES = `
 .landing-stories-rail[data-manual="true"], .landing-stories-rail:has(:focus-visible) { overflow-x: auto; }
 .landing-stories-rail[data-manual="true"] .landing-stories-track, .landing-stories-track:has(:focus-visible) { animation: none; }
 .landing-stories-rail[data-manual="true"] .landing-stories-group[aria-hidden="true"] { display: none; }
-.landing-stories-hint { margin: 7px 0; color: #89848b; font-size: 11px; }
-.landing-stories-note { max-width: 608px; margin: 0; color: #8a8a91; font-size: 11px; line-height: 1.55; }
+.landing-stories-hint { margin: 7px 0; color: #625b62; font-size: 12px; }
+.landing-stories-note { max-width: 608px; margin: 0; color: #625b62; font-size: 12px; line-height: 1.55; }
 .landing-stories-dialog { position: fixed; inset: 0; margin: auto; width: calc(100% - 32px); max-width: 720px; max-height: 85dvh; padding: 16px; border: 1px solid #e7e5e7; border-radius: 18px; background: #fff; color: #202024; overflow: auto; }
 .landing-stories-dialog::backdrop { background: rgb(0 0 0 / 60%); }
 .landing-stories-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }

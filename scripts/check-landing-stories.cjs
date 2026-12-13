@@ -15,11 +15,15 @@ test('all ten original screenshots are displayed directly, without replacement q
   assert.doesNotMatch(source, /FEATURED_LANDING_REVIEWS|landing-stories-quote|allOpen|후기 더 보기/);
 });
 
-test('the primary signup path follows the reviews immediately and all existing routes stay intact', () => {
+test('the service and signup path appear before reviews without live member data or a splash delay', () => {
   const source = read('app/landing/page.tsx');
+  const css = read('app/landing/LandingPage.module.css');
   assert.equal((source.match(/가입하고 프로필 만들기/g) || []).length, 1);
-  assert.ok(source.indexOf('<LandingStories />') < source.indexOf('가입하고 프로필 만들기'));
-  assert.ok(source.indexOf('가입하고 프로필 만들기') < source.indexOf('className={styles.heroBody}'));
+  assert.ok(source.indexOf('<h1') < source.indexOf('가입하고 프로필 만들기'));
+  assert.ok(source.indexOf('가입하고 프로필 만들기') < source.indexOf('<LandingStories />'));
+  assert.match(source, /<LandingSeenMarker \/>/);
+  assert.doesNotMatch(source, /createAdminClient|dating_cards|buildSignedImageUrl|styles\.stage/);
+  assert.doesNotMatch(css, /stageExit|contentRise|animation-delay/);
   for (const url of ['/signup', '/login?tab=password&amp;next=%2Fonboarding%2Fdating', '/community/dating/cards']) assert.ok(source.includes(`href="${url}"`));
   assert.doesNotMatch(source, /무료|18,000|결제/);
 });
@@ -29,6 +33,7 @@ test('review presentation preserves image ratios, accessible enlargement and mot
   assert.doesNotMatch(source, /fetch\(|supabase|localStorage|sessionStorage|setInterval|requestAnimationFrame|<form|<input|type="submit"/);
   assert.match(source, /current \? failed/);
   assert.match(source, /LANDING_REVIEWS\.map/); assert.match(source, /loading=\{index < 3 && !duplicate \? "eager" : "lazy"\}/);
+  assert.match(source, /<h2 id=\{headingId\}>실제 리뷰<\/h2>/);
   assert.match(source, /object-fit: contain/); assert.match(source, /onCancel=/);
   assert.match(source, /trigger\.focus/); assert.match(source, /previousOverflow/);
   assert.match(source, /noopener,noreferrer/); assert.match(source, /만남을 보장하지 않아요/);

@@ -6,6 +6,7 @@ const { chromium } = require('./test-browser-runtime.cjs');
   const { server, origin, output } = await startPreview(); let browser, passed = 0;
   try {
     browser = await chromium.launch({ headless: true });
+    const engine = process.env.TEST_BROWSER === 'webkit' ? 'webkit' : 'chromium';
     const fixture = async (options = {}) => {
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, ...options });
       const page = await context.newPage(), errors = [], images = [];
@@ -25,10 +26,15 @@ const { chromium } = require('./test-browser-runtime.cjs');
       assert.ok(f.images.length > 0, 'Original screenshots load without an extra click');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       assert.ok((await page.locator('.brandIcon').boundingBox()).width <= 40, 'Preview retains the actual image class and dimensions');
+      assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
+      assert.equal(await page.getByRole('heading', { name: '실제 리뷰', level: 2 }).count(), 1);
       assert.equal(await page.locator('.landing-stories-group').first().locator('.landing-stories-card').count(), 10);
       const cta = page.getByRole('link', { name: '가입하고 프로필 만들기', exact: true });
-      assert.ok((await cta.boundingBox()).y < 600, 'Main action visible without a long scroll');
-      await page.screenshot({ path: path.join(output, `landing-stories-${width}.png`), fullPage: true });
+      const ctaBox = await cta.boundingBox();
+      assert.ok(ctaBox.y + ctaBox.height < (width < 700 ? 440 : 620) && ctaBox.height >= 44, `Main action remains above the fold and sized for touch at ${width}px`);
+      assert.ok(ctaBox.y < (await page.getByRole('heading', { name: '실제 리뷰' }).boundingBox()).y);
+      await page.waitForFunction(() => { const img = document.querySelector('.heroPoster'); return img?.complete && img.naturalWidth > 0; });
+      await page.screenshot({ path: path.join(output, `landing-${engine}-${width}.png`), fullPage: true });
       await page.locator('.landing-stories-rail').evaluate(el => { el.scrollLeft = el.scrollWidth; });
       assert.ok(await page.locator('.landing-stories-rail').evaluate(el => el.scrollLeft > 0));
       for (const [index, src] of [[0, '01'], [1, '02'], [2, '03'], [9, '10']]) {
@@ -45,6 +51,21 @@ const { chromium } = require('./test-browser-runtime.cjs');
       await cta.click(); await page.waitForURL(origin + '/signup');
       await page.getByRole('button', { name: 'Google로 계속하기' }).waitFor();
       assert.equal(await page.getByRole('checkbox').isChecked(), false, 'Marketing consent unchanged');
+      if (width === 390) {
+        await page.goto(origin + '/landing');
+        await page.waitForFunction(() => document.cookie.includes('jimtool_landing_seen=1'));
+        await page.getByRole('link', { name: '로그인', exact: true }).click();
+        await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('tab') === 'password' && url.searchParams.get('next') === '/onboarding/dating');
+        await page.goto(origin + '/landing');
+        await page.getByRole('link', { name: '먼저 둘러보기', exact: true }).click();
+        await page.waitForURL(origin + '/community/dating/cards');
+        for (const [pathName, title] of [['/terms', '이용약관'], ['/privacy', '개인정보처리방침']]) {
+          await page.goto(origin + '/landing');
+          await page.getByRole('link', { name: title, exact: true }).click();
+          await page.waitForURL(origin + pathName);
+          await page.getByRole('heading', { level: 1, name: title }).waitFor();
+        }
+      }
       assert.deepEqual(f.errors, []); passed++; await f.context.close();
     }
     for (const mode of ['image-error', 'no-dialog', 'keyboard', 'normal-motion']) {
@@ -56,7 +77,10 @@ const { chromium } = require('./test-browser-runtime.cjs');
       });
       await page.goto(origin + '/landing'); const card = page.locator('.landing-stories-card').first();
       if (mode === 'normal-motion') {
-        await page.waitForFunction(() => { const stage = document.querySelector('.stage'); return stage && getComputedStyle(stage).visibility === 'hidden'; });
+        const cta = page.getByRole('link', { name: '가입하고 프로필 만들기', exact: true });
+        await cta.click({ trial: true, timeout: 1500 });
+        assert.equal(await page.locator('.stage').count(), 0, 'No splash layer hides the hero in normal motion');
+        assert.equal(await page.locator('.heroCopy').evaluate(el => getComputedStyle(el).opacity), '1');
         const track = page.locator('.landing-stories-track');
         assert.equal(await track.evaluate(el => getComputedStyle(el).animationName), 'landing-stories-drift');
         const before = await track.evaluate(el => getComputedStyle(el).transform);
@@ -87,6 +111,6 @@ const { chromium } = require('./test-browser-runtime.cjs');
       assert.equal(await page.evaluate(() => document.body.style.overflow), '');
       assert.deepEqual(f.errors, []); passed++; await f.context.close();
     }
-    console.log(JSON.stringify({ passed, screenshots: output, productionRequests: 0, realSignups: 0 }));
+    console.log(JSON.stringify({ engine, passed, screenshots: output, productionRequests: 0, realSignups: 0 }));
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

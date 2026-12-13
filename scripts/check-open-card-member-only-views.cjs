@@ -5,6 +5,8 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const { createElement } = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
 
 const root = path.resolve(__dirname, '..');
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -104,12 +106,12 @@ function fixture({ signedIn = false, legacy = false, missingFlag = false, blocke
   };
   const deps = {
     'next/server': { NextResponse: Response },
-    'next/image': { default: () => null },
-    'next/link': { default: () => null },
-    'react/jsx-runtime': {},
-    './LandingSeenMarker': {},
-    './LandingPage.module.css': {},
-    '@/components/LandingStories': {},
+    'next/image': { default: ({ src, alt }) => createElement('img', { src, alt }) },
+    'next/link': { default: ({ href, children }) => createElement('a', { href }, children) },
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    './LandingSeenMarker': { default: () => null },
+    './LandingPage.module.css': { default: {} },
+    '@/components/LandingStories': { default: () => null },
     '@/lib/supabase/request': { getRequestAuthContext: async () => ({ user }) },
     '@/lib/supabase/server': { createAdminClient: () => admin },
     '@/lib/dating-cards-queue': { syncOpenCardQueue: async () => writeAttempts.push('queue sync') },
@@ -151,7 +153,7 @@ function fixture({ signedIn = false, legacy = false, missingFlag = false, blocke
     admin, queries, publicPhotoReads, writeAttempts, spotlightCalls,
     list: params => load('app/api/dating/cards/public/route.ts').GET(new Request('https://fixture.invalid/api/dating/cards/list?' + params)),
     swipe: () => load('lib/dating-swipe.ts'),
-    landing: () => load('app/landing/page.tsx', '\nexport { loadLandingCards };').loadLandingCards(),
+    landing: () => renderToStaticMarkup(createElement(load('app/landing/page.tsx').default)),
   };
 }
 
@@ -299,11 +301,17 @@ test('signed-in Quick Match still selects the marked card, but no block or priva
   }
 });
 
-test('public landing preview omits restricted IDs and photos before limiting sample cards', async () => {
+test('public landing renders without querying or exposing any Open Card records', () => {
   const f = fixture({ cards: [row(6, true), row(5, true), hidden, ...publicRows] });
-  const cards = await f.landing();
-  assert.deepEqual(cards.map(card => card.id), publicRows.map(row => row.id));
-  assert.ok(cards.every(card => !card.imageUrl.includes(hidden.owner_user_id)));
-  assert.ok(f.queries.filter(q => q.table === 'dating_cards').every(q =>
-    q.limit === 3 && q.filters.some(([field, value]) => field === 'members_only' && value === false)));
+  const html = f.landing();
+  assert.ok(html.includes('/landing/jimtool-store-hero.webp'));
+  assert.ok(html.includes('href="/signup"'));
+  assert.deepEqual(f.queries, []);
+  assert.deepEqual(f.publicPhotoReads, []);
+  assert.deepEqual(f.writeAttempts, []);
+  for (const card of [hidden, ...publicRows]) {
+    for (const value of [card.id, card.owner_user_id, card.display_nickname, ...card.blur_paths, ...card.photo_paths]) {
+      assert.ok(!html.includes(value), 'no real card data in the landing markup');
+    }
+  }
 });

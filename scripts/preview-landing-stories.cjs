@@ -38,7 +38,7 @@ async function startPreview(port = 0) {
     }
     if (url.pathname.startsWith('/api/')) { res.writeHead(403); res.end('No live API in preview'); return; }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end('<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>짐툴 · 실제 후기 로컬 미리보기</title><link rel="stylesheet" href="/fixture.css"></head><body><aside style="padding:8px;text-align:center;font:11px sans-serif;color:#777;background:#fafafa">로컬 미리보기 · 실제 가입·결제 없음</aside><div id="root"></div><script src="/fixture.js"></script></body></html>');
+    res.end('<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>짐툴 · 랜딩 로컬 미리보기</title><link rel="stylesheet" href="/fixture.css"></head><body><aside style="padding:8px;text-align:center;font:11px sans-serif;color:#777;background:#fafafa">로컬 미리보기 · 실제 가입·결제 없음</aside><div id="root"></div><script src="/fixture.js"></script></body></html>');
   });
   await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
   return { server, output, origin: 'http://127.0.0.1:' + server.address().port };
