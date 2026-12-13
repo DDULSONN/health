@@ -45,7 +45,8 @@ async function startPreview(port = 0, entry = 'profile-writing-browser.tsx') {
       if (req.method !== 'GET') { res.writeHead(405, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '로컬 미리보기에서는 실제 등록을 하지 않아요.' })); return; }
       let body = { ok: true, items: [], cards: [], applications: [], loggedIn: true };
       if (url.pathname === '/api/mypage/summary') body = { profile: { nickname: '테스트', phone_verified: !String(req.headers.referer || '').includes('/phone-verification') }, isAdmin: false };
-      if (url.pathname === '/api/dating/1on1/write-status') body = { phoneVerified: true, canWrite: true, writeStatus: 'approved', activeRequestStatus: null };
+      if (url.pathname === '/api/dating/1on1/write-status') body = { loggedIn: true, phoneVerified: true, canWrite: true, writeStatus: 'approved', activeRequestStatus: null };
+      if (url.pathname === '/api/dating/1on1/my') body = { items: [{ id: 'fixture-edit', status: 'submitted', sex: 'female', name: '미리보기', birth_year: 1996, height_cm: 165, job: '회사원', region: '서울', intro_text: '운동을 좋아해요.', strengths_text: '다정한 편이에요.', preferred_partner_text: '함께 산책할 분', smoking: 'non_smoker' }] };
       if (url.pathname === '/api/dating/cards/write-enabled') body = { enabled: true };
       if (url.pathname === '/api/dating/cards/queue-stats') body = { male: { public_count: 0, pending_count: 0, slot_limit: 45 }, female: { public_count: 0, pending_count: 0, slot_limit: 45 } };
       if (url.pathname === '/api/dating/cards/viewer-sex') body = { status: 'resolved', viewerSex: 'female', targetSex: 'male', source: 'metadata', canSwitchSex: false, requiresSexSelection: false };

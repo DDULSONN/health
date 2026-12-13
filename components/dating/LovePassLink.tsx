@@ -14,17 +14,10 @@ export default function LovePassLink({ placement = "inline" }: { placement?: "in
     return () => controller.abort();
   }, []);
   if (!available) return null;
-  if (placement === "open-card-home") {
-    return (
-      <Link href="/dating/love-pass" prefetch={false} aria-label="짐툴 연애 패스 혜택 보기"
-        className="mb-3 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/60 px-3 py-2 text-left hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 sm:px-4">
-        <span className="min-w-0 break-keep">
-          <span className="block text-sm font-bold leading-5 text-neutral-950">짐툴 연애 패스</span>
-          <span className="block text-xs leading-5 text-neutral-600">근처 대기 카드 먼저 보기</span>
-        </span>
-        <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-rose-800" aria-hidden="true">혜택 보기 ›</span>
-      </Link>
-    );
-  }
-  return <Link href="/dating/love-pass" prefetch={false} className="inline-flex min-h-11 items-center rounded-full border border-rose-200 bg-rose-50 px-3 text-sm font-semibold text-rose-800 hover:bg-rose-100">짐툴 연애 패스</Link>;
+  return (
+    <Link href="/dating/love-pass" prefetch={false}
+      className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium text-neutral-700 underline-offset-4 hover:bg-neutral-50 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900">
+      {placement === "open-card-home" ? "대기 카드 먼저 보기" : "패스 혜택 보기"} <span aria-hidden="true">›</span>
+    </Link>
+  );
 }

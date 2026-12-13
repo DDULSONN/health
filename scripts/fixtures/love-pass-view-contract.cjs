@@ -17,7 +17,10 @@ const navigation = [
 const changes = {
   'app/community/dating/cards/page.tsx': [
     ['import LovePassLink from "@/components/dating/LovePassLink";\n', ''],
-    ['      {showOpenCardSection && showMemberOffers ? <LovePassLink placement="open-card-home" /> : null}\n', ''],
+    ['          showPassOffer={showMemberOffers}\n', ''],
+    ['  showPassOffer,\n', ''],
+    ['  showPassOffer: boolean;\n', ''],
+    ['            {showPassOffer ? <LovePassLink placement="open-card-home" /> : null}\n', ''],
     [
       '  const showMemberOffers = viewerSessionReady && viewerLoggedIn && !viewerSessionError;\n' +
       '  const hasLovePassQuickMatch = showMemberOffers && (swipeState.unlimitedPass === true || swipeSubscriptionStatus?.lovePassActive === true);\n' +
@@ -26,19 +29,20 @@ const changes = {
       '  const showSwipePlusOffer = viewerSessionReady && !hasLovePassQuickMatch && (!viewerLoggedIn || (swipeSubscriptionStatus !== null && !swipeSubscriptionLoading));\n',
     ],
     [
-      '        {showMemberOffers ? <div className="mt-4 flex flex-wrap items-center gap-2">\n          {hasLovePassQuickMatch ? <>',
-      '        <div className="mt-4 flex flex-wrap items-center gap-2">\n          {hasLovePassQuickMatch ? <>',
+      '        {showMemberOffers ? <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-neutral-100 pt-3">\n          {hasLovePassQuickMatch ? (',
+      '        <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-neutral-100 pt-3">\n          {hasLovePassQuickMatch ? (',
     ],
     [
-      '        </div> : null}\n\n        {swipeRefreshing && !swipeLoading ?',
-      '        </div>\n\n        {swipeRefreshing && !swipeLoading ?',
+      '        </div> : null}\n      </section>\n      ) : null}\n      {showQuickMatchSection ? profileStartCard : null}',
+      '        </div>\n      </section>\n      ) : null}\n      {showQuickMatchSection ? profileStartCard : null}',
     ],
     ['  unlimitedPass?: boolean;\n', ''],
     ['        unlimitedPass: body.unlimitedPass === true,\n', ''],
     ['      if (action === "like" && swipeState.unlimitedPass && swipeState.remaining <= 0) return;\n', ''],
     [', swipeState.loggedIn, swipeState.unlimitedPass, swipeState.remaining, swipeSubmitting]', ', swipeState.loggedIn, swipeSubmitting]'],
-    ['{swipeState.unlimitedPass ? `후보는 계속 볼 수 있어요. 좋아요는 하루 ${swipeState.limit}번까지예요.` : <>랜덤 후보를 하루 최대 {swipeState.limit}명까지 빠르게 확인할 수 있어요.</>}', '랜덤 후보를 하루 최대 {swipeState.limit}명까지 빠르게 확인할 수 있어요.'],
-    ['{swipeState.unlimitedPass ? "오늘 남은 좋아요" : "오늘 남은"}', '오늘 남은'],
+    ['swipeState.unlimitedPass ? `후보는 계속 볼 수 있어요. 좋아요는 하루 ${swipeState.limit}회까지예요.` : `하루 최대 ${swipeState.limit}명까지 볼 수 있어요.`', '`하루 최대 ${swipeState.limit}명까지 볼 수 있어요.`'],
+    ['{swipeState.unlimitedPass ? "남은 좋아요" : "오늘 남은 횟수"}', '오늘 남은 횟수'],
+    [' || swipeState.unlimitedPass === true || swipeState.candidate !== null', ' || swipeState.candidate !== null'],
     ['disabled={swipeSubmitting || (swipeState.unlimitedPass === true && swipeState.remaining <= 0)}', 'disabled={swipeSubmitting}'],
   ],
   'app/community/dating/cards/[id]/page.tsx': [

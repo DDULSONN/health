@@ -705,6 +705,7 @@ function DatingOneOnOnePageContent() {
           </Link>
         </div>
 
+        {!isEditMode && <>
         <section className="rounded-[28px] border border-rose-100 bg-white px-5 py-6 shadow-sm">
           <p className="text-xs font-black text-rose-500">1:1 소개팅</p>
           <h2 className="mt-2 text-2xl font-black leading-snug tracking-tight text-neutral-950">
@@ -715,11 +716,6 @@ function DatingOneOnOnePageContent() {
           <p className="mt-3 text-sm leading-6 text-neutral-600">
             신청은 무료이고, 최종 번호 교환 단계에서만 매칭비가 발생합니다.
           </p>
-          {isEditMode ? (
-            <p className="mt-3 rounded-2xl bg-amber-50 px-4 py-3 text-xs font-bold leading-5 text-amber-800">
-              신청서 수정은 한 번만 가능합니다. 저장 전 내용을 다시 확인해 주세요.
-            </p>
-          ) : null}
           <div className="mt-4 rounded-2xl bg-rose-50/70 px-4 py-3 text-xs leading-5 text-neutral-700">
             <p className="font-black text-neutral-950">개인정보 안내</p>
             <p className="mt-1">
@@ -769,19 +765,20 @@ function DatingOneOnOnePageContent() {
           </div>
         </section>
 
+        </>}
+
       {!isLocalPreview && <DatingAdultNotice />}
 
       <section ref={formTopRef} className="mt-4 scroll-mt-4 rounded-[28px] border border-neutral-200 bg-white px-5 py-5 shadow-sm">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
-            <h2 className="text-lg font-black text-neutral-950">{isEditMode ? "신청서 수정" : "신청 작성"}</h2>
-            <p className="mt-1 text-xs text-neutral-500">한 단계씩 작성하면 약 3분 정도 걸려요.</p>
+            <h2 className="text-lg font-black text-neutral-950">{isEditMode ? "내 1:1 프로필" : "신청 작성"}</h2>
+            <p className="mt-1 text-xs leading-5 text-neutral-600">{isEditMode ? "바꿀 항목만 수정해 주세요. 수정은 한 번만 할 수 있어요." : "한 단계씩 작성하면 약 3분 정도 걸려요."}</p>
           </div>
-          <Link href="/mypage?section=matching" className="inline-flex min-h-9 items-center rounded-full border border-neutral-200 bg-white px-3 text-xs font-black text-neutral-700 hover:bg-neutral-50">
+          {!isEditMode && <Link href="/mypage?section=matching" className="inline-flex min-h-9 items-center rounded-full border border-neutral-200 bg-white px-3 text-xs font-black text-neutral-700 hover:bg-neutral-50">
             매칭탭 보기
-          </Link>
+          </Link>}
         </div>
-        {isEditMode && <p className="mt-1 text-xs text-neutral-500">접수중 상태일 때만 본인 신청서를 수정할 수 있습니다.</p>}
         {!isEditMode && writeBlockedMessage && (
           <p className="mt-2 text-xs font-medium text-amber-700">{writeBlockedMessage}</p>
         )}

@@ -5,7 +5,9 @@ import { fetchClientJson } from "@/lib/client-json-request";
 import type { PrivateChatInboxItem } from "@/lib/private-chat-inbox";
 import { parsePrivateChatInbox, PRIVATE_CHAT_UPDATED } from "@/lib/private-chat-inbox-client";
 
-export default function PrivateChatInbox() {
+export type PrivateChatInboxStatus = "loading" | "empty" | "ready" | "error";
+
+export default function PrivateChatInbox({ onStatus }: { onStatus?: (status: PrivateChatInboxStatus) => void } = {}) {
   const [items, setItems] = useState<PrivateChatInboxItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -18,11 +20,12 @@ export default function PrivateChatInbox() {
     try {
       const { response, body } = await fetchClientJson("/api/dating/1on1/private-chat/inbox", { cache: "no-store", signal: controller.signal });
       if (controller.signal.aborted) return;
+      if (response.status === 401 || response.status === 403) setItems([]);
       const rows = parsePrivateChatInbox(body);
       if (!response.ok || !rows) throw new Error("목록을 불러오지 못했어요. 다시 확인해 주세요.");
       setItems(rows); setLoaded(true); setError("");
     } catch {
-      if (!controller.signal.aborted) { setItems([]); setError("1:1 대화 목록을 불러오지 못했어요."); }
+      if (!controller.signal.aborted) setError("1:1 대화 목록을 불러오지 못했어요.");
     }
   }, []);
   useEffect(() => {
@@ -33,10 +36,12 @@ export default function PrivateChatInbox() {
     return () => { active.current?.abort(); window.clearInterval(timer); window.removeEventListener("focus", refresh);
       window.removeEventListener(PRIVATE_CHAT_UPDATED, refresh); document.removeEventListener("visibilitychange", refresh); };
   }, [load]);
+  const status: PrivateChatInboxStatus = items.length > 0 ? "ready" : error ? "error" : loaded ? "empty" : "loading";
+  useEffect(() => { onStatus?.(status); }, [onStatus, status]);
   if (loaded && !items.length && !error) return null;
   return <section aria-label="1:1 대화 목록" className="rounded-2xl border border-neutral-200 bg-white p-4 text-neutral-900">
     <div className="flex items-center justify-between"><h2 className="font-bold">1:1 대화</h2>
-      <button type="button" onClick={() => void load()} className="rounded-lg px-2 py-2 text-xs text-neutral-500">새로고침</button></div>
+      <button type="button" onClick={() => void load()} aria-label="1:1 대화 목록 새로고침" className="min-h-11 rounded-lg px-2 py-2 text-xs text-neutral-600">새로고침</button></div>
     {!loaded && !error ? <p className="py-3 text-xs text-neutral-500">대화를 불러오고 있어요.</p> : null}
     {error ? <p role="alert" className="py-3 text-xs text-red-600">{error} <button type="button" onClick={() => void load()} className="underline">다시 확인</button></p> : null}
     <div className="mt-1 space-y-1">{items.slice(0, limit).map(item => <Link key={item.match_id} href={`/chat/one-on-one/${item.match_id}`} prefetch={false}

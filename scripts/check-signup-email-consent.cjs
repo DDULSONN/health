@@ -61,6 +61,7 @@ assert.equal(server.readSignupEmailConsentToken(token, { ...user, app_metadata: 
     if (id === "next/navigation") return { useRouter: () => ({ replace: () => {} }) };
     if (id.endsWith("supabase/client")) return { createClient: () => supabase };
     if (id.startsWith("@/components/")) return () => null;
+    if (id.endsWith("/in-app-auth-browser")) return load("lib/in-app-auth-browser.ts", name => name === "./safe-internal-path" ? load("lib/safe-internal-path.ts") : require(name));
     if (id.endsWith("/signup-verification")) return load("lib/signup-verification.ts");
     if (id.endsWith("/friend-recommendation")) return load("lib/friend-recommendation.ts");
     if (id.endsWith("/signup-email-consent")) return copy;

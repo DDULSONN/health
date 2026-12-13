@@ -36,12 +36,12 @@ export default function DatingLovePassPage() {
     try {
       const { response, body } = await fetchClientJson<Status>("/api/dating/love-pass", { cache: "no-store", signal: controller.signal }, 15_000);
       if (controller.signal.aborted) return;
-      if (!response.ok || !body) throw new Error(body?.error || "연애 패스 상태를 불러오지 못했어요.");
+      if (!response.ok || !body) throw new Error(body?.error || "패스 상태를 불러오지 못했어요.");
       setStatus(body);
     } catch (cause) {
       if (!controller.signal.aborted) {
         setStatus(null);
-        setError(cause instanceof Error && cause.name !== "AbortError" ? cause.message : "연애 패스 상태를 불러오지 못했어요. 다시 확인해 주세요.");
+        setError(cause instanceof Error && cause.name !== "AbortError" ? cause.message : "패스 상태를 불러오지 못했어요. 다시 확인해 주세요.");
       }
     }
   }, []);
@@ -61,7 +61,7 @@ export default function DatingLovePassPage() {
           body.areas.length !== expected.areas.length || !expected.areas.every(area => body.areas?.includes(area))))) {
         // Do not keep potentially private data when the current access or area selection has changed.
         setStatus(null);
-        setError("연애 패스 이용 상태가 바뀌었어요. 다시 확인해 주세요.");
+        setError("패스 이용 상태가 바뀌었어요. 다시 확인해 주세요.");
         return;
       }
       if (!response.ok || !Array.isArray(body?.items)) {
@@ -125,13 +125,13 @@ export default function DatingLovePassPage() {
       <Link href="/community/dating/cards?tab=open_cards" className="inline-flex min-h-11 items-center text-sm text-neutral-600 hover:text-neutral-950">‹ 오픈카드</Link>
       {!status ? (
         <section className={cardBox} aria-labelledby="love-pass-loading-title">
-          <h1 id="love-pass-loading-title" className="text-xl font-bold text-neutral-950">짐툴 연애 패스</h1>
+          <h1 id="love-pass-loading-title" className="text-xl font-bold text-neutral-950">짐툴 패스</h1>
           {!error ? <p className="mt-2 text-sm text-neutral-600" role="status">이용 가능 여부 확인 중…</p> : null}
         </section>
       ) : pass ? (
         <>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h1 className="text-xl font-bold text-neutral-950">짐툴 연애 패스</h1>
+            <h1 className="text-xl font-bold text-neutral-950">짐툴 패스</h1>
             <p className="text-xs font-semibold text-emerald-800">{dateLabel.format(new Date(pass.expiresAt))}까지</p>
           </div>
           {!status?.verified ? <p className="rounded-xl border border-neutral-200 p-3 text-sm">휴대폰 인증을 확인해 주세요. <Link href="/mypage" className="underline">마이페이지</Link></p> : <div className="space-y-3">
@@ -172,13 +172,10 @@ export default function DatingLovePassPage() {
         </>
       ) : (
         <section className={cardBox} aria-labelledby="love-pass-title">
-          <p className="text-xs font-semibold text-neutral-600">오픈카드 · 빠른매칭</p>
-          <h1 id="love-pass-title" className="mt-1 text-2xl font-bold tracking-tight">짐툴 연애 패스</h1>
-          <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3 text-sm text-emerald-900">
-            <h2 className="font-bold">근처 새 프로필 먼저 보기</h2>
-            <p className="mt-1 leading-5">관심 지역 {maxPreferredAreas}곳에서, 공개를 기다리는 카드도 먼저 보고 지원할 수 있어요.</p>
-          </div>
-          <ul className="mt-2 divide-y divide-neutral-100 border-b border-neutral-100 text-sm">
+          <h1 id="love-pass-title" className="text-2xl font-bold tracking-tight">짐툴 패스</h1>
+          <p className="mt-1 text-sm text-neutral-600">오픈카드와 빠른매칭에서 쓸 수 있어요.</p>
+          <ul className="mt-3 divide-y divide-neutral-100 border-y border-neutral-100 text-sm">
+            <li className="py-2"><strong>대기 카드 먼저 보기</strong><p className="text-xs leading-5 text-neutral-600">관심 지역 {maxPreferredAreas}곳의 대기 카드를 먼저 보고 지원할 수 있어요.</p></li>
             <li className="py-2"><strong>내 오픈카드는 대기 없이 공개</strong><p className="text-xs leading-5 text-neutral-600">{instantCooldownDays}일에 한 번씩, {durationDays}일 동안 최대 {instantPublishes}번 올릴 수 있어요.</p></li>
             <li className="py-2"><strong>오픈카드에 {extraApplications}번 더 지원</strong></li>
             <li className="py-2"><strong>빠른매칭은 횟수 제한 없이 보기</strong><p className="text-xs leading-5 text-neutral-600">좋아요는 하루 {dailyLikes}번까지. 내 프로필도 더 자주 보여줘요.</p></li>
@@ -187,7 +184,7 @@ export default function DatingLovePassPage() {
           {!status.loggedIn ? <Link href={`/login?redirect=${encodeURIComponent(passPath)}`} className={`${outline} w-full`}>로그인하고 확인하기</Link>
             : !status.saleAvailable ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-600">지금은 판매를 준비 중이에요. 이미 결제했다면 <Link href="/mypage?section=payment" className="font-semibold underline">내 결제 내역</Link>에서 확인해 주세요.</p>
             : !status.purchaseEligible ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-700">휴대폰 인증과 오픈카드 등록을 마치면 구매할 수 있어요. <Link href={status.verified ? "/dating/card/new" : "/mypage"} className="font-semibold underline">{status.verified ? "오픈카드 등록" : "인증 확인"}</Link></p>
-            : <button type="button" disabled={pending} onClick={purchase} className="min-h-[46px] w-full rounded-xl bg-[#d90037] px-4 text-sm font-bold text-white hover:bg-[#be0030] disabled:opacity-50">{pending ? "결제창 준비 중…" : "연애 패스 구매하기"}</button>}
+            : <button type="button" disabled={pending} onClick={purchase} className="min-h-[46px] w-full rounded-xl bg-neutral-950 px-4 text-sm font-bold text-white hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-50">{pending ? "결제창 준비 중…" : "짐툴 패스 구매하기"}</button>}
           <p className="mt-2 text-center text-xs text-neutral-500">자동결제 없음 · 1:1 연락처 교환 별도</p>
         </section>
       )}

@@ -11,21 +11,17 @@ import { checkAccountRecoverySession } from "@/lib/account-recovery-client";
 import { getVerifiedLoginUser } from "@/lib/verified-login-user";
 import { buildPasswordResetHref, safeAccountRecoveryNext } from "@/lib/account-recovery";
 import { accountRecoveryNeedsRetry, authEmailError, readAuthWithTimeout, writeAuthHint } from "@/lib/auth-ui-recovery";
+import InAppAuthNotice from "@/components/InAppAuthNotice";
+import { chromeLoginIntent, isInAppAuthBrowser } from "@/lib/in-app-auth-browser";
 
 const STORED_EMAIL_KEY = "recent_login_email";
 const CANONICAL_SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://helchang.com";
-const IN_APP_UA_PATTERNS = ["kakaotalk", "instagram", "naver", "fban", "fbav", "line"];
 
 type AuthMode = "social" | "password" | "otp";
 type SocialProvider = "google" | "apple";
 
 function safeNextPath(input: string | null): string {
   return safeInternalPath(input);
-}
-
-function isInAppBrowser(ua: string): boolean {
-  const lowered = ua.toLowerCase();
-  return IN_APP_UA_PATTERNS.some((token) => lowered.includes(token));
 }
 
 function buildCanonicalCallbackUrl(next: string): string {
@@ -85,6 +81,7 @@ function LoginContent() {
   const [resendConfirmLoading, setResendConfirmLoading] = useState(false);
 
   const [inAppBrowser, setInAppBrowser] = useState(false);
+  const [androidOrigin, setAndroidOrigin] = useState("");
   const [sessionChecking, setSessionChecking] = useState(true);
   const [canResendConfirm, setCanResendConfirm] = useState(false);
   const [sessionAttempt, setSessionAttempt] = useState(0);
@@ -151,7 +148,10 @@ function LoginContent() {
     } catch {
       // A blocked browser storage must not stop Auth validation.
     }
-    setInAppBrowser(isInAppBrowser(navigator.userAgent));
+    const agent = navigator.userAgent;
+    const embedded = isInAppAuthBrowser(agent);
+    setInAppBrowser(embedded);
+    setAndroidOrigin(embedded && /android/i.test(agent) ? window.location.origin : "");
 
     (async () => {
       try {
@@ -228,7 +228,7 @@ function LoginContent() {
   };
 
   const handleSocialLogin = async (provider: SocialProvider) => {
-    if (inAppBrowser) return;
+    if (inAppBrowser || isInAppAuthBrowser(navigator.userAgent)) return;
     const providerLabel = provider === "apple" ? "Apple" : "Google";
     setSocialLoading(provider);
     setError(null);
@@ -324,19 +324,6 @@ function LoginContent() {
     }
   };
 
-  const handleOpenExternal = () => {
-    const href = window.location.href;
-    const ua = navigator.userAgent.toLowerCase();
-
-    if (ua.includes("android")) {
-      const withoutProtocol = href.replace(/^https?:\/\//, "");
-      window.location.href = `intent://${withoutProtocol}#Intent;scheme=https;package=com.android.chrome;end`;
-      return;
-    }
-
-    window.open(href, "_blank", "noopener,noreferrer");
-  };
-
   if (sessionChecking) {
     return (
       <main className="max-w-sm mx-auto px-4 py-16">
@@ -388,18 +375,9 @@ function LoginContent() {
         </div>
       )}
 
-      {inAppBrowser && (
-        <div className="w-full mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3">
-          <p className="text-sm text-amber-900 font-medium">인앱 브라우저에서는 소셜 로그인이 실패할 수 있어요. Chrome/Safari에서 열어주세요.</p>
-          <button
-            type="button"
-            onClick={handleOpenExternal}
-            className="mt-2 w-full min-h-[40px] rounded-lg bg-amber-600 text-white text-sm font-medium"
-          >
-            Chrome/Safari로 열기
-          </button>
-        </div>
-      )}
+      {inAppBrowser && mode === "social" && <div className="mb-4 w-full">
+        <InAppAuthNotice action="로그인" browserHref={androidOrigin && !isRecoveryFlow && !errorCode && !errorParam ? chromeLoginIntent(androidOrigin, next) ?? undefined : undefined} />
+      </div>}
 
       {(isOtpExpired || isFlowStateMissing) && (
         <button
@@ -413,9 +391,9 @@ function LoginContent() {
       )}
 
       <div className="w-full grid grid-cols-3 rounded-xl border border-neutral-200 overflow-hidden mb-2">
-        <button type="button" onClick={() => setMode("social")} className={`min-h-[46px] text-xs font-medium ${mode === "social" ? "bg-emerald-600 text-white" : "bg-white text-neutral-700"}`}>소셜 로그인</button>
-        <button type="button" onClick={() => setMode("password")} className={`min-h-[46px] text-xs font-medium ${mode === "password" ? "bg-emerald-600 text-white" : "bg-white text-neutral-700"}`}>이메일/비밀번호</button>
-        <button type="button" onClick={() => setMode("otp")} className={`min-h-[46px] text-xs font-medium ${mode === "otp" ? "bg-emerald-600 text-white" : "bg-white text-neutral-700"}`}>이메일 링크</button>
+        <button type="button" aria-pressed={mode === "social"} onClick={() => setMode("social")} className={`min-h-[46px] text-xs font-medium ${mode === "social" ? "bg-emerald-600 text-white" : "bg-white text-neutral-700"}`}>소셜 로그인</button>
+        <button type="button" aria-pressed={mode === "password"} onClick={() => setMode("password")} className={`min-h-[46px] text-xs font-medium ${mode === "password" ? "bg-emerald-600 text-white" : "bg-white text-neutral-700"}`}>이메일/비밀번호</button>
+        <button type="button" aria-pressed={mode === "otp"} onClick={() => setMode("otp")} className={`min-h-[46px] text-xs font-medium ${mode === "otp" ? "bg-emerald-600 text-white" : "bg-white text-neutral-700"}`}>이메일 링크</button>
       </div>
 
       <p className="w-full text-[11px] text-neutral-500 mb-4 text-left">
@@ -448,7 +426,7 @@ function LoginContent() {
               disabled={Boolean(socialLoading) || inAppBrowser}
               className="w-full min-h-[52px] rounded-xl border-2 border-neutral-200 bg-white text-neutral-800 font-medium disabled:opacity-50"
             >
-              {inAppBrowser ? "인앱에서는 소셜 로그인 제한" : socialLoading === "google" ? "Google 로그인 중..." : "Google로 로그인"}
+              {socialLoading === "google" ? "Google 로그인 중..." : "Google로 로그인"}
             </button>
             <button
               type="button"
@@ -456,7 +434,7 @@ function LoginContent() {
               disabled={Boolean(socialLoading) || inAppBrowser}
               className="w-full min-h-[52px] rounded-xl bg-neutral-950 text-white font-medium disabled:opacity-50"
             >
-              {inAppBrowser ? "Chrome/Safari에서 이용" : socialLoading === "apple" ? "Apple 로그인 중..." : "Apple로 로그인"}
+              {socialLoading === "apple" ? "Apple 로그인 중..." : "Apple로 로그인"}
             </button>
           </>
         )}

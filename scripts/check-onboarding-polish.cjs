@@ -38,7 +38,7 @@ test('profile invitation is presentational and never redirects or writes on rend
  assert.match(source,/href=\{href\}/);assert.match(source,/loginHref \?/);
  const home=read('app/community/dating/cards/page.tsx');
  assert.match(home,/href=\{viewerLoggedIn \? profileStartHref : "\/signup"\}/);
- assert.match(home,/loginHref=\{!viewerLoggedIn \? profileStartHref : undefined\}/);
+ assert.match(home,/loginHref=\{!viewerLoggedIn && !showQuickMatchSection \? profileStartHref : undefined\}/);
  assert.match(home,/!showOneOnOneSection && !showLoveFortuneSection && !showDraftResumeCard/);
  assert.match(read('components/dating/OneOnOneHomePanel.tsx'),/!hasOneOnOneCard && !profileDraftAvailable/);
 });

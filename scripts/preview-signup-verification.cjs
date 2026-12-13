@@ -15,8 +15,10 @@ async function startPreview(port = 0) {
     });
     compiler.run((error, stats) => { compiler.close(() => {}); if (error || stats.hasErrors()) reject(error || Error(stats.toString({ all: false, errors: true }))); else resolve(); });
   });
-  const cssRoot = process.env.PROFILE_UX_CSS_DIR || path.join(root, '.next/static/css');
-  const css = fs.readdirSync(cssRoot).filter(p => p.endsWith('.css')).map(p => fs.readFileSync(path.join(cssRoot, p), 'utf8')).join('\n');
+  const cssRoot = process.env.PROFILE_UX_CSS_DIR;
+  const css = cssRoot
+    ? fs.readdirSync(cssRoot).filter(p => p.endsWith('.css')).map(p => fs.readFileSync(path.join(cssRoot, p), 'utf8')).join('\n')
+    : (await require('postcss')([require('@tailwindcss/postcss')({ base: root })]).process(fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8'), { from: path.join(root, 'app/globals.css') })).css;
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'");
     const url = new URL(req.url, 'http://localhost');

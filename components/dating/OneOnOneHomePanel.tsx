@@ -568,7 +568,7 @@ export default function OneOnOneHomePanel({
                 <OneOnOneMatchActions match={focusedMatch} contactExchangeIncluded={plusContactExchangeIncluded} contactOfferAvailable={contactOfferAvailable}
                   processing={processingMatchIds.includes(focusedMatch.id)} contactProcessing={processingContactIds.includes(focusedMatch.id)}
                   nudgeProcessing={processingNudgeIds.includes(focusedMatch.id)} onMatchAction={onMatchAction}
-                  onContactCheckout={onContactCheckout} onContactNudge={onContactNudge} />
+                  onContactCheckout={onContactCheckout} onContactNudge={onContactNudge} onReload={onReload} />
               </OneOnOneCandidateCard> : <OneOnOneUnavailableNotice key={targetMatchId} matchId={targetMatchId} />}
             </div> : null}
             {profileError ? <div role="status" className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
@@ -604,6 +604,7 @@ export default function OneOnOneHomePanel({
                   onMatchAction={onMatchAction}
                   onContactCheckout={onContactCheckout}
                   onContactNudge={onContactNudge}
+                  onReload={onReload}
                 />
               </OneOnOneCandidateCard>
             ) : (
@@ -878,6 +879,7 @@ export default function OneOnOneHomePanel({
                         onMatchAction={onMatchAction}
                         onContactCheckout={onContactCheckout}
                         onContactNudge={onContactNudge}
+                        onReload={onReload}
                       />
                       {match.role === "source" && match.state === "proposed" && match.source_card_id && match.counterparty_card?.id && onCandidateHidden ?
                         <CandidateHideButton enabled={recommendationGroups.some(group => group.source_card_id === match.source_card_id && group.hides_enabled === true)}
@@ -1067,6 +1069,7 @@ function OneOnOneMatchActions({
   onMatchAction,
   onContactCheckout,
   onContactNudge,
+  onReload,
 }: {
   match: OneOnOneMatchPreview;
   contactExchangeIncluded: boolean;
@@ -1080,6 +1083,7 @@ function OneOnOneMatchActions({
   ) => void;
   onContactCheckout: (matchId: string, offerId?: string, payerContact?: PayerContactChoice) => void;
   onContactNudge: (matchId: string, presetKey: OneOnOneContactNudgePresetKey) => void;
+  onReload: () => void;
 }) {
   if (match.role === "source" && match.state === "proposed") {
     return (
@@ -1209,7 +1213,7 @@ function OneOnOneMatchActions({
       );
     }
 
-    if (!canOfferOneOnOneContact(match)) return <OneOnOneContactPending status={match.contact_exchange_status} />;
+    if (!canOfferOneOnOneContact(match)) return <OneOnOneContactPending status={match.contact_exchange_status} onReload={onReload} />;
 
     return (
       <div className="mt-3 border-t border-neutral-200 pt-3">

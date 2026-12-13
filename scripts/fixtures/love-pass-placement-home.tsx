@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import Home from "../../app/community/dating/cards/page";
+import Pass from "../../app/dating/love-pass/page";
 
 const guest = new URLSearchParams(location.search).get("fixture_auth") === "guest";
 createRoot(document.getElementById("root")!).render(
@@ -8,6 +9,6 @@ createRoot(document.getElementById("root")!).render(
       <strong className="mr-2 font-black text-neutral-950">짐툴</strong>
       {guest ? "비회원" : "회원"} 미리보기 · 가상 데이터
     </header>
-    <Home />
+    {location.pathname === "/dating/love-pass" ? <Pass /> : <Home />}
   </>,
 );

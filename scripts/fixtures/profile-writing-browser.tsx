@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import Home from "../../app/community/dating/cards/page";
 import Onboarding from "../../app/onboarding/dating/page";
 import Signup from "../../app/signup/page";
+import Login from "../../app/login/page";
+import OneOnOneApplication from "../../app/dating/1on1/page";
 import PhoneVerification from "../../app/phone-verification/page";
 import DatingDraftResumeCard from "../../components/dating/DatingDraftResumeCard";
 import { useDatingDraftResume } from "../../lib/use-dating-draft-resume";
@@ -36,11 +38,13 @@ const polish = new URLSearchParams(location.search).has("entry-preview");
 createRoot(document.getElementById("root")!).render(<StrictMode>
   {polish && <nav aria-label="미리보기 화면" className="flex flex-wrap justify-center gap-2 border-b border-neutral-200 bg-white px-4 py-3 text-xs text-neutral-600">{[
     ["/community/dating/cards?tab=open_cards&visitor=guest", "가입 전 홈"], ["/community/dating/cards?tab=open_cards", "가입 후 홈"],
-    ["/signup", "가입"], ["/phone-verification?next=/onboarding/dating", "번호 인증"], ["/preview/first-sex", "첫 성별 선택"], ["/onboarding/dating", "프로필 작성"],
+    ["/signup", "가입"], ["/login", "로그인"], ["/phone-verification?next=/onboarding/dating", "번호 인증"], ["/preview/first-sex", "첫 성별 선택"], ["/onboarding/dating", "프로필 작성"], ["/dating/1on1?editId=fixture-edit", "1:1 프로필 수정"],
   ].map(([href,label])=><a key={href} href={href+(href.includes("?")?"&":"?")+"entry-preview=1"} className="rounded-lg border border-neutral-200 px-3 py-2 hover:bg-neutral-50">{label}</a>)}</nav>}
   {location.pathname === "/preview/draft-hook" ? <DraftOnly /> :
     location.pathname === "/preview/first-sex" ? <SexPreview /> :
     location.pathname === "/signup" ? <Signup /> :
+    location.pathname === "/login" ? <Login /> :
+    location.pathname === "/dating/1on1" ? <OneOnOneApplication /> :
     location.pathname === "/phone-verification" ? <PhoneVerification /> :
     location.pathname === "/onboarding/dating" ? <Onboarding /> : <Home />}
 </StrictMode>);

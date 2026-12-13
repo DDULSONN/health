@@ -700,16 +700,13 @@ export default function DatingOnboardingPage() {
                   className={`min-h-16 rounded-xl border px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 ${selected ? "border-neutral-400 bg-neutral-50 text-neutral-900" : "border-neutral-200 bg-white text-neutral-500"} disabled:border-neutral-200 disabled:bg-neutral-50 disabled:text-neutral-400`}
                 >
                   <span className="flex items-center justify-between gap-1 text-sm font-semibold">{done ? `${label} 등록됨` : label}<span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? "border-rose-600 bg-rose-600 text-white" : "border-neutral-300 text-neutral-400"}`}><svg viewBox="0 0 16 16" fill="none" className={`h-3 w-3 ${selected || done ? "" : "invisible"}`}><path d="m4 8 2.5 2.5L12 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span></span>
-                  <span className="mt-1 block text-[11px] leading-5 opacity-80">{availabilityNote[key] || (key === "open" ? "내 카드 공개하기" : "추천 후보에게 지원")}</span>
+                  <span className="mt-1 block break-keep text-xs leading-5">{availabilityNote[key] || (key === "open" ? "공개 순서가 되면 카드 목록에 보여요" : "다른 회원에게 추천 후보로 나올 수 있어요")}</span>
                 </button>
               );
             })}
           </div>
           {entry === "one_on_one" && available.open && <p className="mt-2 px-1 text-xs leading-5 text-neutral-500">오픈카드 등록은 선택사항이에요. 선택하지 않으면 오픈카드에는 등록되지 않아요.</p>}
-          <details className="mt-2 px-1 text-xs leading-5 text-neutral-500">
-            <summary className="cursor-pointer">프로필은 어디에 보이나요?</summary>
-            <p className="mt-1">오픈카드는 공개 차례가 되면 카드 목록에 보여요. 1:1 프로필은 다른 회원의 추천 후보나 매칭 요청에 표시될 수 있어요.</p>
-          </details>
+          <p className="mt-2 px-1 text-xs leading-5 text-neutral-600">프로필을 등록해도 연락처는 바로 공개되지 않아요.</p>
         </section>
 
         <FieldError id={onboardingFieldId("targets")} error={fieldErrors.targets} />

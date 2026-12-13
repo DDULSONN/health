@@ -23,9 +23,13 @@ type Props = {
   compact?: boolean;
 };
 
+type OfferCheck = { matchId: string; status: "checking" | "ready" | "error" };
+
 export default function OneOnOneContactOffer({ matchId, name, included, processing, nudge, nudgeProcessing, onExchange, onNudge, help }: Props) {
   const priceDescriptionId = useId();
   const [offer, setOffer] = useState<ContactIntroOffer | null>(null);
+  const [offerCheck, setOfferCheck] = useState<OfferCheck>({ matchId, status: "checking" });
+  const [offerRetry, setOfferRetry] = useState(0);
   const [instagramAvailable, setInstagramAvailable] = useState(false);
   const [shareInstagram, setShareInstagram] = useState(false);
   const [instagram, setInstagram] = useState("");
@@ -40,7 +44,9 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
     const load = async () => {
       controller?.abort();
       const request = new AbortController(); controller = request;
-      const timeout = window.setTimeout(() => request.abort(), 4500);
+      let timedOut = false;
+      setOfferCheck({ matchId, status: "checking" });
+      const timeout = window.setTimeout(() => { timedOut = true; request.abort(); }, 4500);
       try {
         const res = await fetch(`/api/dating/1on1/contact-intro-offer?matchId=${encodeURIComponent(matchId)}`, {
           cache: "no-store", credentials: "same-origin", signal: request.signal,
@@ -49,17 +55,24 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         if (disposed || request.signal.aborted) return;
         setOffer(res.ok && isContactIntroOffer(body.offer) && body.offer.matchId === matchId ? body.offer : null);
         setInstagramAvailable(res.ok && body.instagramContactAvailable === true);
-      } catch { if (!disposed && !request.signal.aborted) setOffer(null); }
+        setOfferCheck({ matchId, status: res.ok ? "ready" : "error" });
+      } catch {
+        if (disposed || controller !== request || (request.signal.aborted && !timedOut)) return;
+        if (!request.signal.aborted) setOffer(null);
+        setOfferCheck({ matchId, status: "error" });
+      }
       finally { window.clearTimeout(timeout); }
     };
     void load();
     window.addEventListener("focus", load);
     return () => { disposed = true; controller?.abort(); window.removeEventListener("focus", load); };
-  }, [matchId, included]);
+  }, [matchId, included, offerRetry]);
   // A stale quote is still submitted by ID: the server rejects it instead of
   // silently charging 20,000. No member information is cached across accounts.
   const discount = !included && offer?.matchId === matchId ? offer : null;
   const amount = discount?.amount ?? ONE_ON_ONE_CONTACT_PRICE_KRW;
+  const checkStatus = offerCheck.matchId === matchId ? offerCheck.status : "checking";
+  const showInstagramChoice = !included && instagramAvailable && !discount;
   const { buttonRef, trackClick } = useContactPaymentTracking(matchId, amount, !included && !processing);
   return (
     <div className="min-w-0">
@@ -74,7 +87,17 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         {discount.active ? <>첫 교환 25% 할인 <span className="ml-1 font-normal text-neutral-400 line-through">20,000원</span>
           <span className="ml-1 font-normal text-neutral-500">· {new Date(discount.expiresAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}까지</span></> : "진행 중인 할인 주문 · 기존 금액 유지"}
       </p> : null}
-      {(!included && instagramAvailable && !discount) || shareInstagram ? <div className="mt-3 rounded-xl border border-neutral-200 bg-white p-3 text-xs text-neutral-700">
+      <p aria-live="polite" className="mt-3 text-xs font-medium leading-5 text-neutral-800">
+        {shareInstagram ? "공개 방식: 내 인스타그램" : "공개 방식: 내 전화번호"}
+      </p>
+      {!included ? <div className="text-[11px] leading-5 text-neutral-500">
+        <p role="status">{checkStatus === "checking" ? "다른 공개 방식이 가능한지 확인 중이에요."
+          : checkStatus === "error" ? "다른 공개 방식을 확인하지 못했어요."
+          : !showInstagramChoice && !shareInstagram ? "이 교환에서는 인스타 공개를 선택할 수 없어요." : null}</p>
+        {checkStatus === "error" ? <button type="button" onClick={() => setOfferRetry(count => count + 1)}
+          className="min-h-[44px] font-medium text-neutral-700 underline underline-offset-2">공개 방식 다시 확인</button> : null}
+      </div> : null}
+      {showInstagramChoice || shareInstagram ? <div className="mt-2 rounded-xl border border-neutral-200 bg-white p-3 text-xs text-neutral-700">
         <label className="flex min-h-6 cursor-pointer items-center gap-2">
           <input type="checkbox" checked={shareInstagram} disabled={processing} onChange={event => { setShareInstagram(event.target.checked); setContactError(""); }} className="h-4 w-4 accent-[#f0003d]" />
           내 번호 대신 인스타 공개
@@ -86,7 +109,7 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
             aria-invalid={Boolean(contactError)} className="min-h-11 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-neutral-900" />
           <p className="mt-2 leading-5">나는 상대 번호를 보고, 상대는 내 인스타를 봐요.<br />짐툴 채팅도 열려요. 사이트에서 내 번호는 공개하지 않아요.</p>
           <p className="mt-1 text-[11px] text-neutral-500">연락받을 수 있는 본인 계정인지 확인해 주세요.</p>
-          {included || !instagramAvailable || discount ? <p className="mt-1 text-[11px] text-red-600">현재 조건에서는 인스타 공개를 사용할 수 없어요. 번호 공개에 동의할 때만 선택을 해제해 주세요.</p> : null}
+          {!showInstagramChoice ? <p className="mt-1 text-[11px] text-red-600">현재 조건에서는 인스타 공개를 사용할 수 없어요. 번호 공개에 동의할 때만 선택을 해제해 주세요.</p> : null}
         </div> : null}
       </div> : null}
       {nudge?.available && nudge.sent_by_me?.reply ? <SentContactNudgeReply item={nudge.sent_by_me} /> : null}

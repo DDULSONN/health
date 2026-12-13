@@ -10,9 +10,10 @@
   "contextualOpenCardReview": "Compared with 70294d53: all 118 My Page and all 4 application handlers unchanged. Home reloadMyOpenCards clears readiness before rechecking the queue; the other 17 home handlers are unchanged. Public cards link to received applications, pending cards show the free queue, and only an actual application shortage offers a credit pack. Covered by check-instant-registration, check-contextual-paid-offers and check-apply-credit-checkout.",
   "readRecoveryReview": "Home 1:1 match visibility now survives an independent profile read outage but fails closed on permission denial. Open Card detail and application preserve access gates, with in-place retry and optional prefill. Active Love Pass hides only overlapping Quick Match Plus offers. Offline route plus responsive home tests cover these changes.",
   "mypageWorkspaceReview": "Compared with 953d3803: clearer member tabs, existing payment/support panels, profile and voucher navigation, responsive filters, and section hierarchy only. The existing request, checkout, redemption, disclosure and account mutation handlers are unchanged. check-mypage-workspace-browser covers routing, keyboard, offline synthetic data, phone verification and hidden admin entry.",
+  "memberDiscoveryReview": "Consolidates home service navigation, makes Quick Match retry and login return explicit, and puts candidates ahead of optional actions. Existing write handlers, audience gates and quotas remain pinned; browser tests cover the new navigation and recovery.",
   "files": {
     "app/mypage/page.tsx": "91d736bd58955b169b0daeafa430a07b4b2431c37b2e927c2f0456e31ae1a4e2",
-    "app/community/dating/cards/page.tsx": "e354a1b272a9c2e638be03213a2524efe582301cd89c93d7609659c797f39cfa",
+    "app/community/dating/cards/page.tsx": "4bdfe7ccd4a5af942ffeb250cd44a5b0f853028de5590239bb774a72dc0d96c9",
     "app/community/dating/cards/[id]/page.tsx": "02bea0858684f44917419597bfc6406fbd53a8d08e1290dd796703df9a5d457f",
     "app/community/dating/cards/[id]/apply/page.tsx": "0fa6f601eddd5e25245616e5f0d7abd422d722a0dddaa808399171b0f6095fe8",
     "components/dating/DatingPlusOffers.tsx": "177929a327362af7ab958d33cdd9f3404652532dc4c2d6366f64844458efe432",

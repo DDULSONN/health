@@ -16,6 +16,7 @@ export const useParams = () => ({
     /^\/dating\/paid\/([^/]+)(?:\/apply)?\/?$/.exec(window.location.pathname)?.[1],
 });
 const client = { auth: {
+  getSession: async () => ({ data: { session: null }, error: null }),
   getUser: async () => {
     const mode = fixtureWindow().fixtureAuthMode;
     if (mode === "offline") throw new Error("Fixture offline");

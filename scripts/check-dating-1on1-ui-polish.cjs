@@ -16,24 +16,29 @@ function canonical(node, ast, omitClasses = false) {
   result.dispose(); return text;
 }
 function fingerprint(code, name) {
-  code = name === 'OneOnOneContactOffer'
-    ? require('./fixtures/private-contact-contract.cjs').withoutPrivateAdditions(code, files.OneOnOneContactOffer)
-    : require('./fixtures/private-contact-contract.cjs').withoutPrivateView(code);
+  if (name !== 'OneOnOneContactOffer') code = require('./fixtures/private-contact-contract.cjs').withoutPrivateView(code);
   code = code.replaceAll('(matchId: string, offerId?: string) => void', '(matchId: string) => void');
   const ast = tree(code), fn = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === name);
   assert.ok(fn); return hash(canonical(fn, ast, true));
 }
-// Pin non-visual payment setup and the actual checkout button separately from
-// legitimate greeting layout/copy changes. Never baseline a changed payment path.
+// Pin price selection/display, tracking and the exact checkout button separately
+// from the GET-only option status UI. Never baseline a changed payment path.
 function paymentContract(code) {
-  code = require('./fixtures/private-contact-contract.cjs').withoutPrivateAdditions(code, files.OneOnOneContactOffer);
   const ast=tree(code),fn=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='OneOnOneContactOffer');
-  const parts=fn.body.statements.filter(n=>!ts.isReturnStatement(n)).map(n=>canonical(n,ast));
+  const parts=[];
   function visit(n){
-    if(ts.isJsxOpeningElement(n)&&n.tagName.getText(ast)==='button'&&n.attributes.properties.some(p=>ts.isJsxAttribute(p)&&p.name.getText(ast)==='ref'&&p.initializer?.getText(ast)==='{buttonRef}'))parts.push(canonical(n,ast,true));
+    if(ts.isVariableDeclaration(n)&&(/^(discount|amount|priceDescriptionId)$/.test(n.name.getText(ast))||
+      n.initializer?.getText(ast).startsWith('useContactPaymentTracking(')))parts.push(canonical(n,ast));
+    if(ts.isJsxElement(n)){
+      const tag=n.openingElement.tagName.getText(ast),attrs=n.openingElement.attributes.properties;
+      if(tag==='button'&&attrs.some(p=>ts.isJsxAttribute(p)&&p.name.getText(ast)==='ref'&&p.initializer?.getText(ast)==='{buttonRef}'))parts.push(canonical(n,ast,true));
+      if(tag==='p'&&attrs.some(p=>ts.isJsxAttribute(p)&&p.name.getText(ast)==='id'&&p.initializer?.getText(ast)==='{priceDescriptionId}')){
+        parts.push(canonical(n.parent.parent,ast,true));
+      }
+    }
     ts.forEachChild(n,visit);
   }
-  visit(fn);return hash(parts.join('\n'));
+  visit(fn);assert.equal(parts.length,6);return hash(parts.join('\n'));
 }
 function panelContract(code) {
   code = require('./fixtures/love-pass-payment-contract.cjs').withoutSingleCandidatePanelChanges(code);
@@ -65,7 +70,7 @@ if (require.main === module) {
     // Payment setup/dispatch is pinned independently below; conversion tests
     // also assert prices, disabled states, included benefits and lazy guide reads.
     const expected = name === 'OneOnOneContactOffer'
-      ? '12171b81d91fed7abe842e97eb22a4d55f776a43a67d23d4b4e1064c623926bc'
+      ? 'b601dee20d65f24b51777d6d8493958cb9403e877208fdfa7cef93cdb90888c9'
       // Same article/children/buttons, with a visibility-only observation hook.
       // Same photo links and action children; all profile text uses the shared disclosure.
       : name === 'OneOnOneCandidateCard' ? 'df450bedb6bb31ceffe30d1943dc946e291163ff620576355e9d02771474b61c'
@@ -83,7 +88,7 @@ if (require.main === module) {
     assert.equal(fingerprint(source, name), expected);
   });
   test('greeting redesign preserves the original payment setup and dispatch contract', () => {
-    assert.equal(paymentContract(read(files.OneOnOneContactOffer)), '47f394e88a5bbd161a1ed53e52be7445178519c1a917c9be26487fd60057a425');
+    assert.equal(paymentContract(read(files.OneOnOneContactOffer)), '7d042ab5a083fe24adf402adc9f295df08e71f0e48790770def75c46b57d974b');
   });
   test('recommendation ordering, counters and existing action bindings remain unchanged', () => {
     // Read-only retries include the explicit stale-quota check; all mutation
@@ -103,6 +108,7 @@ if (require.main === module) {
       'onClick={onReload}', 'onCheckUsage={onReload}', 'onExchange={onContactCheckout}', 'onNudge={onContactNudge}',
       // Profile-only retry never invokes checkout or consumes a refresh.
       'onClick={onReload}',
+      ...Array(3).fill('onReload={onReload}'), // pending state reuses the existing read-only reload
       ...Array(3).fill('onHidden={onCandidateHidden}'), 'onRestored={onCandidateRestored}',
       // Reviewed saved-candidate actions reuse the existing matching callback.
       'onClick={() => onAutoSelect(sourceCardId, candidateId, card.name)}',

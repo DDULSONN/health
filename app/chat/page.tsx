@@ -7,7 +7,7 @@ import { fetchClientJson } from "@/lib/client-json-request";
 import { DATING_CHAT_REPORT_REASONS } from "@/lib/dating-chat-report-reasons";
 import { createClient } from "@/lib/supabase/client";
 import ChatPeerProfile from "@/components/ChatPeerProfile";
-import PrivateChatInbox from "@/components/dating/PrivateChatInbox";
+import PrivateChatInbox, { type PrivateChatInboxStatus } from "@/components/dating/PrivateChatInbox";
 import { isChatPagination, mergeChatMessages, mergeLatestChatPage, type ChatMessage, type ChatPagination } from "@/lib/chat-messages";
 
 type ChatSourceKind = "open" | "paid" | "swipe";
@@ -107,7 +107,8 @@ export default function ChatPage() {
   }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>();
+  const [privateInboxStatus, setPrivateInboxStatus] = useState<{ userId: string; status: PrivateChatInboxStatus } | null>(null);
   const [inbox, setInbox] = useState<InboxItem[]>([]);
   const [available, setAvailable] = useState<AvailableItem[]>([]);
   const [selected, setSelected] = useState<SelectedState>(null);
@@ -126,19 +127,27 @@ export default function ChatPage() {
   );
   const [reportDetails, setReportDetails] = useState("");
   const messagesViewport = useRef<HTMLDivElement | null>(null);
+  const listHeading = useRef<HTMLHeadingElement | null>(null);
+  const conversationHeading = useRef<HTMLHeadingElement | null>(null);
+  const mobileFocus = useRef<"list" | "conversation" | null>(null);
   const nearBottom = useRef(true);
   const forceBottom = useRef(true);
   const scrollAnchor = useRef<{ threadId: string; id: string; offset: number } | null>(null);
   const requestedConnectionAppliedRef = useRef(false);
   const selectedRef = useRef<SelectedState>(null);
   const currentDetail = useRef<ThreadDetail | null>(null);
+  const readReceipt = useRef<{ threadId: string; messageId: string | null; acknowledged: boolean } | null>(null);
   const threadRequest = useMemo(() => createLatestRequest(), []);
   const olderRequest = useMemo(() => createLatestRequest(), []);
+  const onPrivateInboxStatus = useCallback((status: PrivateChatInboxStatus) => {
+    if (currentUserId) setPrivateInboxStatus({ userId: currentUserId, status });
+  }, [currentUserId]);
   useLayoutEffect(() => { currentDetail.current = threadDetail; }, [threadDetail]);
 
   // Invalidate the previous room before paint. Rendering also masks mismatched details.
   useLayoutEffect(() => {
     selectedRef.current = selected;
+    readReceipt.current = null;
     threadRequest.cancel();
     olderRequest.cancel();
     setOlderLoading(false);
@@ -156,15 +165,63 @@ export default function ChatPage() {
     };
   }, [selected, threadRequest, olderRequest]);
 
+  useLayoutEffect(() => {
+    const destination = mobileFocus.current;
+    if (!destination) return;
+    mobileFocus.current = null;
+    if (window.matchMedia("(min-width: 1024px)").matches) return;
+    const heading = destination === "list" ? listHeading.current : conversationHeading.current;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }, [selected]);
+
   const sending = pendingSendCount > 0;
 
+  const isVisibleConversation = useCallback((threadId: string) => {
+    if (document.visibilityState !== "visible" || selectedRef.current?.kind !== "thread" ||
+      selectedRef.current.threadId !== threadId || currentDetail.current?.thread.id !== threadId) return false;
+    const rect = messagesViewport.current?.getBoundingClientRect();
+    return Boolean(rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 &&
+      rect.top < window.innerHeight && rect.left < window.innerWidth);
+  }, []);
+
   const markThreadReadSilently = useCallback((threadId: string) => {
+    if (!isVisibleConversation(threadId)) return;
+    const detail = currentDetail.current;
+    if (!detail || detail.thread.id !== threadId) return;
+    let messageId: string | null = null;
+    for (let index = detail.messages.length - 1; index >= 0; index--) {
+      const message = detail.messages[index];
+      if (message.receiver_id !== detail.thread.current_user_id) continue;
+      messageId = message.id;
+      break;
+    }
+    const clearBadge = () => {
+      if (!isVisibleConversation(threadId)) return;
+      setInbox((prev) => prev.some((item) => item.thread_id === threadId && item.unread_count > 0)
+        ? prev.map((item) => item.thread_id === threadId ? { ...item, unread_count: 0 } : item)
+        : prev);
+    };
+    const current = readReceipt.current;
+    if (current?.threadId === threadId && current.messageId === messageId) {
+      if (current.acknowledged) clearBadge();
+      return;
+    }
+    const receipt = { threadId, messageId, acknowledged: false };
+    readReceipt.current = receipt;
     void fetch("/api/dating/chat/read", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ thread_id: threadId }),
-    }).catch(() => null);
-  }, []);
+    }).then((response) => {
+      if (!response.ok) throw new Error("CHAT_READ_FAILED");
+      if (readReceipt.current !== receipt) return;
+      receipt.acknowledged = true;
+      clearBadge();
+    }).catch(() => {
+      if (readReceipt.current === receipt) readReceipt.current = null;
+    });
+  }, [isVisibleConversation]);
 
   const loadInboxAndAvailable = useCallback(
     async (options?: { withLoading?: boolean }) => {
@@ -198,6 +255,7 @@ export default function ChatPage() {
 
         setInbox(inboxItems);
         setAvailable(availableItems);
+        setError("");
         setSelected((prev) => {
           if (requestedConnection && !requestedConnectionAppliedRef.current) {
             const requestedThread = inboxItems.find(
@@ -235,19 +293,6 @@ export default function ChatPage() {
             )
               ? prev
               : null;
-          }
-          if (inboxItems.length > 0) {
-            return { kind: "thread", threadId: inboxItems[0].thread_id };
-          }
-          if (availableItems.length > 0) {
-            return {
-              kind: "available",
-              sourceKind: availableItems[0].sourceKind,
-              sourceId: availableItems[0].sourceId,
-              peerNickname: availableItems[0].peerNickname,
-              title: availableItems[0].title,
-              threadId: availableItems[0].thread_id ?? null,
-            };
           }
           return null;
         });
@@ -304,10 +349,6 @@ export default function ChatPage() {
             return [updated, ...prev.filter((item) => item.thread_id !== threadId)];
           });
         }
-        if (document.visibilityState === "visible") {
-          markThreadReadSilently(threadId);
-          setInbox((prev) => prev.map((item) => item.thread_id === threadId ? { ...item, unread_count: 0 } : item));
-        }
       },
       fail: (error) => {
         if (!isSelected()) return;
@@ -318,7 +359,7 @@ export default function ChatPage() {
       },
       finish: () => { if (isSelected()) setThreadLoading(false); },
     });
-  }, [threadRequest, loadInboxAndAvailable, markThreadReadSilently]);
+  }, [threadRequest, loadInboxAndAvailable]);
 
   useEffect(() => {
     let active = true;
@@ -326,6 +367,8 @@ export default function ChatPage() {
     void supabase.auth.getUser().then(({ data }) => {
       if (!active) return;
       setCurrentUserId(data.user?.id ?? null);
+    }).catch(() => {
+      if (active) setCurrentUserId(null);
     });
 
     return () => {
@@ -387,7 +430,7 @@ export default function ChatPage() {
           setInbox((prev) => {
             const current = prev.find((item) => item.thread_id === threadId);
             if (!current) return prev;
-            const shouldCountUnread = !!currentUserId && newMessage.receiver_id === currentUserId;
+            const shouldCountUnread = !!currentUserId && newMessage.receiver_id === currentUserId && !isVisibleConversation(threadId);
             const updated: InboxItem = {
               ...current,
               last_message: newMessage.content,
@@ -398,12 +441,6 @@ export default function ChatPage() {
             return [updated, ...rest];
           });
 
-          if (currentUserId && newMessage.receiver_id === currentUserId && document.visibilityState === "visible") {
-            markThreadReadSilently(threadId);
-            setInbox((prev) =>
-              prev.map((item) => (item.thread_id === threadId ? { ...item, unread_count: 0 } : item))
-            );
-          }
         }
       )
       .on(
@@ -440,7 +477,7 @@ export default function ChatPage() {
       subscribed = false;
       void supabase.removeChannel(channel);
     };
-  }, [selected, supabase, currentUserId, markThreadReadSilently]);
+  }, [selected, supabase, currentUserId, isVisibleConversation]);
 
   useEffect(() => {
     if (!currentUserId) return;
@@ -463,12 +500,12 @@ export default function ChatPage() {
           setInbox((prev) => {
             const current = prev.find((item) => item.thread_id === newMessage.thread_id);
             if (!current) return prev;
-            const isOpenThread = selected?.kind === "thread" && selected.threadId === newMessage.thread_id;
+            const isOpenThread = isVisibleConversation(newMessage.thread_id);
             const updated: InboxItem = {
               ...current,
               last_message: newMessage.content,
               last_message_at: newMessage.created_at,
-              unread_count: isOpenThread && document.visibilityState === "visible" ? 0 : current.unread_count + 1,
+              unread_count: isOpenThread ? 0 : current.unread_count + 1,
             };
             const rest = prev.filter((item) => item.thread_id !== newMessage.thread_id);
             return [updated, ...rest];
@@ -487,7 +524,7 @@ export default function ChatPage() {
       subscribed = false;
       void supabase.removeChannel(channel);
     };
-  }, [currentUserId, supabase, selected, syncThreadSilently, loadInboxAndAvailable]);
+  }, [currentUserId, supabase, selected, syncThreadSilently, loadInboxAndAvailable, isVisibleConversation]);
 
   useEffect(() => {
     const onFocus = () => {
@@ -521,7 +558,51 @@ export default function ChatPage() {
   }, [selected, inbox]);
 
   const activeThreadDetail = selected?.kind === "thread" && threadDetail?.thread.id === selected.threadId ? threadDetail : null;
+  const activeThreadId = activeThreadDetail?.thread.id;
   const isClosedThread = selected?.kind === "thread" && activeThreadDetail?.thread.status === "closed";
+  const hasRoomChoices = inbox.length > 0 || availableWithoutThread.length > 0;
+  const privateInboxEmpty = currentUserId === null ||
+    (privateInboxStatus?.userId === currentUserId && privateInboxStatus?.status === "empty");
+  const showEmpty = !loading && !error && privateInboxEmpty && !hasRoomChoices;
+
+  useEffect(() => {
+    // Detail data can arrive before React shows the room. Read only the
+    // selected, committed conversation while the tab and message pane are visible.
+    if (activeThreadDetail) markThreadReadSilently(activeThreadDetail.thread.id);
+  }, [activeThreadDetail, markThreadReadSilently]);
+
+  useEffect(() => {
+    const viewport = messagesViewport.current;
+    if (!activeThreadId || !viewport || typeof IntersectionObserver === "undefined") return;
+    let wasVisible = isVisibleConversation(activeThreadId);
+    const observer = new IntersectionObserver(([entry]) => {
+      const visible = Boolean(entry?.isIntersecting) && isVisibleConversation(activeThreadId);
+      if (visible && !wasVisible) markThreadReadSilently(activeThreadId);
+      wasVisible = visible;
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [activeThreadId, isVisibleConversation, markThreadReadSilently]);
+
+  function selectFromList(next: NonNullable<SelectedState>) {
+    if (next.kind === "thread" && selected?.kind === "thread" && selected.threadId === next.threadId) return;
+    if (next.kind === "available" && selected?.kind === "available" && selected.sourceKind === next.sourceKind && selected.sourceId === next.sourceId) return;
+    mobileFocus.current = "conversation";
+    setCompose("");
+    setReportDetails("");
+    setSelected(next);
+  }
+
+  function backToList() {
+    mobileFocus.current = "list";
+    selectedRef.current = null;
+    threadRequest.cancel();
+    olderRequest.cancel();
+    setCompose("");
+    setReportDetails("");
+    setThreadDetail(null);
+    setSelected(null);
+  }
 
   useLayoutEffect(() => {
     const viewport = messagesViewport.current;
@@ -832,58 +913,53 @@ export default function ChatPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[linear-gradient(180deg,#fffefe_0%,#faf7ff_100%)]">
-      <div className="mx-auto max-w-6xl px-4 py-5 md:px-6 md:py-8">
-        <section className="mb-5 rounded-[28px] border border-rose-100 bg-[linear-gradient(135deg,#f54f7a_0%,#ff8ca6_100%)] px-5 py-4 text-white shadow-[0_18px_36px_rgba(244,63,94,0.18)]">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-black tracking-tight md:text-3xl">채팅</h1>
-              <p className="mt-1 text-sm text-white/85">매칭된 상대와 편하게 대화해요</p>
-            </div>
-            <div className="rounded-full bg-white/18 px-3 py-1 text-xs font-semibold text-white/90">
-              새 연결 알림
-            </div>
-          </div>
-        </section>
+    <main className="min-h-screen bg-[#fbfaf9]">
+      <div className="mx-auto max-w-6xl px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-5 lg:px-6 lg:pb-8">
+        <header className={`mb-4 ${selected ? "sr-only lg:not-sr-only" : ""}`}>
+          <h1 ref={listHeading} tabIndex={-1} className="scroll-mt-24 text-2xl font-bold tracking-tight text-neutral-950">채팅</h1>
+          <p className="mt-1 text-sm text-neutral-600">매칭된 상대와 나눈 대화예요.</p>
+        </header>
 
-      {loading ? <p className="text-sm text-neutral-500">채팅을 불러오는 중...</p> : null}
-      {error ? <p className="mb-4 rounded-2xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
+        <div className={`grid items-start gap-4 ${hasRoomChoices || selected ? "lg:grid-cols-[340px_minmax(0,1fr)]" : "lg:max-w-xl"}`}>
+          <aside aria-label="채팅 목록" className={`min-w-0 space-y-4 ${selected ? "hidden lg:block" : ""}`}>
+            {currentUserId ? <PrivateChatInbox key={currentUserId} onStatus={onPrivateInboxStatus} /> : null}
 
-      {!loading ? (
-        <div className="grid items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <aside className="space-y-4">
-            {currentUserId ? <PrivateChatInbox key={currentUserId} /> : null}
+            {loading ? <p role="status" className="rounded-xl border border-neutral-200 bg-white p-4 text-sm text-neutral-600">채팅을 불러오는 중...</p> : null}
+            {error ? <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+              <p>{error}</p>
+              <button type="button" onClick={() => void loadInboxAndAvailable({ withLoading: true })} disabled={loading}
+                className="mt-2 min-h-11 rounded-lg border border-rose-200 bg-white px-3 font-semibold">목록 다시 불러오기</button>
+            </div> : null}
+
+            {inbox.length > 0 ? (
             <section className="rounded-[24px] border border-black/5 bg-white p-4 shadow-[0_10px_24px_rgba(15,23,42,0.05)]">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-neutral-900">채팅방</h2>
                 <button
                   type="button"
                   onClick={() => void loadInboxAndAvailable({ withLoading: true })}
-                  className="rounded-full border border-neutral-200 px-3 py-1 text-xs font-semibold text-neutral-600 hover:bg-neutral-50"
+                  aria-label="채팅방 목록 새로고침"
+                  className="min-h-11 rounded-full border border-neutral-200 px-3 py-1 text-xs font-semibold text-neutral-600 hover:bg-neutral-50"
                 >
                   새로고침
                 </button>
               </div>
               <div className="mt-3 space-y-2">
-                {inbox.length === 0 ? (
-                  <p className="rounded-2xl bg-neutral-50 px-3 py-4 text-sm text-neutral-500">
-                    아직 열린 채팅방이 없습니다.
-                  </p>
-                ) : (
-                  inbox.map((item) => {
+                {inbox.map((item) => {
                     const active = selected?.kind === "thread" && selected.threadId === item.thread_id;
                     const initial = item.peer_nickname.trim().charAt(0) || "?";
                     return (
                       <button
                         key={item.thread_id}
                         type="button"
-                        onClick={() => setSelected({ kind: "thread", threadId: item.thread_id })}
+                        aria-current={active ? "true" : undefined}
+                        onClick={() => selectFromList({ kind: "thread", threadId: item.thread_id })}
                         className={`w-full rounded-[22px] border px-3 py-3 text-left transition ${
                           active ? "border-rose-200 bg-rose-50/80" : "border-neutral-200 bg-white hover:bg-neutral-50"
                         }`}
                       >
                         <div className="flex items-center gap-3">
-                          <div className="relative shrink-0">
+                          <div className="shrink-0">
                             <div
                               className={`flex h-12 w-12 items-center justify-center rounded-full border text-lg font-black ${avatarTone(
                                 item.peer_nickname
@@ -891,7 +967,6 @@ export default function ChatPage() {
                             >
                               {initial}
                             </div>
-                            <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-emerald-400" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-3">
@@ -899,7 +974,7 @@ export default function ChatPage() {
                               <div className="flex shrink-0 items-center gap-2">
                                 <span className="text-[11px] text-neutral-400">{formatDateTime(item.last_message_at)}</span>
                                 {item.unread_count > 0 ? (
-                                  <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-rose-500 px-2 text-[11px] font-bold text-white">
+                                  <span aria-label={`읽지 않은 메시지 ${item.unread_count}개`} className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-rose-500 px-2 text-[11px] font-bold text-white">
                                     {item.unread_count}
                                   </span>
                                 ) : null}
@@ -912,31 +987,16 @@ export default function ChatPage() {
                         </div>
                       </button>
                     );
-                  })
-                )}
+                  })}
               </div>
             </section>
+            ) : null}
 
+            {availableWithoutThread.length > 0 ? (
             <section className="rounded-[24px] border border-black/5 bg-white p-4 shadow-[0_10px_24px_rgba(15,23,42,0.05)]">
-              <h2 className="text-sm font-bold text-neutral-900">채팅 가능한 연결</h2>
+              <h2 className="text-sm font-bold text-neutral-900">새로 시작할 수 있는 대화</h2>
               <div className="mt-3 space-y-2">
-                {availableWithoutThread.length === 0 ? (
-                  <div className="rounded-[22px] border border-neutral-200 bg-neutral-50 px-4 py-8 text-center">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-violet-50 text-violet-300">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-6 w-6">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20a5 5 0 0 1 10 0M11 20a5 5 0 0 1 10 0" />
-                      </svg>
-                    </div>
-                    <p className="mt-4 text-sm text-neutral-400">새로 시작할 수 있는 연결이 아직 없어요</p>
-                    <Link
-                      href="/community/dating/cards"
-                      className="mt-4 inline-flex h-11 items-center justify-center rounded-full border border-rose-200 bg-white px-5 text-sm font-semibold text-rose-500"
-                    >
-                      매칭 찾기
-                    </Link>
-                  </div>
-                ) : (
-                  availableWithoutThread.map((item) => {
+                {availableWithoutThread.map((item) => {
                     const active =
                       selected?.kind === "available" &&
                       selected.sourceId === item.sourceId &&
@@ -947,8 +1007,9 @@ export default function ChatPage() {
                       <button
                         key={`${item.sourceKind}:${item.sourceId}`}
                         type="button"
+                        aria-current={active ? "true" : undefined}
                         onClick={() =>
-                          setSelected({
+                          selectFromList({
                             kind: "available",
                             sourceKind: item.sourceKind,
                             sourceId: item.sourceId,
@@ -979,13 +1040,26 @@ export default function ChatPage() {
                         </div>
                       </button>
                     );
-                  })
-                )}
+                  })}
               </div>
             </section>
+            ) : null}
+
+            {showEmpty ? (
+              <section className="rounded-2xl border border-neutral-200 bg-white px-4 py-8 text-center">
+                <h2 className="text-base font-bold text-neutral-900">아직 대화가 없어요</h2>
+                <p className="mt-1 text-sm leading-6 text-neutral-600">채팅할 수 있는 상대가 생기면 이곳에 보여요.</p>
+                <Link href="/community/dating/cards" className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-[#9e1944]">
+                  매칭 둘러보기
+                </Link>
+              </section>
+            ) : null}
           </aside>
 
-          <section className="flex min-h-[520px] max-h-[72svh] flex-col rounded-[24px] border border-black/5 bg-white p-4 shadow-[0_10px_24px_rgba(15,23,42,0.05)]">
+          {selected || hasRoomChoices ? (
+          <section aria-label="선택한 대화" className={`min-w-0 flex-col rounded-2xl border border-neutral-200 bg-white p-3 sm:p-4 ${selected
+            ? "flex h-[max(24rem,calc(100dvh-10rem))] lg:h-[72svh] lg:min-h-[32rem]"
+            : "hidden lg:flex lg:min-h-72"}`}>
             {!selected ? (
               <div className="flex h-full min-h-0 items-center justify-center rounded-[20px] bg-neutral-50 text-sm text-neutral-500">
                 채팅방이나 연결을 선택해 주세요.
@@ -993,9 +1067,13 @@ export default function ChatPage() {
             ) : (
               <div className="flex h-full min-h-0 flex-col">
                 <div className="shrink-0 border-b border-neutral-100 pb-3">
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-1 sm:gap-3">
+                  <button type="button" onClick={backToList} aria-label="대화 목록으로 돌아가기"
+                    className="mr-1 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-neutral-700 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-[#b41748] lg:hidden">
+                    <span aria-hidden="true">‹</span> 목록
+                  </button>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-lg font-black text-neutral-950">{selectedTitle}</p>
+                    <h2 ref={conversationHeading} tabIndex={-1} className="scroll-mt-24 truncate text-base font-bold text-neutral-950 sm:text-lg">{selectedTitle}</h2>
                   </div>
                   {selected.kind === "thread" ? (
                     <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -1143,18 +1221,8 @@ export default function ChatPage() {
               </div>
             )}
           </section>
+          ) : null}
         </div>
-      ) : null}
-
-      {!loading && inbox.length === 0 && available.length === 0 ? (
-        <section className="mt-4 rounded-[24px] border border-black/5 bg-white p-5 text-sm text-neutral-600 shadow-[0_10px_24px_rgba(15,23,42,0.05)]">
-          아직 채팅 가능한 연결이 없습니다.{" "}
-          <Link href="/community/dating/cards" className="font-semibold text-rose-600">
-            오픈카드
-          </Link>
-          에서 연결이 생기면 여기서 바로 대화를 시작할 수 있어요.
-        </section>
-      ) : null}
       </div>
     </main>
   );

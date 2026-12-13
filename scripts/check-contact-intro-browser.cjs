@@ -6,7 +6,8 @@ async function main() {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gymtools-contact-intro-browser-'));
   await new Promise((resolve, reject) => {
     const compiler = webpack({ mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/contact-intro-browser.tsx'),
-      output: { path: output, filename: 'fixture.js' }, resolve: { extensions: ['.tsx', '.ts', '.js'], alias: { '@': root } },
+      output: { path: output, filename: 'fixture.js' }, resolve: { extensions: ['.tsx', '.ts', '.js'],
+        alias: { 'next/link': path.join(__dirname, 'fixtures/profile-ux-adapters.tsx'), '@': root } },
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: path.join(__dirname, 'fixtures/profile-ux-loader.cjs') }] } });
     compiler.run((err, stats) => { compiler.close(() => {}); if (err || stats.hasErrors()) reject(err || Error(stats.toString({ all: false, errors: true }))); else resolve(); });
   });
@@ -33,16 +34,22 @@ async function main() {
       const matchId = url.searchParams.get('matchId');
       const offer = { offerId: '00000000-0000-4000-8000-000000000001', matchId, amount: 15000, originalAmount: 20000,
         expiresAt: new Date(Date.now() + 3600000).toISOString(), serverNow: new Date().toISOString(), active: true, hasOrder: false };
-      if (scenario === 'slow') await new Promise(resolve => setTimeout(resolve, 350));
-      await route.fulfill({ status: scenario === 'error' ? 503 : 200, json: { offer:
-        scenario === 'none' || scenario === 'error' || matchId.endsWith('3') ? null :
-          scenario === 'invalid' ? { ...offer, amount: 1 } : scenario === 'existing' ? { ...offer, active: false, hasOrder: true } : offer } });
+      const state = scenario;
+      if (state === 'slow' || state === 'slow-instagram') await new Promise(resolve => setTimeout(resolve, 350));
+      if (state === 'timeout') await new Promise(resolve => setTimeout(resolve, 5000));
+      const instagram = ['instagram', 'slow-instagram'].includes(state) && !matchId.endsWith('3');
+      await route.fulfill({ status: state === 'error' ? 503 : 200, json: { offer:
+        ['none', 'error', 'instagram', 'slow-instagram', 'timeout'].includes(state) || matchId.endsWith('3') ? null :
+          state === 'invalid' ? { ...offer, amount: 1 } : state === 'existing' ? { ...offer, active: false, hasOrder: true } : offer,
+      instagramContactAvailable: instagram } }).catch(error => { if (state !== 'timeout') throw error; });
     });
     const page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(e.message));
     const button = page.getByRole('button', { name: '연락처 교환하기', exact: true });
     async function priceBelowButton(amount) {
-      await button.waitFor();
+      await button.waitFor({ timeout: 8000 }).catch(error => {
+        throw Error(`${error.message}\nFixture page errors: ${errors.join('; ') || 'none'}`);
+      });
       const price = page.locator('p').filter({ hasText: new RegExp(`^${amount}원$`) });
       await price.waitFor();
       assert.equal(await button.getAttribute('aria-describedby'), await price.getAttribute('id'));
@@ -78,8 +85,65 @@ async function main() {
     await page.waitForTimeout(550); assert.equal(await page.getByText('15,000원', { exact: true }).count(), 0);
     await priceBelowButton('18,000'); await button.click();
     assert.equal(JSON.parse(await page.getByLabel('전달한 요청').innerText()).matchId, '00000000-0000-4000-8000-000000000003');
+
+    const disclosure = value => page.getByText(`공개 방식: 내 ${value}`, { exact: true });
+    const instagramChoice = page.getByRole('checkbox', { name: '내 번호 대신 인스타 공개', exact: true });
+    const retryDisclosure = page.getByRole('button', { name: '공개 방식 다시 확인', exact: true });
+    scenario = 'slow-instagram'; await page.goto(origin);
+    await page.getByText('다른 공개 방식이 가능한지 확인 중이에요.', { exact: true }).waitFor();
+    await disclosure('전화번호').waitFor();
+    assert.ok(await button.isEnabled(), 'existing default checkout is still available during this informational lookup');
+    await instagramChoice.waitFor();
+    assert.equal(await instagramChoice.isChecked(), false, 'never opt the member into disclosure');
+    await instagramChoice.check(); await disclosure('인스타그램').waitFor();
+    await button.click(); await page.getByRole('alert').getByText('인스타 아이디를 확인해 주세요.').waitFor();
+    assert.equal(await page.getByLabel('전달한 요청').innerText(), '');
+    const instagramInput = page.getByRole('textbox', { name: '내 인스타그램 아이디', exact: true });
+    await instagramInput.fill('@Fixture_ID');
+    scenario = 'error'; await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await retryDisclosure.waitFor();
+    assert.equal(await instagramChoice.isChecked(), true);
+    assert.equal(await instagramInput.inputValue(), '@Fixture_ID');
+    await button.click();
+    await page.getByRole('alert').getByText('공개수단을 다시 확인해 주세요. 인스타 대신 번호로 자동 변경하지 않아요.').waitFor();
+    assert.equal(await page.getByLabel('전달한 요청').innerText(), '');
+    scenario = 'instagram'; await retryDisclosure.click(); await retryDisclosure.waitFor({ state: 'detached' });
+    await priceBelowButton('18,000');
+    assert.equal(await instagramChoice.isChecked(), true);
+    assert.equal(await instagramInput.inputValue(), '@Fixture_ID');
+    await button.click();
+    assert.deepEqual(JSON.parse(await page.getByLabel('전달한 요청').innerText()).payerContact, { mode: 'instagram', instagram: 'fixture_id' });
+    await page.getByLabel('다른 매칭').check();
+    await disclosure('전화번호').waitFor(); await instagramChoice.waitFor({ state: 'detached' });
+    await button.click();
+    assert.equal(JSON.parse(await page.getByLabel('전달한 요청').innerText()).payerContact, undefined);
+
+    scenario = 'timeout'; await page.goto(origin);
+    await retryDisclosure.waitFor({ timeout: 6500 });
+    assert.ok(await button.isEnabled());
+    assert.equal(await page.getByLabel('전달한 요청').innerText(), '');
+    scenario = 'none'; await retryDisclosure.click();
+    await page.getByText('이 교환에서는 인스타 공개를 선택할 수 없어요.', { exact: true }).waitFor();
+    await disclosure('전화번호').waitFor();
+    assert.ok(await button.isEnabled());
+    assert.equal(await instagramChoice.count(), 0);
+
+    for (const state of ['paid', 'payment_pending_admin', 'canceled']) {
+      await page.goto(origin + '/?pending=' + state);
+      const check = page.getByRole('button', { name: '이 매칭 상태 다시 확인', exact: true });
+      if (state === 'canceled') {
+        assert.equal(await check.count(), 0);
+        assert.equal(await page.getByRole('link', { name: '결제 내역 확인' }).count(), 0);
+      } else {
+        await page.getByText('결제·연락처 공개 상태를 확인 중이에요. 다시 결제하지 마세요.', { exact: true }).waitFor();
+        await check.click();
+        assert.equal(await page.getByLabel('상태 조회 횟수').innerText(), '1');
+        assert.equal(await page.getByRole('link', { name: '결제 내역 확인' }).getAttribute('href'), '/mypage?section=payment');
+      }
+      assert.equal(await button.count(), 0, 'pending or canceled must not expose a second payment action');
+    }
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ ok: true, widths: [320, 390, 768], states: ['discount', 'free', 'none', 'error', 'invalid', 'existing', 'late-other-match'], automaticPayments: 0, reads, screenshots: output }));
+    console.log(JSON.stringify({ ok: true, widths: [320, 390, 768], states: ['discount', 'free', 'none', 'error', 'invalid', 'existing', 'late-other-match', 'disclosure-recheck', 'timeout-recovery', 'pending-recheck', 'canceled'], automaticPayments: 0, reads, screenshots: output }));
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

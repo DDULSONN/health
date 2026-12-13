@@ -188,6 +188,7 @@ const browserFiles = [
   'check-payment-measurement-browser.cjs',
   'check-revenue-journey-browser.cjs',
   'check-contact-intro-browser.cjs',
+  'check-chat-mobile-browser.cjs',
   'check-admin-contact-exchanges-browser.cjs',
   'check-admin-contact-review-browser.cjs',
   'check-admin-today-profiles-browser.cjs',

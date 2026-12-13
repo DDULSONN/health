@@ -5,6 +5,8 @@ import { friendReturnPath } from "@/lib/friend-recommendation";
 import SignupProgress from "@/components/dating/SignupProgress";
 import SignupStories from "@/components/SignupStories";
 import SignupEmailVerification from "@/components/SignupEmailVerification";
+import InAppAuthNotice from "@/components/InAppAuthNotice";
+import { isInAppAuthBrowser } from "@/lib/in-app-auth-browser";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -60,6 +62,7 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [emailFormOpen, setEmailFormOpen] = useState(false);
+  const [inAppBrowser, setInAppBrowser] = useState(false);
   const [emailMarketingConsent, setEmailMarketingConsent] = useState(false);
   const [referralFormOpen, setReferralFormOpen] = useState(false);
   const [referralCode, setReferralCode] = useState("");
@@ -73,6 +76,10 @@ export default function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [pendingVerification, setPendingVerification] = useState<PendingSignup | null>(null);
+
+  useEffect(() => {
+    setInAppBrowser(isInAppAuthBrowser(navigator.userAgent));
+  }, []);
 
   useEffect(() => {
     const pending = readPendingSignup();
@@ -340,13 +347,7 @@ export default function SignupPage() {
 
       {step === "form" && (
         <div className="space-y-3">
-          <div className="rounded-xl bg-neutral-50 px-3 py-2">
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-neutral-700">
-              <input type="checkbox" checked={emailMarketingConsent} disabled={loading} onChange={(event) => setEmailMarketingConsent(event.target.checked)} className="h-4 w-4 shrink-0 accent-rose-600" aria-describedby="signup-email-consent-description" />
-              <span>{EMAIL_CONSENT_LABEL}</span>
-            </label>
-            <p id="signup-email-consent-description" className="pb-1 text-[11px] leading-5 text-neutral-500">{EMAIL_CONSENT_DESCRIPTION}</p>
-          </div>
+          {inAppBrowser && <InAppAuthNotice action="가입" />}
           <button
             type="button"
             onClick={() => handleSocialSignup("google")}
@@ -376,11 +377,19 @@ export default function SignupPage() {
                 setError(null);
                 setInfo(null);
               }}
-              className="px-1 py-2 text-xs font-medium text-neutral-500 underline-offset-4 hover:text-neutral-800 hover:underline"
+              className="min-h-11 px-2 text-sm font-medium text-neutral-700 underline-offset-4 hover:text-neutral-950 hover:underline"
             >
               {emailFormOpen ? "이메일 가입 접기" : "이메일로 가입하기"}
             </button>
             <span className="h-px flex-1 bg-neutral-200" />
+          </div>
+
+          <div className="rounded-xl bg-neutral-50 px-3 py-2">
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-neutral-700">
+              <input type="checkbox" checked={emailMarketingConsent} disabled={loading} onChange={(event) => setEmailMarketingConsent(event.target.checked)} className="h-4 w-4 shrink-0 accent-rose-600" aria-describedby="signup-email-consent-description" />
+              <span>{EMAIL_CONSENT_LABEL}</span>
+            </label>
+            <p id="signup-email-consent-description" className="pb-1 text-[11px] leading-5 text-neutral-500">{EMAIL_CONSENT_DESCRIPTION}</p>
           </div>
 
           {emailFormOpen ? <form id="email-signup-form" onSubmit={handleSignup} className="space-y-3">

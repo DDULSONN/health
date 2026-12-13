@@ -10,8 +10,9 @@ async function main(){
   const compiler=webpack({mode:'development',devtool:false,entry:path.join(__dirname,'fixtures/contextual-offers-browser.tsx'),output:{path:output,filename:'fixture.js'},resolve:{extensions:['.tsx','.ts','.js'],alias:{'next/link':adapter,'next/navigation':adapter,'@':root}},plugins:[new webpack.DefinePlugin({'process.env.NEXT_PUBLIC_OPENKAKAO_URL':'undefined'})],module:{rules:[{test:/\.tsx?$/,exclude:/node_modules/,use:path.join(__dirname,'fixtures/profile-ux-loader.cjs')}]}});
   compiler.run((error,stats)=>{compiler.close(()=>{});if(error||stats.hasErrors())reject(error||Error(stats.toString({all:false,errors:true})));else resolve();});
  });
- const cssDir=process.env.PROFILE_UX_CSS_DIR||path.join(root,'.next/static/css');
- const css=fs.readdirSync(cssDir).filter(x=>x.endsWith('.css')).map(x=>fs.readFileSync(path.join(cssDir,x),'utf8')).join('\n')+'\n:root{--font-geist-sans:Arial;--font-geist-mono:monospace}';
+ const cssDir=process.env.PROFILE_UX_CSS_DIR;
+ const css=(cssDir ? fs.readdirSync(cssDir).filter(x=>x.endsWith('.css')).map(x=>fs.readFileSync(path.join(cssDir,x),'utf8')).join('\n')
+   : (await require('postcss')([require('@tailwindcss/postcss')({base:root})]).process(fs.readFileSync(path.join(root,'app/globals.css'),'utf8'),{from:path.join(root,'app/globals.css')})).css)+'\n:root{--font-geist-sans:Arial;--font-geist-mono:monospace}';
  const server=http.createServer((req,res)=>{
   res.setHeader('Content-Security-Policy',"default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'");
   if(req.url==='/fixture.js'){res.setHeader('Content-Type','text/javascript');return res.end(fs.readFileSync(path.join(output,'fixture.js')));}
@@ -36,6 +37,7 @@ async function main(){
     return route.fulfill({status:state.creditStatus||200,json:state.creditBody??{loggedIn:true,baseRemaining:2,creditsRemaining:0}});
    }
    if(url.pathname==='/api/dating/cards/city-view/status')return route.fulfill({json:state.status||defaultStatus});
+   if(url.pathname==='/api/dating/love-pass'&&url.search==="?availability=1")return route.fulfill({json:{saleAvailable:false}});
    if(url.pathname==='/api/mypage/dating-adult-confirmation')return route.fulfill({json:{authenticated:true,confirmed:true}});
    if(url.pathname==='/api/dating/cards/city-view/list'){
     if(state.listHandler)return state.listHandler(route,url);
@@ -55,7 +57,10 @@ async function main(){
   for(const width of [320,390,1280]){
    const t=await setup(width,{creditBody:{loggedIn:true,baseRemaining:0,creditsRemaining:0}});
    await t.page.goto(origin+'/?pending');const offer=t.page.getByText('기본 지원 횟수는 매일 밤 12시(한국 시간)에 다시 채워져요.',{exact:true});await offer.waitFor();
-   assert.equal(await t.page.getByRole('link',{name:'유료 등록 보기 · 10,000원'}).getAttribute('href'),'/dating/paid?apply=1&source=open_card');
+   const tools=t.page.getByRole('navigation',{name:'오픈카드 유료 기능'});
+   assert.equal(await tools.getByRole('link',{name:/^지원권/}).getAttribute('href'),'/dating/apply-credits');
+   assert.equal(await tools.getByRole('link',{name:'지역 더 보기',exact:true}).getAttribute('href'),'/dating/nearby-view');
+   assert.equal(await t.page.getByRole('link',{name:'대기 없이 등록 · 10,000원',exact:true}).getAttribute('href'),'/dating/paid?apply=1&source=open_card');
    assert.ok(await t.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal overflow');
    assert.ok((await offer.boundingBox()).height<=135,'compact on mobile');
    await t.page.screenshot({path:path.join(output,'extras-'+width+'.png'),fullPage:true});

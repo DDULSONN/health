@@ -265,9 +265,10 @@ const movedFunctions = {
   // Moved matching and payment helpers below retain their existing pins.
   // Reviewed presentation-only age/distance view and labels. The independent
   // 1:1 UI contract still pins existing action/availability bindings.
-  OneOnOneHomePanel: '7c6a9a3b5494877cd4afa611b384dc49b84cdb78f3c7584ee2f37b1bf78c7f20',
+  // The same three match views pass the existing read-only reload into the pending state.
+  OneOnOneHomePanel: 'd5119b5ee22d5f2a526d6b6917b3c4e02df7773e5e3cd221af22e1bb9502f5fc',
   OneOnOneCandidateCard: '45ce8332663f7e34260930d3b65955518c552f8dbe04d5eb858e9fbccf59d841',
-  OneOnOneMatchActions: '6408ac6467228e01cf370b4942e9d42f19e7e34b937ad4e701ba82e1d1cceab4',
+  OneOnOneMatchActions: '3e03f1a2e76d0b9c75f95cd9c2552e78f8d7ce4523436fcab946007dbf5b2c5d',
   canCancelOneOnOneMatchPreview: '0ec3faad4e8701ea4622ea220af8ebaddaf725cfa52a70fc686b82a37444036c',
   getOneOnOneDisplayName: 'cb337ea077c58b6fe6105cb1d3cb1079f5d0e8f3113e7a8bbd482dd3544ee0e9',
   getOneOnOneAge: 'c069134d53c6fc6f79762fd0e6cc9522c953f489bcbd85bef3cae9c4ae72aa84',

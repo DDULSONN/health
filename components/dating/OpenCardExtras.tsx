@@ -60,8 +60,10 @@ export default function OpenCardExtras({ userId }: { userId: string | null }) {
         <Link href="/dating/apply-credits" className="inline-flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 py-1 text-xs font-semibold text-neutral-700 hover:text-neutral-950">
           지원권 <span className="text-[11px] font-normal text-neutral-500">{balanceLabel}</span>
         </Link>
-        <div ref={nearby.ref} className="shrink-0">
-          <Link href="/dating/nearby-view" onClick={nearby.selected} className="inline-flex min-h-11 items-center text-xs font-semibold text-neutral-700 hover:text-neutral-950">가까운 이상형 ›</Link>
+        <div ref={nearby.ref} className="shrink-0 border-l border-neutral-100 pl-1.5 sm:pl-2">
+          <Link href="/dating/nearby-view" onClick={nearby.selected} className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900">
+            지역 더 보기 <span aria-hidden="true" className="text-base font-semibold leading-none text-neutral-500">›</span>
+          </Link>
         </div>
       </nav>
       {remaining === 0 ? <p className="px-3 text-xs leading-5 text-neutral-600">기본 지원 횟수는 매일 밤 12시(한국 시간)에 다시 채워져요.</p> : null}

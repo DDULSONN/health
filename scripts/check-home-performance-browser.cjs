@@ -25,8 +25,10 @@ async function main() {
       if (error || stats.hasErrors()) reject(error || Error(stats.toString({ all: false, errors: true }))); else resolve();
     });
   });
-  const cssRoot = process.env.PROFILE_UX_CSS_DIR || path.join(root, '.next/static/css');
-  const css = fs.readdirSync(cssRoot).filter(f => f.endsWith('.css')).map(f => fs.readFileSync(path.join(cssRoot, f), 'utf8')).join('\n');
+  const cssRoot = process.env.PROFILE_UX_CSS_DIR;
+  const globals = path.join(root, 'app/globals.css');
+  const css = cssRoot ? fs.readdirSync(cssRoot).filter(f => f.endsWith('.css')).map(f => fs.readFileSync(path.join(cssRoot, f), 'utf8')).join('\n')
+    : (await require('postcss')([require('@tailwindcss/postcss')({ base: root })]).process(fs.readFileSync(globals, 'utf8'), { from: globals })).css;
   const server = http.createServer((req, res) => {
     const filename = new URL(req.url, 'http://fixture.invalid').pathname.slice(1);
     res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'");
@@ -84,7 +86,9 @@ async function main() {
       const tabButton = name => page.getByRole('button', { name, exact: false }).first();
       try {
         await page.goto(origin + '/community/dating/cards?tab=' + firstTab);
-        await page.waitForFunction(() => document.body.innerText.includes('남자 카드 보기') || document.body.innerText.includes('빠른 매칭'));
+        await page.getByRole('region', { name: '매칭 서비스 선택', exact: true }).waitFor();
+        if (firstTab === 'open_cards') await page.getByRole('heading', { name: /^남자 오픈카드/ }).waitFor();
+        if (firstTab === 'quick_match') await page.getByRole('heading', { name: '빠른 매칭', exact: true }).waitFor();
         await page.waitForTimeout(350);
         const initialListReads = count('/api/dating/cards/list');
         if (firstTab !== 'open_cards') for (const endpoint of ['/api/dating/paid/list', '/api/dating/cards/queue-stats', '/api/dating/cards/more-view/status', '/api/dating/reels/listings']) assert.equal(count(endpoint), 0, firstTab + ' unexpected ' + endpoint);
@@ -99,13 +103,17 @@ async function main() {
         await page.clock.resume();
         await tabButton('오픈카드').click();
         await page.getByText('유료공개검증', { exact: true }).waitFor();
+        assert.equal(await page.getByRole('group', { name: '오픈카드 보기 설정' }).count(), 0, 'fixed-audience members do not get a second navigation row');
+        const matchGuide = page.getByRole('button', { name: '매칭 안내', exact: false });
+        assert.ok((await matchGuide.boundingBox()).height >= 44);
+        assert.equal(await page.getByText('지원권 차감 없음', { exact: true }).count(), 1, 'no-credit label stays on the eligible card');
         assert.ok(count('/api/dating/paid/list') > 0); assert.ok(count('/api/dating/reels/listings') > 0);
         const paidBefore = count('/api/dating/paid/list');
         await tabButton('빠른매칭').click(); await page.waitForTimeout(350);
         assert.ok(count('/api/dating/cards/swipe?') > 0); assert.ok(count('/api/dating/cards/swipe/subscription') > 0);
         const swipePlus = page.getByRole('button', { name: '빠른매칭 플러스', exact: true });
         if (hasLovePass) {
-          await page.getByRole('link', { name: '연애 패스 이용 중', exact: true }).waitFor();
+          await page.getByRole('link', { name: '패스 이용 중', exact: true }).waitFor();
           assert.equal(await swipePlus.count(), 0);
           assert.equal(await page.getByRole('button', { name: '빠른매칭 플러스 보기', exact: true }).count(), 0);
         } else {

@@ -204,6 +204,7 @@ type SwipeState = {
   unlimitedPass?: boolean;
   candidate: SwipeCandidate | null;
   reason: string | null;
+  loadError?: boolean;
 };
 
 type SwipeSubscriptionStatus = {
@@ -2623,7 +2624,7 @@ function OpenCardsContent() {
       if (body.loggedIn !== (scope !== "guest")) {
         delete swipeCacheRef.current[sex];
         if (activeSexRef.current === sex) {
-          setSwipeState({ loggedIn: false, canSwipe: false, remaining: 0, limit: 7, candidate: null, reason: null });
+          setSwipeState({ loggedIn: scope !== "guest", canSwipe: false, remaining: 0, limit: 7, candidate: null, reason: null, loadError: true });
         }
         return;
       }
@@ -2644,16 +2645,16 @@ function OpenCardsContent() {
     } catch (error) {
       console.error("swipe load failed", error);
       if (cached) return;
-        const fallbackState = {
-          loggedIn: false,
+      if (openCardsScopeRef.current === scope && activeSexRef.current === sex && swipeRequestIdRef.current[sex] === requestId) {
+        setSwipeState({
+          loggedIn: scope !== "guest",
           canSwipe: false,
           remaining: 0,
           limit: 7,
           candidate: null,
-          reason: error instanceof Error ? error.message : "스와이프 후보를 불러오지 못했습니다.",
-        };
-      if (activeSexRef.current === sex && swipeRequestIdRef.current[sex] === requestId) {
-        setSwipeState(fallbackState);
+          reason: "빠른매칭 후보를 불러오지 못했어요.",
+          loadError: true,
+        });
       }
     } finally {
       if (activeSexRef.current === sex && swipeRequestIdRef.current[sex] === requestId) {
@@ -3116,6 +3117,12 @@ function OpenCardsContent() {
   // configurable banners pointing at the links set by the operator.
   const isOneOnOneWaitNotice = ONE_ON_ONE_WAIT_NOTICE.test(homeAdLink?.title ?? "");
   const showQuickMatchSection = homeFeatureTab === "quick_match";
+  const quickMatchLoginHref = buildLoginRedirect("/community/dating/cards?tab=quick_match");
+  const swipeReady = Boolean(openCardsScope && cardsAudience && !openCardsAudienceBlocked && !viewerSessionError && !swipeLoading);
+  const swipeRegistrationRequired = swipeReady && swipeState.loggedIn && !swipeState.canSwipe && !swipeState.loadError &&
+    (swipeState.remaining > 0 || swipeState.unlimitedPass === true || swipeState.candidate !== null);
+  const swipeQuotaExhausted = swipeReady && swipeState.loggedIn && !swipeState.canSwipe &&
+    !swipeState.loadError && !swipeRegistrationRequired && swipeState.remaining <= 0;
   const showMemberOffers = viewerSessionReady && viewerLoggedIn && !viewerSessionError;
   const hasLovePassQuickMatch = showMemberOffers && (swipeState.unlimitedPass === true || swipeSubscriptionStatus?.lovePassActive === true);
   const showSwipePlusOffer = showMemberOffers && !hasLovePassQuickMatch && swipeSubscriptionStatus !== null && !swipeSubscriptionLoading;
@@ -3171,6 +3178,12 @@ function OpenCardsContent() {
         : hasAnyOpenCardProfile
           ? "기존 프로필로 시작하기"
           : "오픈카드 등록하기";
+  const profileStartCard = showProfileStartCard ? (
+    <ProfileStartCard title={profileStartTitle} body={profileStartBody}
+      href={viewerLoggedIn ? profileStartHref : "/signup"}
+      action={viewerLoggedIn ? profileStartCta : "가입하고 내 소개 쓰기"}
+      loginHref={!viewerLoggedIn && !showQuickMatchSection ? profileStartHref : undefined} />
+  ) : null;
   const showInstantOpenCardHint = viewerSessionReady && viewerLoggedIn && viewerPhoneVerified && !viewerSessionError &&
     openCardPresenceReady && canOfferInstantOpenCard(Boolean(pendingOpenCard), paidRegistration);
   const visibleHomeFeatureTabs = useMemo(
@@ -3190,7 +3203,7 @@ function OpenCardsContent() {
           <button type="button" onClick={() => viewerSessionRetryRef.current?.()} className="mt-2 min-h-[44px] rounded-lg border border-neutral-300 px-3 font-semibold text-neutral-800">로그인 상태 다시 확인</button>
         </div>
       ) : null}
-      <section aria-label="매칭 서비스 선택" className="sticky top-[64px] z-30 mb-3 rounded-xl border border-neutral-200 bg-white/95 p-1 shadow-[0_6px_18px_rgba(15,23,42,0.06)] backdrop-blur">
+      <section aria-label="매칭 서비스 선택" className="sticky top-[65px] z-30 mb-3 rounded-xl border border-neutral-200 bg-white/95 p-1 shadow-[0_4px_16px_rgba(15,23,42,0.05)] backdrop-blur md:top-[75px]">
         <div className={`grid gap-1 ${visibleHomeFeatureTabs.length >= 4 ? "grid-cols-4" : "grid-cols-3"}`}>
           {visibleHomeFeatureTabs.map((tab) => {
             const active = homeFeatureTab === tab.key;
@@ -3200,14 +3213,14 @@ function OpenCardsContent() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleHomeFeatureTabChange(tab.key)}
-                className={`rounded-lg px-2 py-2.5 text-center transition ${
+                className={`min-h-11 min-w-0 break-keep rounded-lg px-1 py-1.5 text-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 sm:px-2 ${
                   active
                     ? "bg-neutral-950 text-white"
                     : "text-neutral-500 hover:bg-neutral-50 hover:text-neutral-900"
                 }`}
               >
-                <span className="block text-sm font-extrabold leading-tight">{tab.label}</span>
-                <span className={`mt-0.5 block text-[10px] font-medium ${active ? "text-white/70" : "text-neutral-400"}`}>
+                <span className="block text-sm font-bold leading-tight">{tab.label}</span>
+                <span className={`mt-0.5 block text-[10px] font-medium ${active ? "text-white/80" : "text-neutral-600"}`}>
                   {tab.body}
                 </span>
               </button>
@@ -3267,15 +3280,9 @@ function OpenCardsContent() {
           </div>
         </section>
       ) : null}
-      {showOpenCardSection && showMemberOffers ? <LovePassLink placement="open-card-home" /> : null}
       {showDraftResumeCard && profileDraft ? <DatingDraftResumeCard draft={profileDraft} href="/onboarding/dating" /> : null}
       <AllPassProfileOfferBanner placement="matching_home_profile_complete" />
-      {showProfileStartCard ? (
-        <ProfileStartCard title={profileStartTitle} body={profileStartBody}
-          href={viewerLoggedIn ? profileStartHref : "/signup"}
-          action={viewerLoggedIn ? profileStartCta : "가입하고 내 소개 쓰기"}
-          loginHref={!viewerLoggedIn ? profileStartHref : undefined} />
-      ) : null}
+      {!showQuickMatchSection ? profileStartCard : null}
       {showOpenCardSection && viewerLoggedIn ? <PaidRegistrationStatus state={paidRegistration} /> : null}
       {showOpenCardSection && openCardPresenceError ? (
         <div role="status" className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs text-neutral-600">
@@ -3305,37 +3312,23 @@ function OpenCardsContent() {
             </a>
           </div>
         </div>
-      ) : showOpenCardSection && homeAdLink ? (
-        <a
-          href={homeAdLink.linkUrl}
-          target={homeAdLink.linkUrl.startsWith("/") ? undefined : "_blank"}
-          rel={homeAdLink.linkUrl.startsWith("/") ? undefined : "noreferrer"}
-          className="mb-4 flex min-h-[44px] items-center gap-2 border border-neutral-200 bg-neutral-50 px-3 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
-          title={homeAdLink.description || homeAdLink.title}
-        >
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#f0003d]" aria-hidden />
-          <span className="min-w-0 truncate">{homeAdLink.title}</span>
-          <span className="ml-auto shrink-0 text-[11px] text-neutral-500">보기 &rsaquo;</span>
-        </a>
       ) : null}
       {showLoveFortuneSection ? <AdminLoveFortunePanel /> : null}
       {showOpenCardSection && showOpenCardManagement ? (
-        <section className="mb-4 rounded-xl border border-neutral-200 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)] md:p-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <p className="text-base font-black text-neutral-950">{paidRegistration.presentation?.active ? "일반 오픈카드" : "내 오픈카드"}</p>
+        <section aria-labelledby="my-open-card-home-title" className="mb-3 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 sm:px-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="min-w-0 flex-1 basis-36">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h2 id="my-open-card-home-title" className="text-sm font-bold text-neutral-950">{paidRegistration.presentation?.active ? "일반 오픈카드" : "내 오픈카드"}</h2>
                 <span className="rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-700">
                   {publicOpenCard ? "공개 중" : pendingOpenCard ? "대기 중" : "비공개"}
                 </span>
               </div>
-              <p className="mt-2 text-sm font-medium leading-6 text-neutral-500">
-                {publicOpenCard ? "내 카드에 들어온 지원을 확인해 보세요."
-                  : pendingOpenCard ? openCardWaitDescription(pendingOpenCard.queue_position)
-                  : "기존 카드를 다시 공개하면 새로 작성하지 않아도 바로 등록됩니다."}
-              </p>
+              {!publicOpenCard ? <p className="mt-1 break-keep text-xs leading-5 text-neutral-600">
+                {pendingOpenCard ? openCardWaitDescription(pendingOpenCard.queue_position) : "새로 작성하지 않고 다시 공개할 수 있어요."}
+              </p> : null}
             </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
+            <div className="ml-auto flex shrink-0 flex-wrap gap-2">
               {viewerLoggedIn && !openCardPresenceReady ? (
                 <span className="inline-flex min-h-[42px] items-center rounded-lg bg-neutral-100 px-4 text-xs font-bold text-neutral-400">
                   {openCardPresenceError ? "내 카드 확인 필요" : "내 카드 확인 중..."}
@@ -3343,7 +3336,7 @@ function OpenCardsContent() {
               ) : hasActiveMyOpenCard ? (
                 <Link
                   href={publicOpenCard ? "/mypage?section=matching&match=received#open-card-received" : "/mypage?section=matching#my-open-card-status"}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-neutral-950 px-4 text-sm font-semibold text-white transition hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+                  className="inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-800 transition hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
                 >
                   {publicOpenCard ? "받은 지원 보기" : "카드 관리"}
                 </Link>
@@ -3352,7 +3345,7 @@ function OpenCardsContent() {
                   type="button"
                   disabled={reactivatingHomeOpenCardId === reactivatableOpenCard.id}
                   onClick={() => void handleReactivateHomeOpenCard(reactivatableOpenCard.id)}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#f0003d] px-4 text-sm font-semibold text-white transition hover:bg-[#d90037] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+                  className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#f0003d] px-3 text-xs font-semibold text-white transition hover:bg-[#d90037] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
                 >
                   {reactivatingHomeOpenCardId === reactivatableOpenCard.id ? "등록 중..." : "기존 카드 다시 공개"}
                 </button>
@@ -3405,21 +3398,20 @@ function OpenCardsContent() {
       ) : null}
 
       {showQuickMatchSection ? (
-      <section className="mb-5 rounded-[30px] border border-black/5 bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.05)] md:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 className="text-[30px] font-black tracking-tight text-neutral-950">빠른 매칭</h2>
-            <p className="mt-2 max-w-lg text-[15px] leading-7 text-neutral-500">
-              {swipeState.unlimitedPass ? `후보는 계속 볼 수 있어요. 좋아요는 하루 ${swipeState.limit}번까지예요.` : <>랜덤 후보를 하루 최대 {swipeState.limit}명까지 빠르게 확인할 수 있어요.</>}
+      <section aria-labelledby="quick-match-title" className="mb-5 rounded-2xl border border-neutral-200 bg-white p-3 sm:p-4 md:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h2 id="quick-match-title" className="text-xl font-bold tracking-tight text-neutral-950 md:text-2xl">빠른 매칭</h2>
+        {swipeReady && ((swipeState.loggedIn && swipeState.canSwipe) || swipeQuotaExhausted) ? (
+            <p className="rounded-full bg-rose-50 px-3 py-1 text-xs font-medium text-rose-800">
+              {swipeState.unlimitedPass ? "남은 좋아요" : "오늘 남은 횟수"} <strong>{swipeState.remaining}회</strong>
             </p>
-          </div>
-          <div className="shrink-0 rounded-[22px] bg-rose-50 px-4 py-3 text-right">
-            <p className="text-sm font-semibold text-rose-400">{swipeState.unlimitedPass ? "오늘 남은 좋아요" : "오늘 남은"}</p>
-            <p className="mt-1 text-[20px] font-black text-rose-600">
-              {!swipeState.loggedIn ? "로그인" : swipeState.canSwipe ? `${swipeState.remaining}회` : "등록 필요"}
-            </p>
-          </div>
+          ) : null}
         </div>
+        <p className="mt-1 break-keep text-sm leading-5 text-neutral-600">
+          {swipeReady && swipeState.canSwipe
+            ? swipeState.unlimitedPass ? `후보는 계속 볼 수 있어요. 좋아요는 하루 ${swipeState.limit}회까지예요.` : `하루 최대 ${swipeState.limit}명까지 볼 수 있어요.`
+            : "랜덤으로 한 명씩 만나봐요."}
+        </p>
 
         {cardsAudience?.canSwitchSex === true ? (
         <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-[18px] border border-neutral-200 bg-neutral-50 p-1.5">
@@ -3452,88 +3444,59 @@ function OpenCardsContent() {
         </div>
         ) : null}
 
-        {showMemberOffers ? <div className="mt-4 flex flex-wrap items-center gap-2">
-          {hasLovePassQuickMatch ? <>
-            <Link href="/dating/love-pass" className="inline-flex min-h-11 items-center rounded-full border border-rose-200 bg-rose-50 px-3 text-sm font-semibold text-rose-800">연애 패스 이용 중</Link>
-            <p className="text-xs text-neutral-500">빠른매칭 혜택이 포함돼 있어요.</p>
-          </> : <>
-            {showSwipePlusOffer ? <>
-              <button
-                type="button"
-                onClick={() => setSwipePremiumGuideOpen(true)}
-                className="inline-flex min-h-11 items-center rounded-full border border-amber-300 bg-amber-50 px-4 text-sm font-bold text-amber-900 hover:bg-amber-100"
-              >
-                빠른매칭 플러스
-              </button>
-              <p className="text-xs text-neutral-500">
-                {swipeSubscriptionStatus?.status === "active"
-                  ? "플러스 이용 중 · 노출 강화 적용"
-                  : `기본 ${swipeSubscriptionStatus?.baseLimit ?? 5}회 · 플러스 ${swipeSubscriptionStatus?.premiumLimit ?? SWIPE_PREMIUM_DAILY_LIMIT}회 · 노출 강화`}
-              </p>
-            </> : null}
-            <LovePassLink />
-          </>}
-        </div> : null}
+        {swipeRefreshing && !swipeLoading && swipeReady ? <p role="status" className="mt-2 text-xs text-neutral-600">최신 후보를 확인하고 있어요.</p> : null}
+        {swipeMessage ? <p role="status" className="mt-2 break-words text-sm font-semibold text-neutral-800">{swipeMessage}</p> : null}
 
-        {swipeRefreshing && !swipeLoading ? <p className="mt-3 text-xs font-medium text-neutral-400">최신 후보로 업데이트 중...</p> : null}
-        {swipeMessage ? <p className="mt-3 text-sm font-semibold text-emerald-700">{swipeMessage}</p> : null}
-        {swipeState.loggedIn && swipeState.candidate && !swipeState.canSwipe ? (
-          <div className="mt-4 rounded-[24px] border border-rose-100 bg-rose-50/70 p-4">
-            <p className="text-sm font-black text-rose-900">빠른매칭은 오픈카드 등록 후 이용할 수 있어요.</p>
-            <p className="mt-1 text-sm leading-6 text-rose-800">
-              후보 사진과 기본 정보는 미리 볼 수 있지만, 라이크와 넘기기는 내 오픈카드가 있어야 진행됩니다.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Link
-                href="/dating/card/new"
-                className="inline-flex min-h-[40px] items-center rounded-2xl bg-rose-600 px-4 text-sm font-black text-white hover:bg-rose-700"
-              >
-                오픈카드 작성하기
-              </Link>
-            </div>
+        {viewerSessionError ? null : openCardsAudienceBlocked ? (
+          <div className="mt-3 rounded-xl bg-neutral-50 p-3">
+            {cardsAudience?.status === "missing" ? (
+              <ViewerSexSelection saving={viewerSexSaving} error={viewerSexError} onSelect={(sex) => { void handleViewerSexSelection(sex); }} />
+            ) : cardsAudience?.status === "conflict" ? (
+              <>
+                <p className="text-sm font-semibold text-neutral-900">프로필의 성별 정보가 달라 후보를 보여드릴 수 없어요.</p>
+                <a href={OPEN_KAKAO_URL} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">고객센터 문의</a>
+              </>
+            ) : (
+              <>
+                <p role="alert" className="text-sm text-neutral-800">성별 정보를 확인하지 못했어요.</p>
+                <button type="button" onClick={() => { void loadInitial(); }} className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">다시 시도</button>
+              </>
+            )}
           </div>
-        ) : null}
-
-        {!openCardsScope || swipeLoading ? (
-          <p className="mt-5 text-sm text-neutral-500">후보를 불러오는 중...</p>
+        ) : !swipeReady ? (
+          <p role="status" className="mt-3 rounded-xl bg-neutral-50 p-3 text-sm text-neutral-600">후보를 불러오는 중이에요.</p>
+        ) : swipeState.loadError ? (
+          <div className="mt-3 rounded-xl bg-neutral-50 p-3">
+            <p role="alert" className="text-sm font-semibold text-neutral-900">빠른매칭 후보를 불러오지 못했어요.</p>
+            <button type="button" onClick={() => { void loadSwipe(activeSex, { preferCache: false }); }} className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">후보 다시 불러오기</button>
+          </div>
         ) : !swipeState.candidate ? (
-          <>
-            <p className="mt-5 text-sm text-neutral-500">{swipeState.reason ?? "현재 보여줄 후보가 없습니다."}</p>
-            {swipeState.loggedIn && showSwipePlusOffer && swipeState.remaining <= 0 ? (
-              <div className="mt-4 rounded-[24px] border border-amber-200 bg-amber-50/70 p-4">
-                <p className="text-sm font-bold text-amber-900">오늘 라이크를 모두 사용했어요.</p>
-                <p className="mt-1 text-sm leading-6 text-amber-800">
-                  추가 이용은 {SWIPE_PREMIUM_PRICE_KRW.toLocaleString("ko-KR")}원 · {SWIPE_PREMIUM_DURATION_DAYS}일 · 하루{" "}
-                  {SWIPE_PREMIUM_DAILY_LIMIT}회 기준이에요.
-                </p>
-                <p className="mt-2 text-[11px] text-amber-800">결제창에서 이용 가능한 결제수단을 선택할 수 있어요. 결제 문의는 오픈카톡으로 부탁드려요.</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSwipePremiumGuideOpen(true)}
-                    className="inline-flex min-h-11 items-center rounded-2xl bg-amber-500 px-4 text-sm font-bold text-white hover:bg-amber-600"
-                  >
-                    빠른매칭 플러스 보기
-                  </button>
-                </div>
-              </div>
+          <div className="mt-3 rounded-xl bg-neutral-50 p-3">
+            <p className="break-keep text-sm font-semibold text-neutral-900">
+              {!swipeState.loggedIn ? "로그인하면 빠른매칭 후보를 볼 수 있어요." : swipeRegistrationRequired ? "내 오픈카드를 등록하면 빠른매칭을 이용할 수 있어요." : swipeQuotaExhausted ? "오늘 이용 횟수를 모두 썼어요." : "지금 보여드릴 후보가 없어요."}
+            </p>
+            {!swipeState.loggedIn ? (
+              <Link href={quickMatchLoginHref} className="mt-2 inline-flex min-h-11 items-center justify-center rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">로그인하고 보기</Link>
+            ) : swipeRegistrationRequired ? (
+              <Link href="/dating/card/new" className="mt-2 inline-flex min-h-11 items-center justify-center rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">오픈카드 작성</Link>
+            ) : !swipeQuotaExhausted ? (
+              <button type="button" onClick={() => { void loadSwipe(activeSex, { preferCache: false }); }} className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">후보 다시 확인</button>
             ) : null}
-          </>
+          </div>
         ) : (
-          <div className="mt-5 overflow-hidden rounded-[30px] border border-black/5 bg-white">
-            <div className={`relative overflow-hidden bg-gradient-to-br ${swipeTheme.shell} p-4 pb-5 min-h-[330px]`}>
+          <div className="mt-3 overflow-hidden rounded-2xl border border-neutral-200 bg-white">
+            <div className={`relative overflow-hidden bg-gradient-to-br ${swipeTheme.shell} p-3 pb-4 md:p-4`}>
               <div className={`absolute inset-0 bg-gradient-to-b ${swipeTheme.overlay}`} aria-hidden />
               <div className="absolute -left-10 bottom-[-36px] h-40 w-40 rounded-full bg-white/10" aria-hidden />
               <div className="absolute -right-10 top-[-28px] h-40 w-40 rounded-full bg-white/10" aria-hidden />
 
               <div className="relative z-10 flex items-start justify-between gap-3">
-                <span className={`inline-flex rounded-full px-3 py-1 text-sm font-semibold ${swipeTheme.badge}`}>
+                <span className="inline-flex rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-neutral-800">
                   {swipeState.candidate.source_status === "public" ? "공개중" : "지난 카드"}
                 </span>
-                <span className="inline-flex rounded-full bg-black/35 px-3 py-1 text-sm font-bold text-white">빠른 확인</span>
               </div>
 
-              <div className="relative z-10 mt-6 flex h-[210px] items-center justify-center overflow-hidden rounded-[28px]">
+              <div className="relative z-10 mt-3 flex h-[172px] items-center justify-center overflow-hidden rounded-2xl sm:h-[210px]">
                 {swipeState.candidate.image_url && !swipeImgFailed ? (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -3578,7 +3541,7 @@ function OpenCardsContent() {
               </div>
             </div>
 
-            <div className="space-y-3 p-4 md:p-5">
+            <div className="space-y-2.5 p-3 md:p-5">
               {swipeState.candidate.ideal_type ? (
                 <p className="text-[16px] leading-7 text-neutral-700">{maskIdealTypeForPreview(swipeState.candidate.ideal_type)}</p>
               ) : null}
@@ -3598,31 +3561,20 @@ function OpenCardsContent() {
                 ) : null}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              {!swipeState.loggedIn ? (
+                <p className="text-xs leading-5 text-neutral-600">오픈카드를 등록한 회원은 라이크를 보낼 수 있어요.</p>
+              ) : swipeRegistrationRequired ? (
+                <p className="text-xs leading-5 text-neutral-600">라이크나 넘기기를 하려면 내 오픈카드를 먼저 등록해 주세요.</p>
+              ) : null}
+              <div className="grid grid-cols-2 gap-2 pt-1 sm:gap-3">
                 {!swipeState.loggedIn ? (
-                  <>
-                    <Link
-                      href={buildLoginRedirect("/community/dating/cards")}
-                      className="inline-flex min-h-[54px] items-center justify-center rounded-[18px] border border-neutral-200 bg-white px-4 text-base font-bold text-neutral-600"
-                    >
-                      로그인하고 보기
-                    </Link>
-                    <Link
-                      href={buildLoginRedirect("/community/dating/cards")}
-                      className="inline-flex min-h-[54px] items-center justify-center rounded-[18px] bg-rose-600 px-4 text-base font-bold text-white"
-                    >
-                      로그인하고 라이크
-                    </Link>
-                  </>
+                  <Link href={quickMatchLoginHref} className="col-span-2 inline-flex min-h-12 items-center justify-center rounded-xl bg-rose-600 px-4 text-sm font-bold text-white hover:bg-rose-700">
+                    로그인하고 보기
+                  </Link>
                 ) : !swipeState.canSwipe ? (
-                  <>
-                    <Link
-                      href="/dating/card/new"
-                      className="col-span-2 inline-flex min-h-[54px] items-center justify-center rounded-[18px] border border-neutral-200 bg-white px-4 text-base font-bold text-neutral-600"
-                    >
-                      오픈카드 작성
-                    </Link>
-                  </>
+                  <Link href="/dating/card/new" className="col-span-2 inline-flex min-h-12 items-center justify-center rounded-xl bg-rose-600 px-4 text-sm font-bold text-white hover:bg-rose-700">
+                    오픈카드 작성
+                  </Link>
                 ) : (
                   <>
                     <button
@@ -3644,14 +3596,29 @@ function OpenCardsContent() {
                   </>
                 )}
               </div>
-              {!swipeState.loggedIn ? (
-                <p className="text-center text-xs font-semibold text-rose-600">로그인하면 이 후보에게 바로 라이크를 보낼 수 있어요.</p>
-              ) : null}
             </div>
           </div>
         )}
+        {showMemberOffers ? <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-neutral-100 pt-3">
+          {hasLovePassQuickMatch ? (
+            <Link href="/dating/love-pass" prefetch={false} className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900">패스 이용 중 <span aria-hidden="true">›</span></Link>
+          ) : <>
+            {showSwipePlusOffer ? (
+              <button type="button" onClick={() => setSwipePremiumGuideOpen(true)} className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900">
+                {swipeQuotaExhausted ? "빠른매칭 플러스 보기" : "빠른매칭 플러스"}
+              </button>
+            ) : null}
+            <LovePassLink />
+            {showSwipePlusOffer && swipeQuotaExhausted ? (
+              <p className="w-full text-xs leading-5 text-neutral-600">플러스 {SWIPE_PREMIUM_PRICE_KRW.toLocaleString("ko-KR")}원 · {SWIPE_PREMIUM_DURATION_DAYS}일 · 하루 {SWIPE_PREMIUM_DAILY_LIMIT}회</p>
+            ) : showSwipePlusOffer && swipeSubscriptionStatus?.status === "active" ? (
+              <p className="text-xs text-neutral-600">플러스 이용 중 · 노출 강화 적용</p>
+            ) : null}
+          </>}
+        </div> : null}
       </section>
       ) : null}
+      {showQuickMatchSection ? profileStartCard : null}
 
       {showQuickMatchSection && swipePremiumGuideOpen && showSwipePlusOffer ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4" role="dialog" aria-modal="true">
@@ -3693,60 +3660,17 @@ function OpenCardsContent() {
         </div>
       ) : null}
 
-      {(showOpenCardSection || showOneOnOneSection) &&
-      (cardsAudience?.canSwitchSex === true || cardsAudience?.targetSex) ? (
-        <div
-          className={`mb-4 grid gap-2 rounded-[18px] border border-neutral-200/80 bg-white p-1.5 shadow-[0_8px_22px_rgba(15,23,42,0.04)] ${
-            cardsAudience?.canSwitchSex === true ? "grid-cols-3" : "grid-cols-2"
-          }`}
-          aria-label="매칭 종류 선택"
-        >
-          {(cardsAudience?.canSwitchSex === true || cardsAudience?.targetSex === "female") ? (
-            <button
-              type="button"
-              aria-pressed={showOpenCardSection && activeSex === "female"}
-              onClick={() => {
-                handleHomeFeatureTabChange("open_cards");
-                if (activeSex !== "female") void handleOpenCardSexChange("female");
-              }}
-              className={`inline-flex min-h-[46px] items-center justify-center rounded-[14px] px-2 text-sm font-black transition ${
-                showOpenCardSection && activeSex === "female"
-                  ? "bg-rose-600 text-white shadow-[0_10px_20px_rgba(225,29,72,0.18)]"
-                  : "text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
-              }`}
-            >
-              {cardsAudience?.canSwitchSex === true ? "여자 카드" : "여자 카드 보기"}
+      {showOpenCardSection && cardsAudience?.canSwitchSex === true ? (
+        <div role="group" aria-label="오픈카드 보기 설정" className="mb-2 inline-flex gap-0.5 rounded-lg border border-neutral-200 bg-white p-0.5">
+          {(["female", "male"] as const).map((sex) => (
+            <button key={sex} type="button" aria-pressed={activeSex === sex}
+              onClick={() => { if (activeSex !== sex) void handleOpenCardSexChange(sex); }}
+              className={`inline-flex min-h-11 items-center justify-center rounded-md px-3 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 ${
+                activeSex === sex ? "bg-rose-50 text-rose-800" : "text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
+              }`}>
+              {sex === "female" ? "여자 카드" : "남자 카드"}
             </button>
-          ) : null}
-          {(cardsAudience?.canSwitchSex === true || cardsAudience?.targetSex === "male") ? (
-            <button
-              type="button"
-              aria-pressed={showOpenCardSection && activeSex === "male"}
-              onClick={() => {
-                handleHomeFeatureTabChange("open_cards");
-                if (activeSex !== "male") void handleOpenCardSexChange("male");
-              }}
-              className={`inline-flex min-h-[46px] items-center justify-center rounded-[14px] px-2 text-sm font-black transition ${
-                showOpenCardSection && activeSex === "male"
-                  ? "bg-slate-900 text-white shadow-[0_10px_20px_rgba(15,23,42,0.14)]"
-                  : "text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
-              }`}
-            >
-              {cardsAudience?.canSwitchSex === true ? "남자 카드" : "남자 카드 보기"}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            aria-pressed={showOneOnOneSection}
-            onClick={() => handleHomeFeatureTabChange("one_on_one")}
-            className={`inline-flex min-h-[46px] items-center justify-center rounded-[14px] px-2 text-sm font-black transition ${
-              showOneOnOneSection
-                ? "bg-rose-600 text-white shadow-[0_10px_20px_rgba(225,29,72,0.18)]"
-                : "text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
-            }`}
-          >
-            1:1 매칭
-          </button>
+          ))}
         </div>
       ) : null}
 
@@ -3859,7 +3783,22 @@ function OpenCardsContent() {
           rememberScroll={rememberOpenCardsScroll}
           guideOpen={openCardMatchGuideOpen}
           onGuideToggle={() => setOpenCardMatchGuideOpen((open) => !open)}
+          showPassOffer={showMemberOffers}
         />
+      ) : null}
+
+      {showOpenCardSection && homeAdLink && !isOneOnOneWaitNotice ? (
+        <a
+          href={homeAdLink.linkUrl}
+          target={homeAdLink.linkUrl.startsWith("/") ? undefined : "_blank"}
+          rel={homeAdLink.linkUrl.startsWith("/") ? undefined : "noreferrer"}
+          className="mt-4 flex min-h-11 items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+          title={homeAdLink.description || homeAdLink.title}
+        >
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#f0003d]" aria-hidden />
+          <span className="min-w-0 truncate">{homeAdLink.title}</span>
+          <span className="ml-auto shrink-0 text-[11px] text-neutral-600">보기 &rsaquo;</span>
+        </a>
       ) : null}
 
       {selectedReelsListing ? (
@@ -3998,6 +3937,7 @@ function Section({
   rememberScroll,
   guideOpen,
   onGuideToggle,
+  showPassOffer,
 }: {
   title: string;
   currentCount: number;
@@ -4009,42 +3949,43 @@ function Section({
   rememberScroll: () => void;
   guideOpen: boolean;
   onGuideToggle: () => void;
+  showPassOffer: boolean;
 }) {
   const pinnedPaidItems = paidItems;
 
   return (
     <section>
-      <div className="mb-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[22px] font-black text-neutral-950">
-            {title} <span className="text-sm font-semibold text-neutral-400">{currentCount}명 공개중</span>
+      <div className="mb-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <h2 className="min-w-0 text-lg font-bold text-neutral-950 sm:text-xl">
+            {title} <span className="whitespace-nowrap text-xs font-medium text-neutral-600">{currentCount}명 공개 중</span>
           </h2>
-          <button
-            type="button"
-            onClick={onGuideToggle}
-            aria-expanded={guideOpen}
-            className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[10px] font-semibold text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600"
-          >
-            <span className="grid h-3.5 w-3.5 place-items-center rounded-full border border-neutral-200 bg-white text-[9px] text-neutral-400" aria-hidden>?</span>
-            {guideOpen ? "닫기" : "매칭 안내"}
-          </button>
-        </div>
-        <p className="mt-1 text-xs font-semibold text-emerald-700">
-          대기 없이 등록 카드는 지원권 차감 없이 지원할 수 있어요.
-        </p>
-        {guideOpen ? (
-          <div className="mt-2 rounded-xl border border-rose-100 bg-rose-50/60 px-3 py-2.5">
-            <p className="text-xs font-black text-rose-900">오픈카드 매칭은 이렇게 진행돼요</p>
-            <p className="mt-1 text-xs font-medium leading-5 text-rose-800">
-              공개된 카드 확인 → 지원서 보내기 → 카드 작성자가 수락하면 매칭 완료 후 인스타 공개
-            </p>
+          <div className="flex flex-wrap items-center gap-x-1">
+            {showPassOffer ? <LovePassLink placement="open-card-home" /> : null}
+            <button
+              type="button"
+              onClick={onGuideToggle}
+              aria-expanded={guideOpen}
+              aria-controls="open-card-matching-guide"
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
+            >
+              <span className="grid h-4 w-4 place-items-center rounded-full border border-neutral-300 bg-white text-[10px] text-neutral-700" aria-hidden>?</span>
+              {guideOpen ? "닫기" : "매칭 안내"}
+            </button>
           </div>
-        ) : null}
+        </div>
+        <div id="open-card-matching-guide" hidden={!guideOpen} className="mt-2 rounded-xl border border-rose-100 bg-rose-50/60 px-3 py-2.5">
+          <p className="text-sm font-semibold text-rose-900">오픈카드 매칭은 이렇게 진행돼요</p>
+          <p className="mt-1 break-keep text-xs font-medium leading-5 text-rose-800">
+            공개된 카드 확인 → 지원서 보내기 → 카드 작성자가 수락하면 매칭 완료 후 인스타 공개
+          </p>
+          <p className="mt-1 break-keep text-xs leading-5 text-rose-800">‘지원권 차감 없음’이 표시된 카드는 지원권을 쓰지 않아요.</p>
+        </div>
       </div>
       <InstagramSpotlightFeed
         items={items}
         paidCards={pinnedPaidItems.length > 0 ? (
-          <div className="mb-3 grid grid-cols-2 gap-2.5 md:gap-3">
+          <div className={`mb-3 grid gap-2.5 md:gap-3 ${pinnedPaidItems.length === 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2"}`}>
             {pinnedPaidItems.map((card) => (
               <PaidCardRow key={card.id} card={card} viewerLoggedIn={viewerLoggedIn} rememberScroll={rememberScroll} />
             ))}
@@ -4120,21 +4061,22 @@ function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard;
             className="absolute inset-0 h-full w-full object-contain px-2 py-2" />
         ) : null}
 
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <span className={`inline-flex rounded-full px-3 py-1 text-sm font-semibold ${theme.badge}`}>
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-t from-black/75 via-black/25 to-transparent" aria-hidden />
+        <div className="relative z-10 flex flex-wrap items-start gap-1.5">
+          <span className="inline-flex whitespace-nowrap rounded-full bg-white/95 px-2 py-1 text-xs font-semibold text-neutral-800">
             {isPriority ? "추천 등록" : "바로 공개"}
           </span>
-          {card.expires_at ? (
-            <span className="inline-flex rounded-full bg-black/35 px-3 py-1 text-sm font-bold text-white">
-              {isPriority ? `잔여 ${formatRemainingToKorean(card.expires_at)}` : "바로 공개중"}
+          {isPriority && card.expires_at ? (
+            <span className="inline-flex rounded-full bg-black/65 px-2 py-1 text-xs font-semibold text-white">
+              잔여 {formatRemainingToKorean(card.expires_at)}
             </span>
           ) : null}
         </div>
 
         <div className="relative z-10 mt-4">
           <div className="flex items-end gap-2 text-white">
-            <span className="text-[20px] font-black tracking-tight">{card.nickname}</span>
-            {card.age != null ? <span className="pb-0.5 text-base font-semibold text-white/90">{card.age}</span> : null}
+            <span className="min-w-0 break-words text-[20px] font-black tracking-tight">{card.nickname}</span>
+            {card.age != null ? <span className="shrink-0 pb-0.5 text-base font-semibold text-white/90">{card.age}</span> : null}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             {card.region ? <span className={`inline-flex rounded-full border px-3 py-1 text-sm font-semibold ${theme.chip}`}>{card.region}</span> : null}
@@ -4168,7 +4110,7 @@ function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard;
             onClick={rememberScroll}
             onTouchStart={warmRoute}
             onTouchEnd={rememberScroll}
-            className="inline-flex min-h-[40px] w-full items-center justify-center rounded-lg border border-neutral-200 px-2 text-sm font-bold text-neutral-700 hover:bg-neutral-50"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-neutral-200 bg-white px-2 text-sm font-bold text-neutral-700 hover:bg-neutral-50"
           >
             {viewerLoggedIn ? "상세보기" : "로그인 후 보기"}
           </Link>
@@ -4179,11 +4121,11 @@ function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard;
             onClick={rememberScroll}
             onTouchStart={warmRoute}
             onTouchEnd={rememberScroll}
-            className="inline-flex min-h-[42px] w-full items-center justify-center rounded-lg bg-rose-600 px-2 text-sm font-bold text-white hover:bg-rose-700"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-rose-600 px-2 text-sm font-bold text-white hover:bg-rose-700"
           >
             {viewerLoggedIn ? "지원하기" : "로그인 후 지원"}
           </Link>
-          <p className="text-center text-[11px] leading-4 text-neutral-500">지원권 차감 없음</p>
+          <p className="text-center text-xs font-medium leading-4 text-emerald-800">지원권 차감 없음</p>
           {viewerLoggedIn ? <FriendRecommendButton kind="paid_card" cardId={card.id} label={card.nickname} /> : null}
         </div>
       </div>
@@ -4234,19 +4176,20 @@ function CardRow({ card, viewerLoggedIn, rememberScroll }: { card: PublicCard; v
           </>
         ) : null}
 
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <span className="inline-flex rounded-full bg-black/35 px-3 py-1 text-sm font-bold text-white">
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-t from-black/75 via-black/20 to-transparent" aria-hidden />
+        <div className="relative z-10 flex flex-wrap items-start gap-1.5">
+          <span className="inline-flex rounded-full bg-black/65 px-2 py-1 text-xs font-semibold text-white">
             {card.expires_at ? `잔여 ${formatRemainingToKorean(card.expires_at)}` : "대기열"}
           </span>
           {card.is_3lift_verified ? (
-            <span className={`inline-flex rounded-full px-3 py-1 text-sm font-semibold ${theme.badge}`}>3대 인증</span>
+            <span className="inline-flex whitespace-nowrap rounded-full bg-white/95 px-2 py-1 text-xs font-semibold text-neutral-800">3대 인증</span>
           ) : null}
         </div>
 
         <div className="relative z-10 mt-4">
           <div className="flex items-end gap-2 text-white">
-            <span className="text-[20px] font-black tracking-tight">{card.display_nickname}</span>
-            {card.age != null ? <span className="pb-0.5 text-base font-semibold text-white/90">{card.age}</span> : null}
+            <span className="min-w-0 break-words text-[20px] font-black tracking-tight">{card.display_nickname}</span>
+            {card.age != null ? <span className="shrink-0 pb-0.5 text-base font-semibold text-white/90">{card.age}</span> : null}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             {card.region ? <span className={`inline-flex rounded-full border px-3 py-1 text-sm font-semibold ${theme.chip}`}>{card.region}</span> : null}
@@ -4281,7 +4224,7 @@ function CardRow({ card, viewerLoggedIn, rememberScroll }: { card: PublicCard; v
             onClick={rememberScroll}
             onTouchStart={warmRoute}
             onTouchEnd={rememberScroll}
-            className="inline-flex min-h-[40px] w-full items-center justify-center rounded-lg border border-neutral-200 bg-white px-2 text-sm font-bold text-neutral-700 hover:bg-neutral-50"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-neutral-200 bg-white px-2 text-sm font-bold text-neutral-700 hover:bg-neutral-50"
           >
             {viewerLoggedIn ? "상세보기" : "로그인 후 보기"}
           </Link>
@@ -4292,7 +4235,7 @@ function CardRow({ card, viewerLoggedIn, rememberScroll }: { card: PublicCard; v
             onClick={rememberScroll}
             onTouchStart={warmRoute}
             onTouchEnd={rememberScroll}
-            className="inline-flex min-h-[42px] w-full items-center justify-center rounded-lg bg-rose-600 px-2 text-sm font-bold text-white hover:bg-rose-700"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-rose-600 px-2 text-sm font-bold text-white hover:bg-rose-700"
           >
             {viewerLoggedIn ? "지원하기" : "로그인 후 지원"}
           </Link>

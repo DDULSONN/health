@@ -9,8 +9,8 @@ const { startPreview } = require('./preview-profile-writing.cjs');
   try {
     browser = await chromium.launch({ channel: 'msedge', headless: true });
     const phonePath = '/phone-verification?next=' + encodeURIComponent('/onboarding/dating?target=one_on_one');
-    async function fixture(width = 390, mode) {
-      const context = await browser.newContext({ viewport: { width, height: 844 } });
+    async function fixture(width = 390, mode, userAgent) {
+      const context = await browser.newContext({ viewport: { width, height: 844 }, userAgent });
       const page = await context.newPage(); page.setDefaultTimeout(12000);
       const errors = [], posts = [];
       page.on('pageerror', e => { errors.push(e.message); console.error('Fixture page error:', e.message); });
@@ -37,18 +37,53 @@ const { startPreview } = require('./preview-profile-writing.cjs');
           assert.equal(await page.locator('body').innerText().then(text => text.includes('마지막 단계')), false);
           assert.equal(await page.getByRole('button', { name: '인증번호 받기', exact: true }).count(), 1);
         } else {
-          assert.equal(await page.getByRole('button', { name: /^오픈카드\s*내/ }).getAttribute('aria-pressed'), 'true');
-          assert.equal(await page.getByRole('button', { name: /^1:1 매칭\s*추천/ }).getAttribute('aria-pressed'), 'true');
+          assert.equal(await page.getByRole('button', { name: /^오픈카드\s*공개 순서/ }).getAttribute('aria-pressed'), 'true');
+          assert.equal(await page.getByRole('button', { name: /^1:1 매칭\s*다른 회원/ }).getAttribute('aria-pressed'), 'true');
           assert.equal(await page.getByRole('button', { name: '소개 작성하기', exact: true }).count(), 1);
           assert.equal(await page.getByRole('button', { name: '기본 정보', exact: true }).innerText(), '기본');
           assert.equal(await page.getByRole('button', { name: '생활 정보', exact: true }).innerText(), '생활');
-          await page.getByText('프로필은 어디에 보이나요?', { exact: true }).click();
-          await page.getByText(/다른 회원의 추천 후보나 매칭 요청에/).waitFor();
-          await page.getByText('프로필은 어디에 보이나요?', { exact: true }).click();
+          await page.getByText('프로필을 등록해도 연락처는 바로 공개되지 않아요.', { exact: true }).waitFor();
         }
         await page.screenshot({ path: path.join(output, `${heading}-${width}.png`), fullPage: true }); passed++;
       }
       assert.deepEqual(f.posts, []); assert.deepEqual(f.errors, []); await f.context.close();
+    }
+    {
+      const f = await fixture(320, undefined, 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Instagram 300.0'), { page } = f;
+      await page.goto(origin + '/login?redirect=%2Fcommunity%2Fdating%2Fcards%3Ftab%3Dquick_match');
+      await page.getByRole('complementary', { name: '브라우저 안내' }).waitFor();
+      assert.ok(await page.getByRole('button', { name: 'Google로 로그인', exact: true }).isDisabled());
+      assert.ok(await page.getByRole('button', { name: 'Apple로 로그인', exact: true }).isDisabled());
+      await page.getByRole('button', { name: '이메일/비밀번호', exact: true }).click();
+      assert.equal(await page.getByRole('button', { name: '이메일/비밀번호', exact: true }).getAttribute('aria-pressed'), 'true');
+      await page.locator('input[type=password]').waitFor();
+      await page.goto(origin + '/signup');
+      await page.getByRole('complementary', { name: '브라우저 안내' }).waitFor();
+      assert.ok(await page.getByRole('button', { name: 'Apple로 계속하기' }).isEnabled(), 'current signup option stays available');
+      await page.getByRole('button', { name: '이메일로 가입하기' }).click();
+      await page.getByLabel('이메일', { exact: true }).waitFor();
+      assert.deepEqual(f.posts, []); assert.deepEqual(f.errors, []); await f.context.close(); passed++;
+    }
+    {
+      const f = await fixture(320, undefined, 'Mozilla/5.0 (Linux; Android 14) Instagram 300.0'), { page } = f;
+      const next = '/community/dating/cards?tab=quick_match';
+      await page.goto(origin + '/login?redirect=' + encodeURIComponent(next) + '&code=not-copied#token-not-copied');
+      const chrome = page.getByRole('link', { name: 'Chrome에서 열기', exact: true });
+      await chrome.waitFor();
+      assert.equal(await chrome.getAttribute('href'), 'intent://' + new URL(origin).host + '/login?redirect=' + encodeURIComponent(next) + '#Intent;scheme=http;package=com.android.chrome;end');
+      assert.deepEqual(f.posts, []); assert.deepEqual(f.errors, []); await f.context.close(); passed++;
+    }
+    {
+      const f = await fixture(320), { page } = f;
+      await page.goto(origin + '/dating/1on1?editId=fixture-edit');
+      await page.getByRole('heading', { name: '내 1:1 프로필' }).waitFor();
+      assert.equal(await page.getByLabel('이름', { exact: true }).inputValue(), '미리보기');
+      assert.equal(await page.getByRole('heading', { name: '1:1 진행 방식' }).count(), 0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({ path: path.join(output, '1on1-edit-320.png'), fullPage: true });
+      await page.goto(origin + '/dating/1on1');
+      await page.getByRole('heading', { name: '1:1 진행 방식' }).waitFor();
+      assert.deepEqual(f.posts, []); assert.deepEqual(f.errors, []); await f.context.close(); passed++;
     }
     for (const surface of ['phone', 'profile']) for (const mode of ['offline', 'server-error', 'guest']) {
       const f = await fixture(390, mode), { page } = f;

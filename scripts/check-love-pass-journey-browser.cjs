@@ -241,11 +241,12 @@ async function check(browser, assets, width) {
     await page.goto(offer);
     await page.getByText('지금은 판매를 준비 중이에요.',{exact:false}).waitFor();
     assert.equal(await page.getByRole('link',{name:'내 결제 내역',exact:true}).getAttribute('href'),'/mypage?section=payment');
-    assert.equal(await btn('연애 패스 구매하기').count(),0);
+    assert.equal(await btn('짐툴 패스 구매하기').count(),0);
     assert.deepEqual(h.providerCalls,[]);
     await h.sale(true);await page.reload();
     await text('30,000원').waitFor();
-    await btn('연애 패스 구매하기').click();
+    await page.getByRole('heading', { name: '짐툴 패스', exact: true }).waitFor();
+    await btn('짐툴 패스 구매하기').click();
     await page.getByRole('heading',{name:'가상 결제창',exact:true}).waitFor();
     assert.deepEqual(server.requests.filter(r=>r.path==='/api/payments/toss/create').map(r=>r.body),[purchaseBody]);
     assert.deepEqual(h.providerCalls,['create']);
@@ -264,7 +265,7 @@ async function check(browser, assets, width) {
     await page.getByRole('link',{name:'연애 패스 혜택 보기',exact:true}).click();
     await text('추가 지원권 40장').waitFor();
     await text('바로 공개 4회 남음').waitFor();
-    assert.equal(await btn('연애 패스 구매하기').count(),0);
+    assert.equal(await btn('짐툴 패스 구매하기').count(),0);
     assert.equal(await text('검수 완료 대기 프로필').count(),0);
     for(const name of regions) {await btn(name).click();await page.waitForFunction(n=>Array.from(document.querySelectorAll('button[aria-pressed="true"]')).some(b=>b.textContent===n),name);}
     const nearby=page.getByRole('region',{name:'근처 오픈카드',exact:true});
@@ -281,7 +282,7 @@ async function check(browser, assets, width) {
     await text('바로 공개 4회 남음').waitFor();
     await nearby.getByText('근처 오픈카드를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.',{exact:true}).waitFor();
     assert.equal(await nearby.getByRole('article').count(),0);
-    assert.equal(await btn('연애 패스 구매하기').count(),0);
+    assert.equal(await btn('짐툴 패스 구매하기').count(),0);
     assert.equal(await text('지금은 선택한 지역에 볼 수 있는 카드가 없어요.').count(),0);
     const beforeRetry=server.requests.length;
     h.faults.nearbyUnavailable=false;h.faults.nearbyLimited=true;
@@ -314,9 +315,9 @@ async function check(browser, assets, width) {
     await btn('근처 카드 다시 확인').waitFor();
     await h.sql('update public.profiles set phone_verified=false where user_id=$1',[member]);
     await btn('근처 카드 다시 확인').click();
-    await page.getByRole('alert').filter({hasText:'연애 패스 이용 상태가 바뀌었어요. 다시 확인해 주세요.'}).waitFor();
+    await page.getByRole('alert').filter({hasText:'패스 이용 상태가 바뀌었어요. 다시 확인해 주세요.'}).waitFor();
     assert.equal(await nearby.getByRole('article').count(),0);
-    assert.equal(await btn('연애 패스 구매하기').count(),0);
+    assert.equal(await btn('짐툴 패스 구매하기').count(),0);
     await btn('상태 다시 확인').click();
     await page.getByText('휴대폰 인증을 확인해 주세요.',{exact:false}).waitFor();
     assert.deepEqual(outbound,[]);assert.deepEqual(h.unexpected,[]);assert.deepEqual(h.diagnostics,[]);assert.deepEqual(server.errors,[]);assert.deepEqual(browserErrors,[]);
