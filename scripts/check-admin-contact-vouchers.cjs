@@ -8,9 +8,9 @@ test('admin panel is additive; every existing mypage action and condition is unc
  const restored=source.replace(/^const AdminContactVoucherPanel = dynamic\([^\n]*\);\n/m,'')
   .replace(/^ +\{adminUserActivityResult.user \? <AdminContactVoucherPanel userId=\{adminUserActivityResult.user.id\} \/> : null\}\n/m,'');
  assert.notEqual(restored,source);
- // Reviewed the additive payment status and admin-tab deep links; the
- // actual voucher grant action stays independently pinned and tested below.
- assert.equal(require('./check-site-button-tone.cjs').contract(restored),'ae1284953babe096a4aba9bd6df251da3367f9778450a3ac14f00e5a0af2c76f');
+ // Reviewed the member navigation/layout and existing admin-tab deep links;
+ // the voucher grant action stays independently pinned and tested below.
+ assert.equal(require('./check-site-button-tone.cjs').contract(restored),'784a40c3edbc8f403ba4b5db9e890b03dbec19bea5f903ec195063dc7d028370');
 });
 test('strict grant input / Korean / no caller-selected admin',()=>{
  assert.deepEqual(logic.parseContactVoucherGrant({...input,admin:id(9)}),input);

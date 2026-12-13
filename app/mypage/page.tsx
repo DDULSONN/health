@@ -14,6 +14,7 @@ import { canOfferInstantOpenCard } from "@/lib/paid-application-prefill";
 import { usePaidRegistrationStatus } from "@/lib/use-paid-registration-status";
 import { paidRegistrationPresentation } from "@/lib/paid-registration-status";
 import { getMypageMatchingAnchorFilter, getMypageOpenCardAnchor } from "@/lib/mypage-matching-anchor";
+import { MyPageNavigation, MyPagePanel, MyPageShortcut } from "@/components/mypage/MyPageWorkspace";
 import { DatingReportDialog, type DatingReportResult } from "@/components/DatingReportButton";
 import Image from "next/image";
 import Link from "next/link";
@@ -8219,17 +8220,19 @@ export default function MyPage() {
   const hasMatchingRecords = myPaidCards.length + myAppliedPaidApplications.length +
     myOneOnOneCards.length + receivedApplications.length + myAppliedCardApplications.length + datingConnections.length > 0;
   const hasQuickMatchRecords = myIncomingSwipeLikes.length + myOutgoingSwipeLikes.length + visibleSwipeMatchCount > 0;
-  const scrollToMyPageTarget = (section: MyPageSectionTab, id: string) => {
+  const scrollToMyPageTarget = (section: MyPageSectionTab, id: string, options?: { focus?: boolean; expandDetails?: boolean }) => {
     setPageSectionTab(section);
     let attempts = 0;
     const scrollWhenReady = () => {
       const target = document.getElementById(id);
-      if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (target?.getClientRects().length) {
+        if (options?.expandDetails && target instanceof HTMLDetailsElement) target.open = true;
+        target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: options?.expandDetails ? "center" : "start" });
+        if (options?.focus) (target.querySelector<HTMLElement>("summary") ?? target).focus({ preventScroll: true });
         return;
       }
       attempts += 1;
-      if (attempts < 10) {
+      if (attempts < (options?.expandDetails ? 25 : 10)) {
         window.setTimeout(scrollWhenReady, 80);
       }
     };
@@ -8244,21 +8247,18 @@ export default function MyPage() {
       label: "받은 지원 대기",
       value: receivedOpenPendingCount + receivedPaidPendingCount,
       detail: `오픈 ${receivedOpenPendingCount} · 유료 ${receivedPaidPendingCount}`,
-      accent: "bg-rose-500",
       onClick: () => openMatchingFilter("received"),
     },
     {
       label: "내 지원 진행",
       value: appliedOpenActiveCount + appliedPaidActiveCount,
       detail: `오픈 ${appliedOpenActiveCount} · 유료 ${appliedPaidActiveCount}`,
-      accent: "bg-sky-500",
       onClick: () => openMatchingFilter("applied"),
     },
     {
       label: "1:1 진행",
       value: oneOnOneActiveCount,
       detail: oneOnOneActionSummary.detail,
-      accent: "bg-violet-500",
       onClick: () => openMatchingFilter("one_on_one"),
     },
     {
@@ -8269,7 +8269,6 @@ export default function MyPage() {
         : swipeStatusLoaded
           ? `받은 ${swipeStatusSummary?.incoming_pending ?? 0} · 보낸 ${swipeStatusSummary?.outgoing_pending ?? 0}`
           : "상태 확인",
-      accent: "bg-emerald-500",
       onClick: () => {
         if (!swipeStatusPanelOpen) {
           void handleToggleSwipeStatusPanel();
@@ -8283,13 +8282,13 @@ export default function MyPage() {
   const activeMyReelsDatingAccess = myReelsDatingAccess.filter(
     (item) => new Date(item.access_expires_at).getTime() > reelsAccessNow
   );
-  const myPageSectionTabs: Array<{ key: MyPageSectionTab; label: string }> = [
+  const myPageSectionTabs: Array<{ key: MyPageSectionTab; label: string; secondary?: boolean }> = [
     { key: "profile", label: "내 정보" },
     { key: "matching", label: "매칭" },
-    ...(activeMyReelsDatingAccess.length > 0 ? [{ key: "reels_dating" as const, label: "릴스 매물" }] : []),
     { key: "payment", label: "결제" },
     { key: "settings", label: "설정" },
-    ...(isAdmin ? [{ key: "admin" as const, label: "관리" }] : []),
+    ...(activeMyReelsDatingAccess.length > 0 ? [{ key: "reels_dating" as const, label: "릴스 매물", secondary: true }] : []),
+    ...(isAdmin ? [{ key: "admin" as const, label: "관리", secondary: true }] : []),
   ];
 
   const showProfileSection = pageSectionTab === "profile";
@@ -8300,7 +8299,7 @@ export default function MyPage() {
   const showAdminSection = pageSectionTab === "admin" && isAdmin;
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pt-8 pb-[calc(120px+env(safe-area-inset-bottom))] md:pb-10">
+    <main className="mx-auto w-full max-w-3xl px-4 pt-5 pb-[calc(120px+env(safe-area-inset-bottom))] sm:px-5 sm:pt-8 md:pb-10">
       {refreshConfirmationDialog}
       {pageSectionTab === "matching" ? <OneOnOneActionNotice message={oneOnOneActionNotice} onDismiss={() => setOneOnOneActionNotice("")} /> : null}
       {datingUserReportDraft && (
@@ -8342,85 +8341,39 @@ export default function MyPage() {
         </div>
       )}
 
-      <section className="mb-4 overflow-x-auto rounded-2xl border border-neutral-200/80 bg-white p-1.5 shadow-[0_10px_30px_rgba(17,24,39,0.04)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div
-          role="tablist"
-          aria-label="마이페이지 메뉴"
-          className="grid min-w-full gap-1.5 sm:gap-2"
-          style={{ gridTemplateColumns: `repeat(${myPageSectionTabs.length}, minmax(64px, 1fr))` }}
-        >
-          {myPageSectionTabs.map((tab) => {
-            const active = pageSectionTab === tab.key;
-            return (
-              <button
-                key={`mypage-section-${tab.key}`}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setPageSectionTab(tab.key)}
-                className={`min-h-[44px] min-w-[64px] rounded-xl px-2 text-sm font-semibold transition ${
-                  active ? "bg-neutral-950 text-white shadow-sm" : "bg-transparent text-neutral-500 hover:bg-neutral-50 hover:text-neutral-800"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      <MyPageNavigation tabs={myPageSectionTabs} activeTab={pageSectionTab} onSelect={setPageSectionTab} />
+      <MyPagePanel activeTab={pageSectionTab}>
 
       {(showProfileSection || showMatchingSection || showSettingsSection) && (
-      <section className="mb-5 rounded-2xl border border-neutral-200/80 bg-white p-4 shadow-[0_14px_40px_rgba(17,24,39,0.05)] sm:p-5">
+      <section className="mb-5 min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
         {showProfileSection && (
         <>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-neutral-950">마이페이지</h1>
-            <p className="mt-1 truncate text-sm font-medium text-neutral-500">{nickname}</p>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-2">
-            {isAdmin ? <AdminDatingOnboardingTestLink /> : null}
-            <span
-              className={`inline-flex h-7 items-center rounded-full px-2.5 text-[11px] font-semibold ${
-                phoneVerified ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
-              }`}
-            >
-              {phoneVerified ? "휴대폰 인증 완료" : "휴대폰 미인증"}
-            </span>
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 p-0.5 pl-2.5">
-              <span className="whitespace-nowrap text-[11px] font-bold text-neutral-700">빠른매칭</span>
-              <div className="grid grid-cols-2 rounded-full bg-white p-0.5">
-                <button
-                  type="button"
-                  onClick={() => void handleToggleSwipeVisibility(true)}
-                  disabled={savingSwipeVisibility || swipeProfileVisible}
-                  aria-pressed={swipeProfileVisible}
-                  className={`h-9 rounded-full px-3 text-[11px] font-bold transition disabled:cursor-not-allowed ${
-                    swipeProfileVisible ? "bg-neutral-950 text-white" : "text-neutral-500 hover:bg-neutral-100"
-                  } ${savingSwipeVisibility ? "opacity-60" : ""}`}
-                >
-                  ON
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleToggleSwipeVisibility(false)}
-                  disabled={savingSwipeVisibility || !swipeProfileVisible}
-                  aria-pressed={!swipeProfileVisible}
-                  className={`h-9 rounded-full px-3 text-[11px] font-bold transition disabled:cursor-not-allowed ${
-                    !swipeProfileVisible ? "bg-neutral-950 text-white" : "text-neutral-500 hover:bg-neutral-100"
-                  } ${savingSwipeVisibility ? "opacity-60" : ""}`}
-                >
-                  OFF
-                </button>
-              </div>
-              </div>
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-36">
+            <h2 className="break-words text-xl font-bold tracking-tight text-neutral-950">{nickname}</h2>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${phoneVerified ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+                {phoneVerified ? "휴대폰 인증 완료" : "휴대폰 미인증"}
+              </span>
+              {!phoneVerified && <button type="button" onClick={() => scrollToMyPageTarget("profile", "mypage-phone-verification", { focus: true })}
+                className="min-h-11 px-1 text-xs font-semibold text-[#9e1944] underline underline-offset-4">인증하기</button>}
             </div>
           </div>
-
-        <div className="mt-4 flex items-center justify-between gap-3 border-t border-neutral-100 pt-3">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-neutral-500">닉네임 설정</p>
-            <p className="mt-0.5 text-[11px] text-neutral-400">
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setNicknameOpen(true);
+                setNicknameError("");
+                setNicknameInfo("");
+                setNewNickname("");
+              }}
+              disabled={!canChangeNickname}
+              className="min-h-11 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              닉네임 변경
+            </button>
+            <p className="mt-1 text-right text-[11px] text-neutral-600">
                   {remainingFree > 0
                     ? `무료 변경 ${remainingFree}회 남음`
                     : credits > 0
@@ -8428,57 +8381,69 @@ export default function MyPage() {
                     : "무료 변경권 소진"}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setNicknameOpen(true);
-              setNicknameError("");
-              setNicknameInfo("");
-              setNewNickname("");
-            }}
-            disabled={!canChangeNickname}
-            className="h-9 shrink-0 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            변경
-          </button>
-        </div>
-            {!canChangeNickname && (
-              <p className="mt-2 text-[11px] text-amber-700">
-                닉네임 변경은 1회 무료입니다. 추가 변경권 기능은 준비 중입니다.
-              </p>
-            )}
-        {nicknameInfo && <p className="mt-2 text-[11px] text-emerald-700">{nicknameInfo}</p>}
+        </header>
+        {isAdmin ? <div className="mt-2"><AdminDatingOnboardingTestLink /></div> : null}
+        {nicknameInfo && <p role="status" className="mt-2 text-xs text-emerald-700">{nicknameInfo}</p>}
 
-        <div className="mt-5 flex items-end justify-between gap-3">
-          <div>
-            <p className="text-sm font-bold text-neutral-900">내 활동</p>
-            <p className="mt-0.5 text-[11px] text-neutral-400">눌러서 진행 내역을 바로 확인하세요.</p>
-          </div>
+        <div role="group" aria-label="마이페이지 바로가기" className="mt-4 grid grid-cols-3 gap-1.5 sm:gap-2">
+          <MyPageShortcut kind="voucher" label="1:1 교환권" onClick={() => {
+            setMatchingFilter("one_on_one");
+            scrollToMyPageTarget("matching", "contact-care", { focus: true, expandDetails: true });
+          }} />
+          <MyPageShortcut kind="payment" label="결제 내역" onClick={() => {
+            setPaymentCenterOpen(true);
+            scrollToMyPageTarget("payment", "mypage-payment-center", { focus: true });
+          }} />
+          <MyPageShortcut kind="support" label="문의하기" onClick={() => {
+            setSupportPanelOpen(true);
+            scrollToMyPageTarget("settings", "mypage-support", { focus: true });
+          }} />
         </div>
-        <div className="mt-2 grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white sm:grid-cols-4">
+
+        <h3 className="mt-5 text-sm font-bold text-neutral-900">내 활동</h3>
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {applicationOverviewItems.map((item) => (
-            <div key={item.label} className="relative border-b border-r border-neutral-100 p-3 last:border-r-0 sm:border-b-0">
-              <span className={`absolute inset-y-3 left-0 w-0.5 rounded-full ${matchingDataLoaded && item.value > 0 ? item.accent : "bg-neutral-200"}`} aria-hidden="true" />
               <button
+                key={item.label}
                 type="button"
                 onClick={item.onClick}
-                className="block min-h-[64px] w-full rounded-lg pl-1 text-left transition hover:opacity-70 focus:outline-none focus:ring-2 focus:ring-neutral-200"
+                className="min-h-20 min-w-0 rounded-xl border border-neutral-200 bg-[#fbfaf9] p-2.5 text-left hover:border-rose-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b41748] sm:p-3"
               >
-                <p className="text-[11px] font-semibold text-neutral-500">{item.label}</p>
-                <p className="mt-1 text-xl font-bold text-neutral-950">
-                  {matchingDataLoaded ? item.value : "…"}
-                  {matchingDataLoaded && <span className="ml-0.5 text-[11px] font-medium text-neutral-400">건</span>}
+                <p className="flex flex-wrap items-center justify-between gap-x-1 text-xs font-semibold text-neutral-800">
+                  <span>{item.label}</span>
+                  {matchingDataLoaded && !matchingDataError && <span className={`text-base font-bold tabular-nums ${item.value > 0 ? "text-[#9e1944]" : "text-neutral-500"}`}>{item.value}<span className="ml-0.5 text-[11px] font-medium">건</span></span>}
                 </p>
-                <p className="mt-1 truncate text-[10px] font-medium text-neutral-400">
-                  {matchingDataLoading ? "불러오는 중" : matchingDataError ? "다시 확인 필요" : item.detail}
+                <p className="mt-1 break-words text-xs leading-4 text-neutral-600">
+                  {matchingDataError ? "다시 확인 필요" : matchingDataLoading ? "확인 중" : !matchingDataLoaded ? "내역 보기" : item.detail}
                 </p>
               </button>
-            </div>
           ))}
         </div>
 
+        <div className="mt-5 border-t border-neutral-100 pt-4">
+          <h3 className="text-sm font-bold text-neutral-900">프로필 관리</h3>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => { setMatchingFilter("all"); scrollToMyPageTarget("matching", "my-open-card-overview", { focus: true }); }}
+              className="min-h-11 rounded-xl border border-neutral-200 bg-white px-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50">내 오픈카드</button>
+            <button type="button" onClick={() => { setMatchingFilter("one_on_one"); scrollToMyPageTarget("matching", "mypage-one-on-one-profiles", { focus: true }); }}
+              className="min-h-11 rounded-xl border border-neutral-200 bg-white px-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50">내 1:1 프로필</button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-neutral-50 px-3 py-2.5">
+            <div>
+              <p className="text-sm font-semibold text-neutral-900">빠른매칭 프로필 노출</p>
+              <p className="mt-0.5 text-xs text-neutral-600">빠른매칭에서 내 프로필을 보여줄지 선택해요.</p>
+            </div>
+            <div role="group" aria-label="빠른매칭 프로필 노출" className="grid grid-cols-2 gap-1 rounded-xl border border-neutral-200 bg-white p-1">
+              <button type="button" onClick={() => void handleToggleSwipeVisibility(true)} disabled={savingSwipeVisibility || swipeProfileVisible}
+                aria-pressed={swipeProfileVisible} className={`min-h-11 rounded-lg px-2.5 text-xs font-bold ${swipeProfileVisible ? "bg-neutral-900 text-white" : "text-neutral-700 hover:bg-neutral-100"}`}>켜기</button>
+              <button type="button" onClick={() => void handleToggleSwipeVisibility(false)} disabled={savingSwipeVisibility || !swipeProfileVisible}
+                aria-pressed={!swipeProfileVisible} className={`min-h-11 rounded-lg px-2.5 text-xs font-bold ${!swipeProfileVisible ? "bg-neutral-900 text-white" : "text-neutral-700 hover:bg-neutral-100"}`}>끄기</button>
+            </div>
+          </div>
+        </div>
+
         {!phoneVerified && (
-        <div className="mt-4 rounded-xl border border-neutral-200/80 bg-[#fbfaf8] p-3">
+        <div id="mypage-phone-verification" tabIndex={-1} className="mt-4 scroll-mt-24 rounded-xl border border-neutral-200 bg-[#fbfaf8] p-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="text-sm font-semibold text-neutral-800">휴대폰 인증</p>
@@ -8492,6 +8457,8 @@ export default function MyPage() {
               </p>
               <input
                 type="tel"
+                aria-label="휴대폰 번호"
+                autoComplete="tel-national"
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
                 placeholder="휴대폰 번호 (예: 01012345678)"
@@ -8519,6 +8486,9 @@ export default function MyPage() {
                   </p>
                   <input
                     type="text"
+                    aria-label="문자 인증번호"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
                     value={phoneOtpCode}
                     onChange={(e) => setPhoneOtpCode(e.target.value)}
                     placeholder="문자 인증번호"
@@ -8549,6 +8519,35 @@ export default function MyPage() {
 
         {showMatchingSection && (
         <>
+          <div id="matching-filter-panel" className="mb-4 scroll-mt-24">
+            <h2 className="text-lg font-bold text-neutral-950">내 매칭</h2>
+            <p className="mt-1 text-sm leading-5 text-neutral-600">확인할 내역을 골라 보세요.</p>
+            <div role="group" aria-label="매칭 내역 필터" className="mt-3 flex flex-wrap gap-1.5">
+              {([
+                { key: "all", label: "전체" },
+                { key: "received", label: "받은 지원", count: receivedOpenPendingCount + receivedPaidPendingCount },
+                { key: "applied", label: "내 지원", count: appliedOpenActiveCount + appliedPaidActiveCount },
+                { key: "one_on_one", label: "1:1", count: oneOnOneActiveCount },
+                { key: "quick", label: "빠른매칭", count: visibleSwipeMatchCount },
+              ] as Array<{ key: MatchingFilter; label: string; count?: number }>).map((filter) => (
+                <button key={filter.key} type="button" onClick={() => setMatchingFilter(filter.key)} aria-pressed={matchingFilter === filter.key}
+                  className={`min-h-11 rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b41748] ${
+                    matchingFilter === filter.key ? "border-rose-200 bg-rose-50 text-[#9e1944]" : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50"
+                  }`}>
+                  {filter.label}{matchingDataLoaded && !matchingDataError && filter.count !== undefined ? ` ${filter.count}` : ""}
+                </button>
+              ))}
+            </div>
+            {matchingDataError ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                <p role="alert" className="text-xs leading-5 text-amber-900">{matchingDataError}</p>
+                <button type="button" onClick={() => { setMatchingDataError(""); setMatchingDataLoaded(false); }}
+                  className="min-h-11 rounded-lg border border-amber-200 bg-white px-3 text-xs font-semibold text-amber-900">
+                  다시 불러오기
+                </button>
+              </div>
+            ) : null}
+          </div>
           <div className="mb-2 flex items-center justify-between gap-3">
             {oneOnOneMatchesError ? (
               <p role="alert" className="text-xs leading-5 text-amber-800">{oneOnOneMatchesError}</p>
@@ -8693,73 +8692,6 @@ export default function MyPage() {
             </div>
             {matchingDataLoaded && !matchingDataError && canOfferInstantOpenCard(primaryMyOpenCard?.status === "pending", paidRegistration) ? <InstantOpenCardHint /> : null}
           </section>
-          <div id="matching-filter-panel" className="scroll-mt-24">
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-neutral-950">내 매칭</h2>
-                <p className="mt-1 text-xs text-neutral-500">확인이 필요한 진행 상황부터 모아봤어요.</p>
-              </div>
-            </div>
-            <div className="mt-3 grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white sm:grid-cols-4">
-              {applicationOverviewItems.map((item) => (
-                <button
-                  key={`matching-overview-${item.label}`}
-                  type="button"
-                  onClick={item.onClick}
-                  className="relative min-h-[82px] border-b border-r border-neutral-100 p-3 text-left transition hover:bg-neutral-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-neutral-200 sm:border-b-0"
-                >
-                  <span className={`absolute inset-y-3 left-0 w-0.5 rounded-full ${matchingDataLoaded && item.value > 0 ? item.accent : "bg-neutral-200"}`} aria-hidden="true" />
-                  <p className="pl-1 text-[11px] font-semibold text-neutral-500">{item.label}</p>
-                  <p className="mt-1 pl-1 text-xl font-bold text-neutral-950">
-                    {matchingDataLoaded ? item.value : "…"}
-                    {matchingDataLoaded && <span className="ml-0.5 text-[11px] font-medium text-neutral-400">건</span>}
-                  </p>
-                  <p className="mt-1 truncate pl-1 text-[10px] font-medium text-neutral-400">
-                    {matchingDataLoading ? "불러오는 중" : matchingDataError ? "다시 확인 필요" : item.detail}
-                  </p>
-                </button>
-              ))}
-            </div>
-            {matchingDataError ? (
-              <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-                <p className="text-xs text-amber-800">{matchingDataError}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMatchingDataError("");
-                    setMatchingDataLoaded(false);
-                  }}
-                  className="h-8 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-800"
-                >
-                  다시 불러오기
-                </button>
-              </div>
-            ) : null}
-            <div className="mt-3 flex gap-1 overflow-x-auto rounded-xl bg-neutral-100 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {([
-                { key: "all", label: "전체" },
-                { key: "received", label: `받은 지원 ${receivedOpenPendingCount + receivedPaidPendingCount}` },
-                { key: "applied", label: `내 지원 ${appliedOpenActiveCount + appliedPaidActiveCount}` },
-                { key: "one_on_one", label: `1:1 ${oneOnOneActiveCount}` },
-                { key: "quick", label: `빠른매칭 ${visibleSwipeMatchCount}` },
-              ] as Array<{ key: MatchingFilter; label: string }>).map((filter) => (
-                <button
-                  key={filter.key}
-                  type="button"
-                  onClick={() => setMatchingFilter(filter.key)}
-                  aria-pressed={matchingFilter === filter.key}
-                  className={`min-h-[38px] shrink-0 rounded-lg px-3.5 text-xs font-semibold transition ${
-                    matchingFilter === filter.key
-                      ? "bg-neutral-950 text-white"
-                      : "text-neutral-500 hover:bg-white hover:text-neutral-800"
-                  }`}
-                >
-                  {filter.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
         {(matchingFilter === "quick" || (matchingFilter === "all" && (hasQuickMatchRecords || swipeStatusPanelOpen))) && (
 
           <div id="swipe-status-panel" className="mt-3 rounded-xl border border-neutral-200 bg-white p-4">
@@ -9125,7 +9057,7 @@ export default function MyPage() {
         <>
         <div className="mb-4">
           <h2 className="text-lg font-bold text-neutral-950">설정</h2>
-          <p className="mt-1 text-xs text-neutral-500">차단, 인증, 문의와 계정 설정을 관리합니다.</p>
+          <p className="mt-1 text-sm leading-5 text-neutral-600">공유, 지인 차단, 인증 설정을 바꿀 수 있어요.</p>
         </div>
         <div className="mb-4"><FriendShareSettings /></div>
         {settingsDataLoading ? (
@@ -9148,10 +9080,10 @@ export default function MyPage() {
           </div>
         ) : null}
 
-        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50/50 p-3">
+        <div className="mt-4 rounded-xl border border-neutral-200 bg-[#fbfaf9] p-3.5">
           <div className="flex flex-col gap-3">
             <div>
-              <p className="text-sm font-semibold text-rose-900">지인 차단</p>
+              <h3 className="text-sm font-semibold text-neutral-900">지인 차단</h3>
               <p className="mt-1 text-xs leading-5 text-neutral-600">
                 닉네임이나 휴대폰 번호로 등록하면 오픈카드·빠른매칭·1:1에서 서로 보이지 않아요.
               </p>
@@ -9166,7 +9098,8 @@ export default function MyPage() {
                   setDatingContactBlockValue("");
                   setDatingUserBlockSearchResults([]);
                 }}
-                className="min-h-[38px] rounded-lg border border-rose-200 bg-white px-3 text-sm outline-none focus:border-rose-300"
+                aria-label="차단 방법"
+                className="min-h-11 rounded-lg border border-neutral-200 bg-white px-3 text-sm focus:border-rose-300"
               >
                 <option value="nickname">닉네임</option>
                 <option value="phone">휴대폰</option>
@@ -9177,7 +9110,8 @@ export default function MyPage() {
                 value={datingContactBlockValue}
                 onChange={(event) => setDatingContactBlockValue(event.target.value)}
                 placeholder={datingContactBlockType === "nickname" ? "닉네임 검색" : datingContactBlockType === "phone" ? "01012345678" : "instagram_id"}
-                className="min-h-[38px] rounded-lg border border-rose-200 bg-white px-3 text-sm outline-none focus:border-rose-300"
+                aria-label={datingContactBlockType === "nickname" ? "차단할 닉네임" : datingContactBlockType === "phone" ? "차단할 휴대폰 번호" : "차단할 인스타 아이디"}
+                className="min-h-11 rounded-lg border border-neutral-200 bg-white px-3 text-sm focus:border-rose-300"
               />
               {datingContactBlockType !== "nickname" && (
                 <input
@@ -9185,14 +9119,15 @@ export default function MyPage() {
                   value={datingContactBlockLabel}
                   onChange={(event) => setDatingContactBlockLabel(event.target.value)}
                   placeholder="메모 선택"
-                  className="min-h-[38px] rounded-lg border border-rose-200 bg-white px-3 text-sm outline-none focus:border-rose-300"
+                  aria-label="차단 메모 (선택)"
+                  className="min-h-11 rounded-lg border border-neutral-200 bg-white px-3 text-sm focus:border-rose-300"
                 />
               )}
               <button
                 type="button"
                 onClick={() => void handleAddDatingContactBlock()}
                 disabled={datingContactBlockSubmitting || datingUserBlockSearchLoading}
-                className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white disabled:opacity-50"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-neutral-900 px-3 text-xs font-semibold text-white disabled:opacity-50"
               >
                 {datingContactBlockType === "nickname"
                   ? datingUserBlockSearchLoading ? "검색 중..." : "검색"
@@ -9279,7 +9214,8 @@ export default function MyPage() {
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap gap-2">
+        <h3 className="mt-5 text-sm font-bold text-neutral-900">기록과 인증</h3>
+        <div className="mt-2 flex flex-wrap gap-2">
           <Link
             href="/my-records"
             className="flex min-h-[44px] items-center rounded-xl border border-neutral-200 px-4 text-sm text-neutral-700 hover:bg-neutral-50"
@@ -9320,22 +9256,6 @@ export default function MyPage() {
               </Link>
             </>
           )}
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="min-h-[44px] rounded-xl bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
-          >
-            로그아웃
-          </button>
-          <button
-            type="button"
-            onClick={() => setAccountDeleteConfirmOpen(true)}
-            disabled={deletingAccount}
-            className="min-h-[44px] rounded-xl border border-red-300 bg-white px-4 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
-          >
-            {deletingAccount ? "탈퇴 처리 중..." : "회원 탈퇴"}
-          </button>
         </div>
         </>
         )}
@@ -9452,30 +9372,24 @@ export default function MyPage() {
       <>
       {showPaymentSection && (
       <>
-      <section className="mb-5 rounded-2xl border border-neutral-200/80 bg-white p-5 shadow-[0_14px_40px_rgba(17,24,39,0.05)]">
+      <section id="mypage-payment-center" aria-labelledby="mypage-payment-title" tabIndex={-1} className="mb-5 scroll-mt-24 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-neutral-950">결제센터</h2>
-            <p className="mt-1 text-sm text-neutral-600">
-              결제한 상품 상태와 현재 적용 중인 혜택을 한 곳에서 확인할 수 있어요.
-            </p>
-            {!paymentCenterOpen && (
-              <p className="mt-1 text-xs text-neutral-500">
-                결제 내역, 매출전표, 남은 지원권과 1:1 번호 교환 내역을 확인할 수 있어요.
-              </p>
-            )}
+            <h2 id="mypage-payment-title" className="text-lg font-bold text-neutral-950">결제센터</h2>
+            <p className="mt-1 text-sm leading-5 text-neutral-600">결제 내역, 매출전표와 남은 지원권을 확인해요.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link
               href="/refund"
-              className="rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-neutral-700 shadow-sm hover:bg-neutral-50"
+              className="inline-flex min-h-11 items-center rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
             >
               환불 안내
             </Link>
             <button
               type="button"
               onClick={() => setPaymentCenterOpen((prev) => !prev)}
-              className="rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-neutral-700 shadow-sm hover:bg-neutral-50"
+              aria-expanded={paymentCenterOpen}
+              className="min-h-11 rounded-lg border border-neutral-200 bg-[#fbfaf9] px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
             >
               {paymentCenterOpen ? "결제센터 접기" : "결제센터 펼치기"}
             </button>
@@ -9523,14 +9437,14 @@ export default function MyPage() {
 
             {paymentCenterData ? (
               <>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-neutral-200 bg-[#fbfaf8] p-4">
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-3">
+                  <div className="min-w-0 rounded-xl border border-neutral-200 bg-[#fbfaf8] p-3 sm:p-4">
                     <p className="text-xs text-neutral-500">남은 지원권</p>
                     <p className="mt-2 text-2xl font-black text-neutral-900">{paymentCenterData.summary.creditsRemaining.toLocaleString("ko-KR")}장</p>
                     <p className="mt-1 text-[11px] text-neutral-500">오늘 기본 지원 가능 {paymentCenterData.summary.baseRemaining}회</p>
                   </div>
                   {(["approved", "pending"].includes(paymentCenterData.summary.moreViewMale) || ["approved", "pending"].includes(paymentCenterData.summary.moreViewFemale) || paymentCenterData.orders.some((order) => order.product_type === "more_view")) ? <>
-                  <div className="rounded-xl border border-neutral-200 bg-[#fbfaf8] p-4">
+                  <div className="min-w-0 rounded-xl border border-neutral-200 bg-[#fbfaf8] p-3 sm:p-4">
                     <p className="text-xs text-neutral-500">이전 열람권 · 남자 카드</p>
                     <p className="mt-2 text-lg font-bold text-neutral-900">
                       {paymentCenterData.summary.moreViewMale === "approved"
@@ -9542,7 +9456,7 @@ export default function MyPage() {
                             : "이용 없음"}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-neutral-200 bg-[#fbfaf8] p-4">
+                  <div className="min-w-0 rounded-xl border border-neutral-200 bg-[#fbfaf8] p-3 sm:p-4">
                     <p className="text-xs text-neutral-500">이전 열람권 · 여자 카드</p>
                     <p className="mt-2 text-lg font-bold text-neutral-900">
                       {paymentCenterData.summary.moreViewFemale === "approved"
@@ -9555,7 +9469,7 @@ export default function MyPage() {
                     </p>
                   </div>
                   </> : null}
-                  <div className="rounded-xl border border-neutral-200 bg-[#fbfaf8] p-4">
+                  <div className="min-w-0 rounded-xl border border-neutral-200 bg-[#fbfaf8] p-3 sm:p-4">
                     <p className="text-xs text-neutral-500">최근 주문</p>
                     <p className="mt-2 text-2xl font-black text-neutral-900">{paymentCenterData.orders.length.toLocaleString("ko-KR")}건</p>
                     <p className="mt-1 text-[11px] text-neutral-500">최근 20건 기준</p>
@@ -9893,18 +9807,11 @@ export default function MyPage() {
       </>
       )}
       {showSettingsSection && (
-      <section className="mb-5 rounded-2xl border border-neutral-200 bg-white p-4">
+      <section id="mypage-support" tabIndex={-1} aria-labelledby="mypage-support-title" className="mb-5 scroll-mt-24 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-neutral-950">1:1 문의 접수</h2>
-            <p className="mt-1 text-sm leading-6 text-neutral-600">
-              결제, 소개팅, 신고/악용, 계정 문제를 마이페이지에서 바로 접수할 수 있습니다.
-            </p>
-            {!supportPanelOpen && (
-              <p className="mt-1 text-xs leading-5 text-neutral-600">
-                필요할 때만 펼쳐서 문의를 남기고 답변 이력을 확인할 수 있습니다.
-              </p>
-            )}
+            <h2 id="mypage-support-title" className="text-base font-semibold text-neutral-950">1:1 문의 접수</h2>
+            <p className="mt-1 text-sm leading-6 text-neutral-600">문의 남기기와 이전 답변을 여기서 확인해요.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link
@@ -9916,6 +9823,7 @@ export default function MyPage() {
             <button
               type="button"
               onClick={() => setSupportPanelOpen((prev) => !prev)}
+              aria-expanded={supportPanelOpen}
               className="inline-flex min-h-[44px] items-center rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:cursor-not-allowed"
             >
               {supportPanelOpen ? "문의 접기" : "문의 펼치기"}
@@ -9929,7 +9837,8 @@ export default function MyPage() {
               <select
                 value={supportCategory}
                 onChange={(e) => setSupportCategory(e.target.value as SupportInquiry["category"])}
-                className="h-11 rounded-xl border border-sky-200 bg-white px-3 text-sm text-neutral-800"
+                aria-label="문의 유형"
+                className="h-11 rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-800"
               >
                 {Object.entries(SUPPORT_CATEGORY_LABELS).map(([value, label]) => (
                   <option key={value} value={value}>
@@ -9942,21 +9851,24 @@ export default function MyPage() {
                 onChange={(e) => setSupportSubject(e.target.value)}
                 maxLength={120}
                 placeholder="문의 제목"
-                className="h-11 rounded-xl border border-sky-200 bg-white px-3 text-sm text-neutral-800"
+                aria-label="문의 제목"
+                className="h-11 rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-800"
               />
               <input
                 value={supportContactEmail}
                 onChange={(e) => setSupportContactEmail(e.target.value)}
                 maxLength={200}
                 placeholder="답변받을 이메일"
-                className="h-11 rounded-xl border border-sky-200 bg-white px-3 text-sm text-neutral-800"
+                aria-label="답변받을 이메일"
+                className="h-11 rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-800"
               />
               <input
                 value={supportContactPhone}
                 onChange={(e) => setSupportContactPhone(e.target.value)}
                 maxLength={30}
                 placeholder="연락처 (선택)"
-                className="h-11 rounded-xl border border-sky-200 bg-white px-3 text-sm text-neutral-800"
+                aria-label="연락처 (선택)"
+                className="h-11 rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-800"
               />
             </div>
 
@@ -9965,8 +9877,9 @@ export default function MyPage() {
               onChange={(e) => setSupportMessage(e.target.value)}
               rows={5}
               maxLength={4000}
-              placeholder="문의 내용을 자세히 적어주세요. 결제/서비스 이용 시각, 상품명, 닉네임, 문제가 발생한 화면 등을 적으면 더 빨리 확인할 수 있습니다."
-              className="mt-3 w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-sm text-neutral-800"
+              placeholder="어떤 화면에서 어떤 문제가 있었는지 알려주세요."
+              aria-label="문의 내용"
+              className="mt-3 w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm text-neutral-800"
             />
 
             {supportError && <p className="mt-3 text-sm text-red-600">{supportError}</p>}
@@ -10263,8 +10176,9 @@ export default function MyPage() {
             쌍방 수락 후 기존 매칭을 포함해 결제가 완료되면 상대 연락처가 바로 공개됩니다. 공개된 번호의 외부 공유, 무단 저장, 불쾌한 연락은 제재 대상입니다.
           </p>
         </div>
+        <h3 id="mypage-one-on-one-profiles" tabIndex={-1} className="mb-2 scroll-mt-24 text-sm font-bold text-neutral-900">내 1:1 프로필</h3>
         {myOneOnOneCards.length === 0 ? (
-          <p className="text-sm text-neutral-500">아직 신청한 내역이 없습니다.</p>
+          <p className="text-sm text-neutral-600">{matchingDataError ? "프로필을 불러오지 못했어요." : matchingDataLoaded ? "등록한 1:1 프로필이 없어요." : "프로필을 확인하고 있어요."}</p>
         ) : (
           <div className="space-y-3">
             {myOneOnOneCards.map((item) => {
@@ -16851,10 +16765,10 @@ export default function MyPage() {
       )}
 
       {showSettingsSection && (
-      <section className="mb-6 rounded-xl border border-neutral-200 bg-white/70 px-4 py-3 text-xs text-neutral-500">
+      <section className="mb-4 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs text-neutral-600">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-medium text-neutral-700">안내 수신 설정</p>
+            <h2 className="text-sm font-semibold text-neutral-900">안내 수신 설정</h2>
             <p className="mt-1 leading-5">
               오픈카드 재등록, 1:1 매칭 등 서비스 안내 메일/문자를 받고 싶지 않으면 수신거부할 수 있습니다.
             </p>
@@ -16868,7 +16782,7 @@ export default function MyPage() {
             type="button"
             onClick={() => void handleToggleMarketingConsent()}
             disabled={marketingConsentLoading || marketingOptedOut === null}
-            className="h-8 shrink-0 rounded-lg border border-neutral-300 bg-white px-3 text-[11px] font-medium text-neutral-700 disabled:opacity-50"
+            className="min-h-11 shrink-0 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 disabled:opacity-50"
           >
             {marketingConsentLoading
               ? "저장 중..."
@@ -16879,6 +16793,22 @@ export default function MyPage() {
         </div>
       </section>
       )}
+
+      {showSettingsSection && (
+        <section className="mb-6 rounded-xl border border-neutral-200 bg-white px-4 py-3">
+          <h2 className="text-sm font-semibold text-neutral-900">계정 관리</h2>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={handleLogout} disabled={loggingOut}
+              className="min-h-11 rounded-lg border border-neutral-200 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-60">로그아웃</button>
+            <button type="button" onClick={() => setAccountDeleteConfirmOpen(true)} disabled={deletingAccount}
+              className="min-h-11 rounded-lg px-3 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60">
+              {deletingAccount ? "탈퇴 처리 중..." : "회원 탈퇴"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      </MyPagePanel>
 
       {nicknameOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-[max(16px,env(safe-area-inset-bottom))]">

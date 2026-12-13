@@ -138,6 +138,7 @@ const browserFiles = [
   'check-love-pass-journey-browser.cjs',
   'check-love-pass-placement-browser.cjs',
   'check-mobile-navigation-browser.cjs',
+  'check-mypage-workspace-browser.cjs',
   'check-contact-home-notice-browser.cjs',
   'check-one-on-one-conversion-browser.cjs',
   'check-profile-edit-browser.cjs',
