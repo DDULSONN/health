@@ -72,6 +72,9 @@ async function runCase(browser, origin, output, width, scenario) {
         await route.fulfill({ status: 405, json: { error: "Unexpected fixture mutation" } }); return;
       }
       if (url.pathname === alert) {
+        // One mobile run exercises the response window past the old 8s client cap.
+        if (scenario === "empty" && width === 320 && data?.enabled)
+          await new Promise(resolve => setTimeout(resolve, 8250));
         alertsOn = data?.enabled === true; body = { enabled: alertsOn };
       } else if (data?.mode === "winter") {
         opened = true;
@@ -162,7 +165,7 @@ async function runCase(browser, origin, output, width, scenario) {
       await seasonal.waitFor({ state: "hidden" });
       assert.equal(await startAlert.getAttribute("aria-pressed"), "false");
       await startAlert.evaluate(button => { button.click(); button.click(); });
-      await stopAlert.waitFor();
+      await stopAlert.waitFor({ timeout: 15000 });
       assert.equal(await stopAlert.getAttribute("aria-pressed"), "true");
       await panel.getByRole("status").filter({ hasText: "사이트 알림으로 한 번" }).waitFor();
       await page.reload();

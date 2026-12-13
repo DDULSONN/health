@@ -2356,6 +2356,123 @@ const payloadForSingle = (group, cardId) => ({ source_card_id: group.source_card
   generation_key: group.single_refresh_generation, impression_ticket: group.impression_ticket });
 const noWrites = calls => calls.every(q => !q.insert && !q.update && !q.delete);
 
+function preferredFitFixture(size = 26) {
+  const f = singleFixture(size);
+  f.tables.dating_1on1_candidate_impressions = f.cards.slice(0,6).map(c => ({ viewer_user_id:f.own.user_id,
+    candidate_user_id:c.user_id, first_seen_at:new Date(now-2*day).toISOString() }));
+  return f;
+}
+
+test('preferred-fit GET improves only three repeated visible slots, nearest first, with real receipt and no writes', async () => {
+  const f = preferredFitFixture(), prior = f.cards.slice(0,10), extra = f.cards.slice(10,13);
+  const [seen, blocked, hidden, handled, favorite, incompatible, unlocated, distant, closest, near, third, fourth] = f.cards.slice(13);
+  const older = { ...seen, id:localId(801), status:'rejected' };
+  f.tables.dating_1on1_cards.push(older);
+  f.tables.dating_1on1_recommendation_page_history.push({ ...f.saved, refreshed_at:new Date(now-3*day).toISOString(),
+    main_candidate_ids:[older.id], extra_candidate_ids:[] });
+  f.tables.dating_user_blocks = [{ blocker_user_id:f.own.user_id, blocked_user_id:blocked.user_id }];
+  f.tables.dating_1on1_candidate_hides = [hidden, prior[0]].map(c => ({ id:'hide-'+c.id, user_id:f.own.user_id,
+    candidate_user_id:c.user_id,candidate_card_id:c.id,created_at:new Date(now-100).toISOString() }));
+  f.tables.dating_1on1_match_proposals = [pair({ source_card_id:f.own.id, source_user_id:f.own.user_id,
+    candidate_card_id:handled.id,candidate_user_id:handled.user_id,state:'source_selected' })];
+  f.tables.dating_1on1_candidate_favorites = [{ user_id:f.own.user_id,source_card_id:f.own.id,candidate_card_id:favorite.id }];
+  incompatible.birth_year=1980; unlocated.region='위치 미등록'; distant.region='부산';
+  closest.region='서울 강남구'; near.region='서울 서초구'; third.region='서울 송파구'; fourth.region='경기 수원시';
+  f.cards.at(-1).region='제주';
+  const snapshot=structuredClone(f.tables), reader=singleReaders(f);
+  const result=await reader.get();
+  assert.equal(result.response.status,200,JSON.stringify(result.body));
+  const [group]=result.body.items, promoted=group.recommendations.filter(c=>!f.saved.main_candidate_ids.includes(c.id));
+  const distance=load('@/lib/region-distance').getRegionDistanceMeta;
+  const expected=[closest,near,third].sort((a,b)=>distance(f.own.region,a.region).distanceKm-distance(f.own.region,b.region).distanceKm);
+  assert.deepEqual(ids(promoted),ids(expected));
+  assert.equal(group.recommendations.length,9,'a hidden existing slot must stay empty');
+  assert.deepEqual(ids(group.admin_recommendations),ids(extra));
+  assert.deepEqual(ids(group.favorite_candidates),[favorite.id]);
+  assert.ok(prior.slice(6).every(c=>group.recommendations.some(d=>d.id===c.id)), 'good previously unseen profiles stay');
+  assert.ok(group.single_refresh_generation);
+  assert.ok(group.single_refresh_candidate_ids.every(id=>group.recommendations.some(d=>d.id===id) && !ids(promoted).includes(id)));
+  const receipt=reader.auth.verifyImpressionTicket(group.impression_ticket,f.own.user_id,ids(promoted),now);
+  assert.deepEqual(receipt.cards,[...ids(group.recommendations),...ids(extra)]);
+  assert.ok(!receipt.cards.includes(prior[0].id));
+  assert.equal(result.rpcCalls.length,0); assert.ok(noWrites(result.calls)); assert.deepEqual(f.tables,snapshot);
+
+  // A fresh acknowledgement cannot advance the reserved cohort to candidate #4.
+  f.tables.dating_1on1_candidate_impressions.push({ viewer_user_id:f.own.user_id,candidate_user_id:expected[0].user_id,
+    first_seen_at:new Date(now+1).toISOString() });
+  const [again]=(await singleReaders(f,{ atTime:now+1000 }).get()).body.items;
+  assert.deepEqual(ids(again.recommendations),ids(group.recommendations),
+    'the same bounded replacements stay put after acknowledgement without expanding browsing');
+  assert.deepEqual(singleQuota(again),singleQuota(group));
+  assert.equal(again.single_refresh_generation,group.single_refresh_generation);
+  f.tables.dating_1on1_expansion_batches=[{ user_id:f.own.user_id,
+    day_key:load('@/lib/weekly').getKstDateString(new Date(now)),candidate_ids:[expected[0].id] }];
+  const [afterExpansion]=(await singleReaders(f,{ atTime:now+1001 }).get()).body.items;
+  assert.ok(!afterExpansion.recommendations.some(c=>c.id===expected[0].id));
+  assert.ok(afterExpansion.recommendations.some(c=>c.id===fourth.id), 'known expanded candidates do not occupy an overlay slot');
+});
+
+test('preferred-fit GET handles age mismatch without impressions and skips incomplete exposure data', async () => {
+  const f=singleFixture(18);
+  f.tables.dating_1on1_candidate_impressions=[];
+  const poor=f.cards.slice(0,5); for(const c of poor)c.birth_year=1980;
+  const weakNoPhoto=f.cards[13]; weakNoPhoto.photo_paths=[];
+  const [group]=(await singleReaders(f).get()).body.items;
+  assert.equal(group.recommendations.length,10,'unusable photo never consumes the donor');
+  assert.ok(!group.recommendations.some(c=>c.id===weakNoPhoto.id));
+  assert.equal(group.recommendations.filter(c=>poor.some(p=>p.id===c.id)).length,2);
+  const failure={ data:null,error:{ code:'XX000',message:'fictional DB error' } };
+  const fail=({table,fields})=>table==='dating_1on1_expansion_batches' && fields==='candidate_ids,day_key'?failure:null;
+  const [ordinary]=(await singleReaders(f,{intercept:fail}).get()).body.items;
+  assert.deepEqual(ids(ordinary.recommendations),f.saved.main_candidate_ids);
+  assert.deepEqual(singleQuota(ordinary),singleQuota(group));
+  const db=mockDatabase(f.tables,fail);
+  const real=createLoader({},now)('@/lib/dating-1on1-recommendation-service');
+  const plan=await real.loadOneOnOneRecommendations(db,{id:f.own.user_id},{sourceCardId:f.own.id,at:new Date(now).toISOString()});
+  assert.equal(plan.status,200,'optional history outage does not lock standard refresh');
+  assert.equal((await plan.json()).plan.changed_candidate_count,0,'uncertain potential overlay members cannot cause a quota charge');
+  assert.ok(noWrites(db.calls));
+});
+
+test('preferred-fit widens at most 180km only without local unseen choices and labels the shown cards', async () => {
+  const f=preferredFitFixture(17);
+  const repeatedLocal=f.cards.slice(0,3);
+  f.cards[3].region='대전';
+  f.cards[4].birth_year=1980;
+  f.cards[13].region='대전';
+  f.cards[14].region='강릉';
+  f.cards[15].region='부산';
+  f.cards[16].region='위치 미등록';
+  const expected=[f.cards[13],f.cards[14]];
+  const [group]=(await singleReaders(f).get()).body.items;
+  const shown=group.recommendations.filter(c=>ids(expected).includes(c.id));
+  assert.deepEqual(new Set(ids(shown)),new Set(ids(expected)));
+  assert.ok(shown.every(c=>c.recommendation_region_widened));
+  assert.equal(group.recommendation_region_widened,true);
+  assert.ok(repeatedLocal.every(c=>group.recommendations.some(d=>c.id===d.id)), 'widening never displaces a compatible local incumbent');
+  assert.ok(!group.recommendations.some(c=>[f.cards[15].id,f.cards[16].id].includes(c.id)));
+  f.cards[15].region='서울 강남구';
+  const [local]=(await singleReaders(f).get()).body.items;
+  assert.ok(local.recommendations.some(c=>c.id===f.cards[15].id));
+  assert.ok(!local.recommendations.some(c=>ids(expected).includes(c.id)), 'one qualifying local is enough to keep the overlay local');
+});
+
+test('ordinary refresh does not charge for the exact preferred-fit people already on screen', async () => {
+  const f=preferredFitFixture(16);
+  const snapshot=structuredClone(f.tables);
+  const [group]=(await singleReaders(f).get()).body.items;
+  const allShown=[...group.recommendations,...group.admin_recommendations];
+  assert.equal(group.recommendations.filter(c=>!f.saved.main_candidate_ids.includes(c.id)).length,3);
+  const db=mockDatabase(f.tables);
+  const real=createLoader({},now)('@/lib/dating-1on1-recommendation-service');
+  const response=await real.loadOneOnOneRecommendations(db,{id:f.own.user_id},{sourceCardId:f.own.id,at:new Date(now).toISOString()});
+  assert.equal(response.status,200);
+  const {plan}=await response.json();
+  assert.equal(plan.changed_candidate_count,0);
+  assert.deepEqual(new Set(plan.monitor.before_user_ids),new Set(allShown.map(c=>c.user_id)));
+  assert.ok(noWrites(db.calls)); assert.deepEqual(f.tables,snapshot);
+});
+
 function expectSingleAvailability(result, group, available, fixtureData, snapshot, refreshList = false) {
   assert.equal(result.response.status, 200, JSON.stringify(result.body));
   assert.deepEqual(result.body, { available, generation_key: group.single_refresh_generation, ...(refreshList ? { refresh_list: true } : {}) },

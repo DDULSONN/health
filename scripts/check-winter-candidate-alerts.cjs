@@ -14,13 +14,15 @@ const OTHER_CARD = "f6293453-3235-4699-a1bc-2534db5bc637";
 const TODAY = "(now() at time zone 'Asia/Seoul')::date";
 const DAY = "2026-11-27";
 
-function route(file, stubs, env = {}) {
+function route(file, stubs, env = {}, runtime = {}) {
   const output = ts.transpileModule(readFileSync(path.join(__dirname, "..", file), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const mod = { exports: {} };
   const imports = { "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } }, ...stubs };
-  new Function("require", "module", "exports", "process", output)(name => imports[name] ?? require(name), mod, mod.exports, { env });
+  new Function("require", "module", "exports", "process", "AbortSignal", "console", output)(
+    name => imports[name] ?? require(name), mod, mod.exports, { env }, runtime.AbortSignal ?? AbortSignal, runtime.console ?? console,
+  );
   return mod.exports;
 }
 
@@ -54,6 +56,57 @@ test("alert API only enables the authenticated user's eligible empty state and p
   assert.deepEqual(actions, [true, false].map(enabled => ["set_dating_1on1_winter_alert", {
     p_user: USER, p_card: CARD, p_enabled: enabled,
   }]));
+});
+
+test("alert save has its own deadline, stops on disconnect, and logs no database message", async () => {
+  const deadlines = [], logs = [], writes = [];
+  const canceled = new AbortController();
+  let mode = "slow-preview";
+  const handler = route("app/api/dating/1on1/recommendations/expand/alert/route.ts", {
+    "@/lib/dating-1on1-expansion": { isWinterExpansionEnabled: () => true },
+    "@/lib/dating-1on1-winter-expansion": { readOneOnOneWinterAvailability: async () => {
+      if (mode === "disconnect") canceled.abort();
+      if (mode === "preview-expired") deadlines.at(-1).abort(new DOMException("preview budget expired", "TimeoutError"));
+      return { count: 0, repeated: true };
+    } },
+    "@/lib/request-origin": { ensureAllowedMutationOrigin: () => null },
+    "@/lib/supabase/request": { getRequestAuthContext: async () => ({ user: { id: USER } }) },
+    "@/lib/supabase/server": { createAdminClient: ({ signal }) => ({ rpc: async (name, args) => {
+      writes.push([name, args]);
+      if (mode === "slow-preview") {
+        deadlines.at(-2).abort(new DOMException("preview budget expired", "TimeoutError"));
+        assert.equal(signal.aborted, false, "a completed preview cannot cancel the write");
+        return { data: true };
+      }
+      return { error: { code: "PGRST202", message: "private member name", details: "private database inputs" } };
+    } }) },
+  }, {}, { AbortSignal: { any: signals => AbortSignal.any(signals), timeout: ms => {
+    const deadline = new AbortController();
+    deadline.ms = ms;
+    deadlines.push(deadline);
+    return deadline.signal;
+  } }, console: { error: (...args) => logs.push(args) } });
+  const post = (enabled, signal) => handler.POST(new Request("https://gym.invalid/api/alerts", {
+    method: "POST", body: JSON.stringify({ source_card_id: CARD, enabled }), signal,
+  }));
+  assert.deepEqual(await (await post(true)).json(), { enabled: true });
+  assert.deepEqual(deadlines.map(deadline => deadline.ms), [8000, 4000]);
+  mode = "disconnect";
+  assert.equal((await post(true, canceled.signal)).status, 503);
+  mode = "preview-expired";
+  assert.equal((await post(true)).status, 503);
+  assert.equal(writes.length, 1, "an incomplete preview must never write");
+  mode = "save-error";
+  const failed = await post(false);
+  assert.equal(failed.status, 503);
+  assert.equal(failed.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(writes.length, 2, "a failed mutation is not retried automatically");
+  assert.deepEqual(deadlines.map(deadline => deadline.ms), [8000, 4000, 8000, 8000, 4000]);
+  assert.deepEqual(logs.map(([, log]) => log), [
+    { stage: "availability", cause: "request_aborted", code: undefined },
+    { stage: "availability", cause: "timeout", code: undefined },
+    { stage: "save", cause: "unavailable", code: "PGRST202" },
+  ]);
 });
 
 test("authorized cron delivers only current, visible winter inventory to registered candidates", async () => {

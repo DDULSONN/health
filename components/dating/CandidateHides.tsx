@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { fetchClientJson } from "@/lib/client-json-request";
 import { getOneOnOneCandidateAvailabilityCopy, type OneOnOneCandidateAvailability } from "@/lib/dating-1on1-candidate-availability";
 
@@ -40,10 +40,12 @@ export function CandidateHidesPanel({ enabled, revision, onRestored, availabilit
 }) {
   const [open, setOpen] = useState(false); const [items, setItems] = useState<HiddenItem[] | null>(null);
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [limit, setLimit] = useState(20);
+  const panelId = useId();
   const request = useRef<AbortController | null>(null);
   useEffect(() => { setItems(null); setOpen(false); setError(""); setBusy(false); setLimit(20); request.current?.abort(); request.current = null; }, [revision]);
   useEffect(() => () => { request.current?.abort(); request.current = null; }, []);
   const availabilityCopy = getOneOnOneCandidateAvailabilityCopy(availability);
+  const showRestoreAction = enabled && availability?.state === "empty" && Boolean(availabilityCopy?.hidden);
   if (!enabled && !availabilityCopy) return null;
   const load = async () => {
     if (request.current) return;
@@ -56,15 +58,26 @@ export function CandidateHidesPanel({ enabled, revision, onRestored, availabilit
     } catch (e) { if (!controller.signal.aborted) setError(errorMessage(e, "조회가 늦어지고 있어요. 다시 확인해 주세요.")); }
     finally { if (request.current === controller) { request.current = null; setBusy(false); } }
   };
+  const restoreButton = enabled ? <button type="button" aria-expanded={open} aria-controls={open ? panelId : undefined} disabled={busy}
+    className={showRestoreAction
+      ? "mt-3 inline-flex min-h-11 items-center rounded-lg border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-800"
+      : smallButton}
+    onClick={() => { setOpen(!open); if (!open) void load(); }}>숨긴 후보 {open ? "접기" : "보기"}</button> : null;
   return <div className="mt-2 text-xs text-neutral-500">
-    {availabilityCopy ? <div data-testid="candidate-availability" className="rounded-xl bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-600">
+    {availabilityCopy ? <div data-testid="candidate-availability" className={showRestoreAction
+      ? "rounded-xl border border-rose-100 bg-rose-50/60 px-3 py-3 text-sm leading-6 text-neutral-700"
+      : "rounded-xl bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-600"}>
       <p className="font-medium text-neutral-700">{availabilityCopy.title}</p>
       <p>{availabilityCopy.detail}</p>
       {availabilityCopy.hidden ? <p>{availabilityCopy.hidden}</p> : null}
       {availabilityCopy.favorites ? <p>{availabilityCopy.favorites}</p> : null}
+      {showRestoreAction ? <>
+        {restoreButton}
+        <p className="mt-1 text-xs leading-5 text-neutral-600">숨김을 해제해도 새로고침 횟수는 그대로예요.</p>
+      </> : null}
     </div> : null}
-    {enabled ? <button type="button" className={smallButton} aria-expanded={open} disabled={busy} onClick={() => { setOpen(!open); if (!open) void load(); }}>숨긴 후보 {open ? "접기" : "보기"}</button> : null}
-    {enabled && open ? <div className="rounded-xl border border-neutral-200 bg-white p-3">
+    {showRestoreAction ? null : restoreButton}
+    {enabled && open ? <div id={panelId} className="mt-2 rounded-xl border border-neutral-200 bg-white p-3">
       <p className="text-[11px] leading-5">숨긴 자리는 바로 채우지 않고, 다음 후보 새로고침 때 다시 추천해요. 상대에게 알리지 않으며 기존 요청·매칭은 유지돼요. 해제하면 조건에 맞는 후보가 다시 보여요.</p>
       {busy ? <p role="status">확인 중…</p> : null}
       {error ? <p role="alert" className="text-rose-700">{error}<button type="button" className={smallButton} disabled={busy} onClick={() => void load()}>다시 확인</button></p> : null}

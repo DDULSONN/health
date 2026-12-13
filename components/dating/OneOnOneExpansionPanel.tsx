@@ -150,7 +150,7 @@ export default function OneOnOneExpansionPanel({ enabled, sourceCardId, revision
       const { response, body } = await fetchClientJson<{ enabled?: boolean; error?: string }>(`${expandApi}/alert`, {
         method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal,
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source_card_id: sourceCardId, enabled }),
-      });
+      }, 15000);
       if (controller.signal.aborted || watchRequest.current !== controller) return;
       if (!response.ok || body?.enabled !== enabled) {
         if (response.status === 409) refreshPreview(value => value + 1);
