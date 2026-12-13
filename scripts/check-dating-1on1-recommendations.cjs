@@ -2371,8 +2371,8 @@ test('preferred-fit GET improves only three repeated visible slots, nearest firs
   f.tables.dating_1on1_recommendation_page_history.push({ ...f.saved, refreshed_at:new Date(now-3*day).toISOString(),
     main_candidate_ids:[older.id], extra_candidate_ids:[] });
   f.tables.dating_user_blocks = [{ blocker_user_id:f.own.user_id, blocked_user_id:blocked.user_id }];
-  f.tables.dating_1on1_candidate_hides = [hidden, prior[0]].map(c => ({ id:'hide-'+c.id, user_id:f.own.user_id,
-    candidate_user_id:c.user_id,candidate_card_id:c.id,created_at:new Date(now-100).toISOString() }));
+  f.tables.dating_1on1_candidate_hides = [{ id:'hide-'+hidden.id, user_id:f.own.user_id,
+    candidate_user_id:hidden.user_id,candidate_card_id:hidden.id,created_at:new Date(now-2*3600000).toISOString() }];
   f.tables.dating_1on1_match_proposals = [pair({ source_card_id:f.own.id, source_user_id:f.own.user_id,
     candidate_card_id:handled.id,candidate_user_id:handled.user_id,state:'source_selected' })];
   f.tables.dating_1on1_candidate_favorites = [{ user_id:f.own.user_id,source_card_id:f.own.id,candidate_card_id:favorite.id }];
@@ -2386,7 +2386,7 @@ test('preferred-fit GET improves only three repeated visible slots, nearest firs
   const distance=load('@/lib/region-distance').getRegionDistanceMeta;
   const expected=[closest,near,third].sort((a,b)=>distance(f.own.region,a.region).distanceKm-distance(f.own.region,b.region).distanceKm);
   assert.deepEqual(ids(promoted),ids(expected));
-  assert.equal(group.recommendations.length,9,'a hidden existing slot must stay empty');
+  assert.equal(group.recommendations.length,10);
   assert.deepEqual(ids(group.admin_recommendations),ids(extra));
   assert.deepEqual(ids(group.favorite_candidates),[favorite.id]);
   assert.ok(prior.slice(6).every(c=>group.recommendations.some(d=>d.id===c.id)), 'good previously unseen profiles stay');
@@ -2394,7 +2394,7 @@ test('preferred-fit GET improves only three repeated visible slots, nearest firs
   assert.ok(group.single_refresh_candidate_ids.every(id=>group.recommendations.some(d=>d.id===id) && !ids(promoted).includes(id)));
   const receipt=reader.auth.verifyImpressionTicket(group.impression_ticket,f.own.user_id,ids(promoted),now);
   assert.deepEqual(receipt.cards,[...ids(group.recommendations),...ids(extra)]);
-  assert.ok(!receipt.cards.includes(prior[0].id));
+  assert.ok(!receipt.cards.includes(hidden.id), 'a person hidden before this generation is never on the deck');
   assert.equal(result.rpcCalls.length,0); assert.ok(noWrites(result.calls)); assert.deepEqual(f.tables,snapshot);
 
   // A fresh acknowledgement cannot advance the reserved cohort to candidate #4.
@@ -2432,6 +2432,38 @@ test('preferred-fit GET handles age mismatch without impressions and skips incom
   assert.equal(plan.status,200,'optional history outage does not lock standard refresh');
   assert.equal((await plan.json()).plan.changed_candidate_count,0,'uncertain potential overlay members cannot cause a quota charge');
   assert.ok(noWrites(db.calls));
+});
+
+test('preferred-fit hiding then unhiding a promoted candidate holds its slot without touching neighbors', async () => {
+  const f=preferredFitFixture(18);
+  const [before]=(await singleReaders(f).get()).body.items;
+  const promoted=before.recommendations.find(c=>!f.saved.main_candidate_ids.includes(c.id));
+  assert.ok(promoted);
+  f.tables.dating_1on1_candidate_hides=[{ id:'hide-'+promoted.id, user_id:f.own.user_id,
+    candidate_user_id:promoted.user_id, candidate_card_id:promoted.id, created_at:new Date(now+1).toISOString() }];
+  const reader=singleReaders(f,{atTime:now+2});
+  const snapshot=structuredClone(f.tables);
+  const hidden=await reader.get(), [after]=hidden.body.items;
+  assert.deepEqual(ids(after.recommendations),ids(before.recommendations).filter(id=>id!==promoted.id));
+  assert.deepEqual(ids(after.admin_recommendations),ids(before.admin_recommendations));
+  assert.deepEqual(singleQuota(after),singleQuota(before));
+  assert.equal(after.single_refresh_generation,before.single_refresh_generation);
+  assert.equal(reader.auth.verifyImpressionTicket(after.impression_ticket,f.own.user_id,[promoted.id],now+2),null);
+  assert.ok(!hidden.calls.some(q=>q.fields.includes('photo_paths') &&
+    q.filters.some(([op, field, value])=>op==='in' && field==='id' && value.includes(promoted.id))),
+    'a reserved hidden replacement must not be hydrated');
+  assert.equal(hidden.rpcCalls.length,0); assert.ok(noWrites(hidden.calls)); assert.deepEqual(f.tables,snapshot);
+  f.tables.dating_1on1_candidate_hides=[];
+  const [restored]=(await singleReaders(f,{atTime:now+3}).get()).body.items;
+  assert.deepEqual(ids(restored.recommendations),ids(before.recommendations));
+  const promotedIndex=before.recommendations.findIndex(c=>c.id===promoted.id);
+  const canonicalDonor=f.cards.find(c=>c.id===f.saved.main_candidate_ids[promotedIndex]);
+  assert.ok(canonicalDonor);
+  f.tables.dating_1on1_candidate_hides=[{ id:'hide-'+canonicalDonor.id,user_id:f.own.user_id,
+    candidate_user_id:canonicalDonor.user_id,candidate_card_id:canonicalDonor.id,created_at:new Date(now+4).toISOString() }];
+  const [hiddenDonor]=(await singleReaders(f,{atTime:now+5}).get()).body.items;
+  assert.deepEqual(ids(hiddenDonor.recommendations),ids(before.recommendations).filter(id=>id!==promoted.id),
+    'a current-generation hide on an earlier view of the original donor also leaves that same slot empty');
 });
 
 test('preferred-fit widens at most 180km only without local unseen choices and labels the shown cards', async () => {

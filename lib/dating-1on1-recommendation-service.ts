@@ -626,44 +626,37 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       recommendations = restored.recommendations;
       adminRecommendations = restored.extraRecommendations;
     }
-    if (!simulateRefresh && singleSwaps) {
-      const generation = singleCandidateGenerationKey(sourceCard, pageAt, sourceCard.recommendation_refresh_used_at);
-      singleRefreshGenerations.set(sourceCard.id, generation);
-      // Normal/expansion reads use the same single-slot overlay. A normal
-      // full refresh compares against it but gets its own new page generation.
-      const baseMain = recommendations.filter(notHidden);
-      if (singleRefresh) singleRefreshBaseOccupants.set(sourceCard.id, [...recommendations, ...adminRecommendations, ...favoriteCandidates]);
-      recommendations = applySingleCandidateSwaps(sourceCard, baseMain, [...adminRecommendations, ...favoriteCandidates],
-        selectionCandidates, singleSwaps, generation);
-      const placed = new Set(recommendations.map(card => card.id));
-      const baseById = new Map(baseMain.map(card => [card.id, card]));
-      const donors = new Map<string, RecommendationCard>();
-      for (const swap of singleSwaps) {
-        if (swap.generation_key !== generation || !placed.has(swap.to_candidate_card_id)) continue;
-        const donor = baseById.get(swap.from_candidate_card_id);
-        if (donor && !placed.has(donor.id)) donors.set(swap.to_candidate_card_id, donor);
-      }
-      singleRefreshDonors.set(sourceCard.id, donors);
-      if (singleRefresh) singleRefreshPools.set(sourceCard.id, selectionCandidates.filter(card => !handledUserIds.has(card.user_id)));
-    }
+    const canonicalMain = recommendations;
+    const generation = !simulateRefresh && singleSwaps
+      ? singleCandidateGenerationKey(sourceCard, pageAt, sourceCard.recommendation_refresh_used_at) : null;
+    const generationSwaps = generation ? singleSwaps?.filter(row => row.generation_key === generation) ?? [] : [];
+    let preferredFitApplied = false;
     if (!simulateRefresh) {
       preferredFitFallbacks.delete(sourceCard.id);
       visibleMainForRefresh.delete(sourceCard.id);
     }
-    if (!simulateRefresh && preferredFitAvailable && !preferredFitPhotoExhausted &&
-        !singleSwaps?.some(row => row.generation_key === singleRefreshGenerations.get(sourceCard.id))) {
-      const main = recommendations.filter(notHidden);
+    if (!simulateRefresh && preferredFitAvailable && !preferredFitPhotoExhausted) {
+      // Hold a generation's chosen slots when a member hides a candidate.
+      // Candidates hidden before this page formed were never available to it.
+      const main = canonicalMain.filter(card => !hiddenAtGeneration.has(card.user_id));
       if (Number.isFinite(pageAt) && pageAt <= nowMs && pageAt >= nowMs - preferredFitHistoryMs && main.length > 0) {
         if (preferredFitDeliveries) {
+          // Assess repetition on the canonical deck, not on the result of a
+          // manual swap. Keep its selected seat and recipient out of the auto
+          // changes without remapping the neighboring automatic assignments.
+          const protectedDonors = new Set(generationSwaps.map(row => row.from_candidate_card_id));
+          const protectedRecipients = new Set(generationSwaps.map(row => row.to_candidate_user_id));
           const changes = preferredFitOverlay(sourceCard, main, [...adminRecommendations, ...favoriteCandidates],
-            selectionCandidates.filter(card => !handledUserIds.has(card.user_id) && profiles.get(card.user_id)?.phone),
-            { deliveries: preferredFitDeliveries, observations: preferredFitObservations, pageAt, now: nowMs });
+            replayCandidates.filter(card => !handledUserIds.has(card.user_id) && !protectedRecipients.has(card.user_id) &&
+              profiles.get(card.user_id)?.phone),
+            { deliveries: preferredFitDeliveries, observations: preferredFitObservations, pageAt, now: nowMs })
+            .filter(change => !protectedDonors.has(change.from.id) && notHidden(change.from));
           const replacements = new Map(changes.map(change => [change.from.id, change.to]));
-          preferredFitFallbacks.set(sourceCard.id, new Map(changes.map(change =>
+          preferredFitFallbacks.set(sourceCard.id, new Map(changes.filter(change => notHidden(change.to)).map(change =>
             [change.to.id, { donor: change.from, key: recommendationSourceKey(change.to) }])));
           for (const change of changes) preferredFitAccounting.add(change.to.user_id);
           recommendations = recommendations.map(card => replacements.get(card.id) ?? card);
-          if (replacements.size > 0) visibleMainForRefresh.set(sourceCard.id, recommendations.filter(notHidden));
+          preferredFitApplied = replacements.size > 0;
         } else {
           // First build is a no-I/O probe. Most lists don't need extra history.
           // A stored older page can prove repeat exposure even across revisions.
@@ -679,6 +672,27 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         }
       }
     }
+    if (generation && singleSwaps) {
+      singleRefreshGenerations.set(sourceCard.id, generation);
+      // Overlay manual choices on the same deck the member already saw. The
+      // signed generation and all original report/exclusion checks are unchanged.
+      const baseMain = recommendations.filter(notHidden);
+      if (singleRefresh) singleRefreshBaseOccupants.set(sourceCard.id, [...canonicalMain, ...adminRecommendations, ...favoriteCandidates]);
+      recommendations = applySingleCandidateSwaps(sourceCard, baseMain, [...adminRecommendations, ...favoriteCandidates],
+        selectionCandidates, singleSwaps, generation);
+      const placed = new Set(recommendations.map(card => card.id));
+      const baseById = new Map(baseMain.map(card => [card.id, card]));
+      const donors = new Map<string, RecommendationCard>();
+      for (const swap of generationSwaps) {
+        if (!placed.has(swap.to_candidate_card_id)) continue;
+        const donor = baseById.get(swap.from_candidate_card_id);
+        if (donor && !placed.has(donor.id)) donors.set(swap.to_candidate_card_id, donor);
+      }
+      singleRefreshDonors.set(sourceCard.id, donors);
+      if (singleRefresh) singleRefreshPools.set(sourceCard.id, selectionCandidates.filter(card => !handledUserIds.has(card.user_id)));
+    }
+    if (!simulateRefresh && preferredFitApplied)
+      visibleMainForRefresh.set(sourceCard.id, recommendations.filter(notHidden));
     if (simulateRefresh && refreshPlan && sourceCard.id === refreshPlan.sourceCardId && savedPageResult?.available) {
       const previous = { recommendations: refreshPlan.partialRepair ? recommendations.filter(notHidden)
         : visibleMainForRefresh.get(sourceCard.id) ?? recommendations.filter(notHidden), extraRecommendations: adminRecommendations.filter(notHidden) };
