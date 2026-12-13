@@ -14,11 +14,13 @@ const baselines = {
  // Reviewed job/photo guidance only; no new required fields or persistence changes.
  // Reviewed exact /s/token authentication + post-success return; mutation hashes stay pinned separately.
  // First-use presentation reviewed against 550ef281. Existing handlers are pinned
- // by check-onboarding-polish; draft, error/retry and signup journeys use real-page browser tests.
- 'app/onboarding/dating/page.tsx': '63dfc19bb7f2a140fd3c4c0c61ee6ea945b702b8fb4ffef846f0c8341c416c03',
+ // by check-onboarding-polish. The registration choices now explain visibility inline;
+ // check-signup-profile-journey-browser covers the same selections and entry paths.
+ 'app/onboarding/dating/page.tsx': '174b77835b73c16af2c3c548ca71816467c68a2e3d692ba4f7853b005cf6874a',
  // Explicit confirmation, deferred native-file reset, and both full and
  // per-slot uploads are covered by check-dating-1on1-photo-recovery-browser.
- 'app/dating/1on1/page.tsx': '65e411710ac655913dd25044bcf92f5e00265bc47e1f53c9808cc916a26a984d',
+ // Edit mode skips the new-application intro; its save handler is pinned below.
+ 'app/dating/1on1/page.tsx': '3298f27e50e7191ef618ba0346a10723dd2d3156dd2415208ba324127c809c4b',
  // Bounded raw/lite/blur upload and error text; save-after-all-upload contract
  // and unchanged-photo preservation exercised by check-dating-trust-ux-browser.cjs.
  'app/community/dating/cards/new/page.tsx': '578f51961a523fcc40bb18e4a48e01be7a0f733c3b253611a1a5695c19e40530',
