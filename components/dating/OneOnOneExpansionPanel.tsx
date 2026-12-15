@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { fetchClientJson } from "@/lib/client-json-request";
 import DatingReportButton, { type DatingReportResult } from "@/components/DatingReportButton";
 import OneOnOneProfileSummary from "@/components/dating/OneOnOneProfileSummary";
+import OneOnOnePhotoPreview from "@/components/dating/OneOnOnePhotoPreview";
 import CandidateImpression from "@/components/dating/CandidateImpression";
 import { CandidateHideButton } from "@/components/dating/CandidateHides";
 
@@ -203,11 +204,11 @@ export default function OneOnOneExpansionPanel({ enabled, sourceCardId, revision
         <p className="text-sm font-semibold text-neutral-900">{candidate.name} / {candidate.age ?? "-"}세 / {candidate.region}</p>
         <p className="mt-1 text-xs text-neutral-500">{candidate.height_cm ?? "-"}cm / {candidate.job}</p>
         <OneOnOneProfileSummary intro={candidate.intro_text} strengths={candidate.strengths_text} preferredPartner={candidate.preferred_partner_text}>
-          <div className="mt-2 grid grid-cols-2 gap-2">{candidate.photo_signed_urls.slice(0, 2).map((url, i) => <a key={i} href={url} target="_blank" rel="noreferrer" className="flex h-24 items-center justify-center overflow-hidden rounded-lg bg-neutral-50">
+          <div className="mt-2 grid grid-cols-2 gap-2">{candidate.photo_signed_urls.slice(0, 2).map((url, i) => <OneOnOnePhotoPreview key={i} src={url} alt={`${candidate.name} 후보 사진 ${i + 1}`} className="flex h-24 items-center justify-center overflow-hidden rounded-lg bg-neutral-50">
             {/* Same authorized lightweight images as the existing recommendation response. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={url} alt={`${candidate.name} 후보 사진 ${i + 1}`} loading="lazy" decoding="async" className="max-h-full max-w-full object-contain" />
-          </a>)}</div>
+          </OneOnOnePhotoPreview>)}</div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button type="button" disabled={Boolean(selecting) || blocked} className="min-h-11 flex-1 rounded-xl bg-[#f0003d] px-3 text-xs font-semibold text-white disabled:opacity-50"
               onClick={async () => {

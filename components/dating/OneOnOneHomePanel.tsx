@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import OneOnOnePhotoPreview from "@/components/dating/OneOnOnePhotoPreview";
 import type { PayerContactChoice } from "@/lib/dating-private-contact";
 import OneOnOneExchangedContact from "@/components/dating/OneOnOneExchangedContact";
 import FriendRecommendButton from "@/components/dating/sharing/FriendRecommendButton";
@@ -980,12 +981,10 @@ function OneOnOneCandidateCard({
   return (
     <CandidateImpression as="article" ticket={impressionTicket} candidateId={card?.id} className="overflow-hidden rounded-2xl border border-neutral-200 bg-white p-3">
       <div className="flex gap-3">
-        {!compact ? <a
-          href={primaryPhoto || undefined}
-          target={primaryPhoto ? "_blank" : undefined}
-          rel={primaryPhoto ? "noreferrer" : undefined}
+        {!compact ? <OneOnOnePhotoPreview
+          src={primaryPhoto}
+          alt={`${name} 후보 사진`}
           className="relative h-[104px] w-[92px] shrink-0 overflow-hidden rounded-2xl border border-white bg-white shadow-sm"
-          aria-label={primaryPhoto ? `${name} 후보 사진 크게 보기` : undefined}
         >
           {primaryPhoto ? (
             <>
@@ -999,11 +998,11 @@ function OneOnOneCandidateCard({
               />
             </>
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-100 to-neutral-50 text-[11px] font-bold text-neutral-400">
+            <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-100 to-neutral-50 text-[11px] font-bold text-neutral-400">
               사진
-            </div>
+            </span>
           )}
-        </a> : null}
+        </OneOnOnePhotoPreview> : null}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
@@ -1028,11 +1027,10 @@ function OneOnOneCandidateCard({
         photos={visiblePhotos.length > 0 ? (
         <div className={`mt-3 grid gap-2 ${compact ? "grid-cols-2" : "grid-cols-3"}`}>
           {visiblePhotos.map((url, idx) => (
-            <a
+            <OneOnOnePhotoPreview
               key={`${url}-${idx}`}
-              href={url}
-              target="_blank"
-              rel="noreferrer"
+              src={url}
+              alt={compact ? `${name} 후보 사진 ${idx + 1}` : `${name} 추가 사진 ${idx + 2}`}
               className="relative block h-24 overflow-hidden rounded-xl border border-neutral-100 bg-white"
             >
               <img src={url} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover opacity-20 blur-md" />
@@ -1043,7 +1041,7 @@ function OneOnOneCandidateCard({
                 decoding="async"
                 className="relative z-10 h-full w-full object-contain p-1"
               />
-            </a>
+            </OneOnOnePhotoPreview>
           ))}
         </div>
       ) : null}>

@@ -72,8 +72,8 @@ if (require.main === module) {
     const expected = name === 'OneOnOneContactOffer'
       ? 'b601dee20d65f24b51777d6d8493958cb9403e877208fdfa7cef93cdb90888c9'
       // Same article/children/buttons, with a visibility-only observation hook.
-      // Same photo links and action children; all profile text uses the shared disclosure.
-      : name === 'OneOnOneCandidateCard' ? 'df450bedb6bb31ceffe30d1943dc946e291163ff620576355e9d02771474b61c'
+      // Same thumbnail URLs and action children; full photos now open in an in-page dialog.
+      : name === 'OneOnOneCandidateCard' ? '92d9e722b16622dad11fe9e6c792a14ddab332b43cb4fc7c5a4c14e26d6ecdd9'
       // Reviewed sender label/copy only; expand, pagination and accept/reject
       // children are exercised by participation SSR and actual-page tests.
       : name === 'OneOnOneIncomingRequests' ? '4f91d61efa993394937b165da22838d88a24ff3d08cedb756275f92e5322e9d1' : baseline.functions[name];
@@ -146,8 +146,13 @@ if (require.main === module) {
     assert.match(source, /shortcutsDisabled = loading \|\| sessionError \|\| Boolean\(error\)/);
     assert.equal((source.match(/disabled=\{shortcutsDisabled\}/g) || []).length, 3);
   });
-  test('photos retain their size, full-image links and rendering settings', () => {
+  test('1:1 partner photos stay in the same view and retain thumbnail rendering settings', () => {
     const source = read(files.OneOnOneCandidateCard);
+    const more = read('components/dating/OneOnOneExpansionPanel.tsx');
+    assert.match(source, /<OneOnOnePhotoPreview\s+src=\{primaryPhoto\}/);
+    assert.match(source, /<OneOnOnePhotoPreview\s+key=\{[^>]+?\s+src=\{url\}/);
+    assert.match(more, /<OneOnOnePhotoPreview key=\{i\} src=\{url\}/);
+    for (const view of [source, more]) assert.doesNotMatch(view, /href=\{(?:primaryPhoto|url)\b|window\.open\(/);
     assert.ok(source.includes('h-[104px] w-[92px]'));
     assert.ok(source.includes('relative block h-24 overflow-hidden'));
     assert.ok(source.includes('compact ? "grid-cols-2" : "grid-cols-3"'));

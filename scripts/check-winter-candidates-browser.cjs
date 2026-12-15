@@ -133,6 +133,21 @@ async function runCase(browser, origin, output, width, scenario) {
     const open = panel.getByRole("button", { name: "새 후보 보기", exact: true });
     const startAlert = panel.getByRole("button", { name: "새 후보 생기면 알려줘요", exact: true });
     const stopAlert = panel.getByRole("button", { name: "새 후보 알림 끄기", exact: true });
+    const checkPhotoBack = async name => {
+      const label = name + " 후보 사진 2";
+      const thumbnail = panel.getByRole("button", { name: label + " 크게 보기", exact: true });
+      const postCount = posts.length;
+      await thumbnail.click();
+      const preview = page.getByRole("dialog", { name: label, exact: true });
+      await preview.waitFor();
+      assert.equal(context.pages().length, 1);
+      await page.goBack();
+      await preview.waitFor({ state: "hidden" });
+      assert.equal(page.url(), home);
+      assert.ok(await thumbnail.isVisible(), "return to the same expanded candidate");
+      assert.equal(posts.length, postCount, "viewing a photo cannot consume another expansion or refresh");
+      assert.ok(await refresh.isVisible(), "the original refresh is still available");
+    };
     await refresh.waitFor();
     await more.waitFor();
     assert.deepEqual(posts, [], "initial display is entirely read-only");
@@ -147,6 +162,7 @@ async function runCase(browser, origin, output, width, scenario) {
         assert.equal(await panel.locator("article").count(), 2);
         assert.equal(await panel.getByText(/희망 나이대에 맞는 근처 후보만/).count(), 1);
         await seasonal.waitFor({ state: "hidden" });
+        await checkPhotoBack("겨울 후보 가나다");
         await panel.getByRole("button", { name: "추가 후보 접기" }).click();
         await more.waitFor();
         await page.reload();
@@ -186,6 +202,7 @@ async function runCase(browser, origin, output, width, scenario) {
     if (["empty", "not-repeated", "preview-unavailable"].includes(scenario)) {
       await more.click();
       await panel.getByText(/일반 추가 후보/).waitFor();
+      await checkPhotoBack("일반 추가 후보");
       assert.deepEqual(posts.at(-1), ["POST", expand, { source_card_id: profile.id }]);
     }
     await refresh.waitFor();
@@ -210,8 +227,11 @@ async function main() {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), "gymtools-winter-browser-"));
   await build(output);
   const cssRoot = process.env.CONTACT_CONVERSION_CSS_DIR || path.join(root, ".next/static/css");
-  const css = fs.readdirSync(cssRoot).filter(name => name.endsWith(".css"))
-    .map(name => fs.readFileSync(path.join(cssRoot, name), "utf8")).join("\n");
+  const css = process.env.CONTACT_CONVERSION_CSS_DIR || fs.existsSync(cssRoot)
+    ? fs.readdirSync(cssRoot).filter(name => name.endsWith(".css"))
+      .map(name => fs.readFileSync(path.join(cssRoot, name), "utf8")).join("\n")
+    : (await require("postcss")([require("@tailwindcss/postcss")({ base: root })]).process(
+      fs.readFileSync(path.join(root, "app/globals.css"), "utf8"), { from: path.join(root, "app/globals.css") })).css;
   const server = http.createServer((req, res) => {
     res.setHeader("Content-Security-Policy", "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'");
     if (req.url === "/fixture.js") { res.setHeader("Content-Type", "text/javascript"); res.end(fs.readFileSync(path.join(output, "fixture.js"))); }

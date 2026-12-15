@@ -8,6 +8,11 @@ const id = '00000000-0000-4000-8000-000000000001';
   const f = await startPreview(); let browser; let cases = 0;
   try {
     browser = await chromium.launch({ headless: true });
+    cases += await require('./test-one-on-one-photo-back-browser.cjs')(browser, f);
+    if (process.argv.includes('--photo-back')) {
+      console.log(JSON.stringify({ ok: true, cases, productionRequests: 0, screenshots: f.output }));
+      return;
+    }
     for (const width of [320, 390, 768]) {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
       await context.route('**/*', route => { assert.equal(new URL(route.request().url()).origin, f.origin, 'no external calls'); return route.continue(); });
@@ -51,7 +56,9 @@ const id = '00000000-0000-4000-8000-000000000001';
       await page.getByText('연락처 교환 안내', { exact: true }).click();
       await page.screenshot({ path: path.join(f.output, `contact-${width}.png`), fullPage: true });
       await page.goto(f.origin + '/?mode=guest');
-      await page.getByRole('link', { name: '로그인하기', exact: true }).waitFor();
+      const login = page.getByRole('link', { name: '이미 가입했어요', exact: true });
+      await login.waitFor();
+      assert.equal(await login.getAttribute('href'), '/login?redirect=' + encodeURIComponent('/community/dating/cards?tab=one_on_one'));
       await page.getByRole('button', { name: '매칭 안내', exact: true }).click();
       await page.getByText(/사진·직업·소개는 회원이 직접 등록한 정보/).waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Link from "next/link";
 import OneOnOneHomePanel, { type OneOnOneHomeState } from "@/components/dating/OneOnOneHomePanel";
@@ -18,8 +18,15 @@ const initial: OneOnOneHomeState = { status: { canWrite: true, phoneVerified: tr
   recommendations: [{ source_card_id: id(1), refresh_remaining: 1, refresh_limit: 1, can_refresh: true,
     recommendations: [candidate, { ...candidate, id: id(3), user_id: id(30), name: "두 번째 회원" }] }],
 };
+const photoBackMode = new URLSearchParams(location.search).get("mode") === "photo-back";
+const photoBackState: OneOnOneHomeState = {
+  ...initial,
+  matches: [{ id: id(6), role: "source", state: "mutual_accepted", source_card_id: id(1),
+    counterparty_card: { ...candidate, id: id(7), user_id: id(70), name: "매칭 상대",
+      photo_signed_urls: ["/fixture-photo.svg?token=preview-first", "/fixture-photo.svg?token=preview-second"] } }],
+};
 function Fixture() {
-  const [data, setData] = useState(initial), [actions, setActions] = useState<string[]>([]);
+  const [data, setData] = useState(photoBackMode ? photoBackState : initial), [actions, setActions] = useState<string[]>([]);
   const add = (message: string) => setActions(values => [...values, message]);
   const mode = new URLSearchParams(location.search).get("mode");
   const [noticeOpen, setNoticeOpen] = useState(mode === "notice");
@@ -43,4 +50,4 @@ function Fixture() {
     <output aria-label="로컬 동작 기록" className="mt-4 block break-words text-xs text-neutral-500">{actions.join(" / ") || "동작 없음"}</output>
   </main>;
 }
-createRoot(document.getElementById("root")!).render(<Fixture />);
+createRoot(document.getElementById("root")!).render(photoBackMode ? <StrictMode><Fixture /></StrictMode> : <Fixture />);
