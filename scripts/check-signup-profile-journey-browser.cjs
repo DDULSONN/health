@@ -73,6 +73,28 @@ const { startPreview } = require('./preview-profile-writing.cjs');
       assert.equal(await chrome.getAttribute('href'), 'intent://' + new URL(origin).host + '/login?redirect=' + encodeURIComponent(next) + '#Intent;scheme=http;package=com.android.chrome;end');
       assert.deepEqual(f.posts, []); assert.deepEqual(f.errors, []); await f.context.close(); passed++;
     }
+    for (const next of ['/community/dating/cards?tab=quick_match', '/community/dating/cards/00000000-0000-4000-8000-000000000071/apply?from=love-pass']) {
+      const f = await fixture(320), { page } = f;
+      await page.goto(origin + '/login?redirect=' + encodeURIComponent(next));
+      for (const [label, path] of [['이메일로 회원가입', '/signup'], ['계정 찾기', '/account-recovery']]) {
+        const link = new URL(await page.getByRole('link', { name: label }).getAttribute('href'), origin);
+        assert.equal(link.pathname, path);
+        assert.equal(link.searchParams.get('next'), next);
+      }
+      await page.goto(origin + '/phone-verification?next=' + encodeURIComponent(next));
+      await page.route('**/api/mypage/phone-verification/send', route => route.fulfill({ json: { pendingPhone: '+821000000000', resendAfterSec: 60 } }));
+      await page.route('**/api/mypage/phone-verification/verify', route => route.fulfill({ status: 409, json: { code: 'PHONE_ALREADY_USED', error: 'hidden@example.invalid' } }));
+      await page.getByRole('textbox', { name: '휴대폰 번호' }).fill('01000000000');
+      await page.getByRole('button', { name: '인증번호 받기' }).click();
+      const code = page.getByRole('textbox', { name: '인증번호', exact: true });
+      await code.fill('123456');
+      await page.getByRole('button', { name: '확인', exact: true }).click();
+      await page.getByRole('button', { name: '계정 찾기', exact: true }).waitFor();
+      assert.equal(await code.count(), 0);
+      assert.doesNotMatch(await page.locator('body').innerText(), /hidden@example.invalid|인증번호를 보냈습니다/);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.deepEqual(f.errors, []); await f.context.close(); passed++;
+    }
     {
       const f = await fixture(320), { page } = f;
       await page.goto(origin + '/dating/1on1?editId=fixture-edit');

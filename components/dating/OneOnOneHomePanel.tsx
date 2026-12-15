@@ -27,7 +27,7 @@ import CandidateImpression from "@/components/dating/CandidateImpression";
 import OneOnOneCandidateReplaceButton from "@/components/dating/OneOnOneCandidateReplaceButton";
 import OneOnOneCandidateViewControls from "@/components/dating/OneOnOneCandidateViewControls";
 import OneOnOneCandidateAvailabilityNotice, { firstWaitingSingleCandidateGroup } from "@/components/dating/OneOnOneCandidateAvailabilityNotice";
-import { DEFAULT_CANDIDATE_VIEW, selectCandidateView, type CandidateViewOptions } from "@/lib/dating-1on1-candidate-view";
+import { DEFAULT_CANDIDATE_VIEW, readCandidateViewRange, selectCandidateView, type CandidateAgeRange, type CandidateViewOptions } from "@/lib/dating-1on1-candidate-view";
 import { eligibleForSingleCandidateRefresh, type SingleCandidateRefreshFields, type SingleCandidateRefreshNotice } from "@/lib/use-one-on-one-candidate-replace";
 import CandidateFavoriteButton from "@/components/dating/CandidateFavoriteButton";
 import OneOnOneFavorites from "@/components/dating/OneOnOneFavorites";
@@ -63,6 +63,7 @@ type OneOnOneCardPreview = {
 };
 
 type OneOnOneRecommendationGroup = SingleCandidateRefreshFields & {
+  starter_candidate_ids?: string[];
   hides_enabled?: boolean;
   hidden_candidate_ids?: string[];
   recommendation_region_widened?: boolean;
@@ -259,8 +260,8 @@ export default function OneOnOneHomePanel({
   onContactCheckout: (matchId: string, offerId?: string, payerContact?: PayerContactChoice) => void;
   onContactNudge: (matchId: string, presetKey: OneOnOneContactNudgePresetKey) => void;
   onAutoSelect: (sourceCardId: string, candidateCardId: string, candidateName?: string | null) => void | Promise<void>;
-  onRefreshRecommendations: (sourceCardId: string) => void;
-  onReplaceCandidate?: (group: SingleCandidateRefreshFields, candidateId: string) => Promise<void>;
+  onRefreshRecommendations: (sourceCardId: string, ageRange?: CandidateAgeRange) => void;
+  onReplaceCandidate?: (group: SingleCandidateRefreshFields, candidateId: string, ageRange?: CandidateAgeRange) => Promise<void>;
   singleRefreshBusy?: { sourceCardId: string; candidateId: string } | null;
   singleRefreshNotice?: SingleCandidateRefreshNotice | null;
   singleRefreshViewerId?: string | null;
@@ -322,8 +323,11 @@ export default function OneOnOneHomePanel({
     !arrivedFromOnboarding && !targetMatchId && !focusIncomingRequests
     ? getOneOnOneMobileAction(incomingRequests.length, ongoingMatches, contactOfferAvailable, actionNow) : null;
   const starterKeys = getOneOnOneStarterKeys(recommendationGroups);
-  const starterPreview = arrivedFromOnboarding && !allCandidatesVisible && !targetMatchId && !focusIncomingRequests && starterKeys.size > 0;
-  const firstBrowse = arrivedFromOnboarding && viewerLoggedIn && hasOneOnOneCard && !shortcutsDisabled &&
+  const firstVisit = arrivedFromOnboarding || (data?.hasSentRequest === false && activeMatches.length === 0 &&
+    recommendationGroups.some(group => group.starter_candidate_ids?.length && !group.refresh_used_at));
+  const starterPreview = firstVisit && !allCandidatesVisible && !targetMatchId && !focusIncomingRequests &&
+    !refreshNotice && !singleRefreshNotice && starterKeys.size > 0;
+  const firstBrowse = firstVisit && viewerLoggedIn && hasOneOnOneCard && !shortcutsDisabled &&
     !targetMatchId && !focusIncomingRequests && !profileError && !recommendationsLoading && !recommendationsError &&
     starterKeys.size > 0 && activeMatches.length === 0 && data?.hasSentRequest !== true;
   const displayedGroups = starterPreview ? getOneOnOneStarterGroups(recommendationGroups) : recommendationGroups;
@@ -336,6 +340,8 @@ export default function OneOnOneHomePanel({
   const viewKey = JSON.stringify([singleRefreshViewerId, recommendationGroups[0]?.source_card_id]);
   const viewOptions = !starterPreview && candidateView?.key === viewKey ? candidateView.options : DEFAULT_CANDIDATE_VIEW;
   const customizedView = viewOptions.nearbyFirst || Boolean(viewOptions.minAge || viewOptions.maxAge);
+  const { min, max, valid: ageValid } = readCandidateViewRange(viewOptions);
+  const refreshAgeRange = ageValid && (min !== null || max !== null) ? { min, max } : undefined;
   const candidateViews = customizedView ? displayedGroups.map(group => {
     const sourceRegion = activeCards.find(card => card.id === group.source_card_id)?.region ?? null;
     return {
@@ -390,7 +396,7 @@ export default function OneOnOneHomePanel({
       jumpToSection(matchesSectionRef.current);
     }
   }
-  const showFirstRequest = viewerLoggedIn && !shortcutsDisabled && !recommendationsLoading && !recommendationsError &&
+  const showFirstRequest = viewerLoggedIn && !firstBrowse && !shortcutsDisabled && !recommendationsLoading && !recommendationsError &&
     !arrivedFromOnboarding && !targetMatchId && !focusIncomingRequests && shouldShowFirstOneOnOneRequest({
       hasSentRequest: data?.hasSentRequest, phoneVerified: data?.status?.phoneVerified,
       cards: myCards, groups: recommendationGroups, matches,
@@ -408,11 +414,11 @@ export default function OneOnOneHomePanel({
     const refreshing = refreshingRecommendationIds.includes(sourceCardId);
     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;
     const canRefresh = Boolean(sourceCardId && group.can_refresh);
-    return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!canRefresh || replacing || favoriteBusyKeys.length > 0}
+    return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0}
       onCheckUsage={onReload}
       plusOffer={{ cardId: sourceCardId, active: plusActive }}
       notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}
-      onRequest={() => onRefreshRecommendations(sourceCardId)} />;
+      onRequest={() => onRefreshRecommendations(sourceCardId, refreshAgeRange)} />;
   }
   function renderMatchSummaryShortcut(showMobileAction: boolean) {
     return <button type="button" disabled={shortcutsDisabled} onClick={() => jumpToMatchSummary(showMobileAction)}
@@ -511,7 +517,7 @@ export default function OneOnOneHomePanel({
       </aside> : null}
 
       <div className="mt-5">
-        {loading ? (
+        {loading && !(data && viewerLoggedIn && !sessionError && processingMatchIds.length > 0) ? (
           <p className="rounded-[24px] bg-neutral-50 p-5 text-sm text-neutral-500">1대1 정보를 불러오는 중...</p>
         ) : sessionError ? (
           <div role="alert" className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm text-neutral-600">
@@ -588,7 +594,8 @@ export default function OneOnOneHomePanel({
             </div>
             <div id="one-on-one-incoming" ref={incomingSectionRef} tabIndex={-1} data-one-on-one-section="incoming" className="scroll-mt-40 rounded-xl outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-rose-300">
             {focusIncomingRequests && incomingRequests.length === 0 ? <p role="status" className="mb-3 rounded-xl bg-neutral-50 p-3 text-sm leading-6 text-neutral-600">현재 응답할 요청이 없어요. 이미 응답했거나 상대가 요청을 취소한 경우 목록이 달라질 수 있어요.</p> : null}
-            <OneOnOneIncomingRequests requests={incomingRequests} renderRequest={(match) => match.counterparty_card ? (
+            <OneOnOneIncomingRequests key={singleRefreshViewerId} processingIds={processingMatchIds}
+              requests={incomingRequests} renderRequest={(match) => match.counterparty_card ? (
               <OneOnOneCandidateCard
                 compact
                 card={match.counterparty_card}
@@ -649,6 +656,7 @@ export default function OneOnOneHomePanel({
               </button> : null}
               {!starterPreview && !recommendationsLoading && !recommendationsError && recommendationCount > 0 ?
                 <OneOnOneCandidateViewControls key={viewKey} options={viewOptions} visible={visibleCandidateCount} total={recommendationCount}
+                  busy={refreshingRecommendationIds.length > 0 || Boolean(singleRefreshBusy)}
                   change={options => setCandidateView({ key: viewKey, options })} reset={() => setCandidateView(null)} /> : null}
               {customizedView && !recommendationsLoading && !recommendationsError && visibleCandidateCount === 0 ?
                 <div className="mt-3 rounded-lg bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-700">
@@ -675,7 +683,7 @@ export default function OneOnOneHomePanel({
                     const adminRecommendations = candidateViews[groupIndex]?.additional ?? group.admin_recommendations ?? [];
                     const refreshing = refreshingRecommendationIds.includes(sourceCardId);
                      const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;
-                    const remainingCount = !arrivedFromOnboarding
+                    const remainingCount = !firstVisit && refreshNotice?.sourceCardId !== sourceCardId && singleRefreshNotice?.sourceCardId !== sourceCardId
                       ? Math.max(0, recommendations.length + adminRecommendations.length - INITIAL_BROWSE_COUNT)
                       : 0;
                     const firstRecommendations = remainingCount ? recommendations.slice(0, INITIAL_BROWSE_COUNT) : recommendations;
@@ -722,8 +730,8 @@ export default function OneOnOneHomePanel({
                               onHidden={onCandidateHidden} /> : null}
                             {!additional && onReplaceCandidate && eligibleForSingleCandidateRefresh(group, candidateId) ?
                               <OneOnOneCandidateReplaceButton busy={replacing && singleRefreshBusy?.candidateId === candidateId}
-                                disabled={Boolean(singleRefreshBusy) || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.length > 0 || Boolean(error)}
-                                onClick={() => { void onReplaceCandidate(group, candidateId); }} /> : null}
+                                disabled={!ageValid || Boolean(singleRefreshBusy) || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.length > 0 || Boolean(error)}
+                                onClick={() => { void onReplaceCandidate(group, candidateId, refreshAgeRange); }} /> : null}
                           </div>
                         </OneOnOneCandidateCard>
                       );

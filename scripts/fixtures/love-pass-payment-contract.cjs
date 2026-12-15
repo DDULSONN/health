@@ -168,6 +168,10 @@ function withoutLovePassMypageAdditions(source) {
 // before hashing every remaining MyPage byte, including payment/disclosure.
 function withoutSingleCandidateMypageChanges(source) {
   const changes = [
+    // Review only the account key and existing in-flight IDs, not the request
+    // filter, its actions, or any payment/reveal markup.
+    ['            <OneOnOneIncomingRequests\n              key={oneOnOneReplaceViewerId}\n              processingIds={processingOneOnOneMatchIds}\n',
+      '            <OneOnOneIncomingRequests\n'],
     ['import OneOnOneCandidateReplaceButton from "@/components/dating/OneOnOneCandidateReplaceButton";\n', ''],
     ['import OneOnOneCandidateAvailabilityNotice, { firstWaitingSingleCandidateGroup } from "@/components/dating/OneOnOneCandidateAvailabilityNotice";\n', ''],
     ['import { eligibleForSingleCandidateRefresh, useOneOnOneCandidateReplace, type SingleCandidateRefreshFields } from "@/lib/use-one-on-one-candidate-replace";\n', ''],
@@ -293,7 +297,7 @@ function withoutSingleCandidatePanelChanges(source) {
     ['  onRetryRecommendations,\n', ''],
     ['  onRetryRecommendations?: () => void;\n', ''],
     ['data-recommendation-retry onClick={onRetryRecommendations ?? onReload}', 'data-recommendation-retry onClick={onReload}'],
-    [`  onReplaceCandidate?: (group: SingleCandidateRefreshFields, candidateId: string) => Promise<void>;
+    [`  onReplaceCandidate?: (group: SingleCandidateRefreshFields, candidateId: string, ageRange?: CandidateAgeRange) => Promise<void>;
   singleRefreshBusy?: { sourceCardId: string; candidateId: string } | null;
   singleRefreshNotice?: SingleCandidateRefreshNotice | null;
   singleRefreshViewerId?: string | null;
@@ -305,10 +309,10 @@ function withoutSingleCandidatePanelChanges(source) {
     ['disabled={!canSelect || refreshing || replacing || processingAutoKeys.length > 0}', 'disabled={!canSelect || refreshing || processingAutoKeys.length > 0}'],
     [`                            {!additional && onReplaceCandidate && eligibleForSingleCandidateRefresh(group, candidateId) ?
                               <OneOnOneCandidateReplaceButton busy={replacing && singleRefreshBusy?.candidateId === candidateId}
-                                disabled={Boolean(singleRefreshBusy) || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.length > 0 || Boolean(error)}
-                                onClick={() => { void onReplaceCandidate(group, candidateId); }} /> : null}
+                                disabled={!ageValid || Boolean(singleRefreshBusy) || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.length > 0 || Boolean(error)}
+                                onClick={() => { void onReplaceCandidate(group, candidateId, refreshAgeRange); }} /> : null}
 `, ''],
-    ['blocked={!canRefresh || replacing || favoriteBusyKeys.length > 0}', 'blocked={!canRefresh || favoriteBusyKeys.length > 0}'],
+    ['blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0}', 'blocked={!canRefresh || favoriteBusyKeys.length > 0}'],
     [`                        {singleRefreshNotice?.sourceCardId === sourceCardId ? <p role="status" className="mt-2 rounded-lg bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-700">{singleRefreshNotice.message}</p> : null}
 `, ''],
     ['  const waitingSingleCandidateGroup = customizedView ? undefined : firstWaitingSingleCandidateGroup(displayedGroups, singleRefreshNotice);\n', ''],

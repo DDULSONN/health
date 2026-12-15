@@ -30,7 +30,7 @@ export type SingleCandidateRefreshRequest = {
   plannedAt: string;
   signal?: AbortSignal;
 } & (
-  { mode: "replace"; fromCandidateCardId: string } |
+  { mode: "replace"; fromCandidateCardId: string; ageRange?: import("./dating-1on1-candidate-view").CandidateAgeRange } |
   { mode: "availability"; previousCandidateCardIds?: readonly string[] }
 );
 

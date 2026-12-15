@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
 module.exports=async({browser,origin,output})=>{
   let passed=0;
   const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-  for(const width of [390,1280])for(const scenario of ['favorites','onboarding','few','empty','missing','inbox','inbox-empty']){
+  for(const width of [390,1280])for(const scenario of ['favorites','onboarding','direct-new','few','empty','missing','inbox','inbox-empty']){
     const context=await browser.newContext({viewport:{width,height:844}}),page=await context.newPage();page.setDefaultTimeout(12000);
     const errors=[],mutations=[];let external=0,failFavorite=true,reads=0,favoriteDelay=null;
     const own={id:id(1),user_id:id(101),name:'검증 본인',sex:'female',age:29,status:'approved',region:'서울'};
@@ -41,10 +41,10 @@ module.exports=async({browser,origin,output})=>{
       switch(url.pathname){
         case '/api/dating/cards/queue-stats':body={male:{public_count:0,pending_count:0,slot_limit:45},female:{public_count:0,pending_count:0,slot_limit:45}};break;
         case '/api/mypage/summary':body={profile:{email:'fixture@example.invalid',nickname:'검증회원',phone_verified:true,nickname_changed_count:0,nickname_change_credits:0,swipe_profile_visible:true},account:{is_banned:false},isAdmin:false,weekly_win_count:0,bodycheck_posts:[]};break;
-        case '/api/dating/1on1/my':body={items:scenario==='missing'?[]:[own]};break;
+        case '/api/dating/1on1/my':body={items:scenario==='missing'?[]:[own],has_sent_request:scenario==='direct-new'?matches.length>0:null};break;
         case '/api/dating/1on1/write-status':body={canWrite:scenario==='missing',phoneVerified:true,writeStatus:'approved',activeRequestStatus:'approved'};break;
         case '/api/dating/1on1/matches/my':body={items:matches};break;
-        case '/api/dating/1on1/recommendations/my':reads++;body={items:scenario==='missing'?[]:[{source_card_id:own.id,source_card_status:'approved',recommendations:main,admin_recommendations:extra,favorite_candidates:saved,hides_enabled:false,refresh_limit:2,refresh_used_count:0,refresh_remaining:2,can_refresh:true}]};break;
+        case '/api/dating/1on1/recommendations/my':reads++;body={items:scenario==='missing'?[]:[{source_card_id:own.id,source_card_status:'approved',starter_candidate_ids:scenario==='direct-new'?[id(4),id(7),id(20)]:undefined,recommendations:main,admin_recommendations:extra,favorite_candidates:saved,hides_enabled:false,refresh_limit:2,refresh_used_count:0,refresh_remaining:2,can_refresh:true}]};break;
         case '/api/dating/cards/viewer-sex':body={status:'resolved',viewerSex:'female',targetSex:'male',source:'one_on_one',canSwitchSex:false,requiresSexSelection:false};break;
         case '/api/dating/cards/my/swipe-status':body={outgoing_likes:[],incoming_likes:[],summary:{incoming_pending:0,outgoing_pending:0}};break;
         case '/api/dating/cards/write-enabled':body={enabled:true};break;
@@ -79,10 +79,14 @@ module.exports=async({browser,origin,output})=>{
         // Success copy precedes the existing reload; assert after the contact
         // returns, rather than sampling the temporary loading view (WebKit).
         await panel.getByText('01000000000',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:/후보 새로고침 · 2회/}).count(),1);
-      }else if(scenario==='onboarding'||scenario==='few'){
+      }else if(scenario==='onboarding'||scenario==='few'||scenario==='direct-new'){
         const expand = panel.getByRole('button',{name:scenario==='few'?'후보 보기 설정':'후보 모두 보기 · 8명',exact:true});
         await expand.waitFor();
         assert.equal(await recommendations.locator('article').count(),scenario==='few'?1:3);
+        if(scenario==='direct-new'){
+          assert.equal(await panel.getByText('1:1 신청서 작성 완료',{exact:true}).count(),0);
+          for (const n of [4,7,20]) await recommendations.getByText(card(n).name,{exact:true}).waitFor();
+        }
         assert.equal(await recommendations.getByRole('button',{name:/후보 새로고침/}).count(),0);
         assert.equal(await panel.locator('[data-one-on-one-primary-refresh]').count(),1);
         assert.ok(await recommendations.evaluate(el=>el.getBoundingClientRect().top < document.querySelector('[data-one-on-one-primary-refresh]').getBoundingClientRect().top));

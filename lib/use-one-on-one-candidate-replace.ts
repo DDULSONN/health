@@ -37,7 +37,7 @@ export function useOneOnOneCandidateReplace({ identity, viewerId, locks, needsRe
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
 
-  const replace = async (group: SingleCandidateRefreshFields, candidateId: string) => {
+  const replace = async (group: SingleCandidateRefreshFields, candidateId: string, ageRange?: import("./dating-1on1-candidate-view").CandidateAgeRange) => {
     const userId = identity.current;
     const sourceCardId = group.source_card_id;
     if (!userId || userId !== viewerId || !sourceCardId || !eligibleForSingleCandidateRefresh(group, candidateId) || active.current ||
@@ -58,11 +58,12 @@ export function useOneOnOneCandidateReplace({ identity, viewerId, locks, needsRe
           "/api/dating/1on1/recommendations/replace", {
             method: "POST", cache: "no-store", signal: controller.signal, headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ source_card_id: sourceCardId, candidate_card_id: candidateId,
-              generation_key: group.single_refresh_generation, impression_ticket: group.impression_ticket }),
+              generation_key: group.single_refresh_generation, impression_ticket: group.impression_ticket, age_range: ageRange }),
           }, 15_000,
         );
         if (!isCurrent()) return;
-        const unchangedMessage = body?.code === "NO_UNSEEN_CANDIDATE" ? "지금 보여드릴 다른 후보가 없어 현재 후보는 그대로예요."
+        const unchangedMessage = body?.code === "NO_UNSEEN_CANDIDATE" && ageRange ? "설정한 나이에 맞는 다른 후보가 없어 그대로 두었어요. 후보 보기 조건을 바꿔보세요."
+          : body?.code === "NO_UNSEEN_CANDIDATE" ? "지금 보여드릴 다른 후보가 없어 현재 후보는 그대로예요."
           : body?.code === "SINGLE_REFRESH_LIMIT" ? "최근 24시간 동안 한 명씩 바꾸기를 모두 사용했어요. 현재 후보는 그대로예요."
           : body?.code === "SINGLE_REFRESH_SLOW_DOWN" ? "잠시 후 다시 눌러 주세요. 현재 후보는 그대로예요." : null;
         if (response.status < 500 && unchangedMessage) {

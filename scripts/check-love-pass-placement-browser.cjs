@@ -205,7 +205,7 @@ async function main() {
         const register = quickMatch.getByRole('link', { name: '오픈카드 작성', exact: true });
         await register.waitFor();
         assert.equal(await register.count(), 1);
-        assert.equal(await register.getAttribute('href'), '/dating/card/new');
+        assert.equal(await register.getAttribute('href'), '/dating/card/new?from=quick_match');
 
         await loadQuickScenario('empty');
         await quickMatch.getByRole('button', { name: '후보 다시 확인', exact: true }).waitFor();

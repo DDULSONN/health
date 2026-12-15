@@ -74,9 +74,9 @@ if (require.main === module) {
       // Same article/children/buttons, with a visibility-only observation hook.
       // Same thumbnail URLs and action children; full photos now open in an in-page dialog.
       : name === 'OneOnOneCandidateCard' ? '92d9e722b16622dad11fe9e6c792a14ddab332b43cb4fc7c5a4c14e26d6ecdd9'
-      // Reviewed sender label/copy only; expand, pagination and accept/reject
-      // children are exercised by participation SSR and actual-page tests.
-      : name === 'OneOnOneIncomingRequests' ? '4f91d61efa993394937b165da22838d88a24ff3d08cedb756275f92e5322e9d1' : baseline.functions[name];
+      // Photo summaries, local deferral and one selected action subtree.
+      // Selection and server-confirmed progression run on both actual pages.
+      : name === 'OneOnOneIncomingRequests' ? '06230afe2b7326d6e34db1f1c996df4baaef6c9da9a8305895872bc745c3cfff' : baseline.functions[name];
     let source = read(file);
     if (name === 'OneOnOneCandidateCard') {
       // The small, read-only region notice is tested separately. Keep the

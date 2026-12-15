@@ -1686,7 +1686,7 @@ function OpenCardsContent() {
   const [homeFeatureTab, setHomeFeatureTab] = useState<HomeFeatureTab>(
     () => parseHomeFeatureTab(searchParams.get("tab")) ?? "open_cards"
   );
-  const [contactHomeNotice, setContactHomeNotice] = useState<{ viewerId: string; matchId: string; hasReply: boolean } | null>(null);
+  const [contactHomeNotice, setContactHomeNotice] = useState<{ viewerId: string; matchId: string; hasReply: boolean; returning: boolean } | null>(null);
   const [openCardOneOnOneEntry, setOpenCardOneOnOneEntry] = useState<(OpenCardOneOnOneEntry & { viewerId: string }) | null>(null);
   const contactNoticeViewer = homeFeatureTab === "open_cards" && viewerSessionReady && viewerLoggedIn &&
     viewerPhoneVerified && !viewerSessionError ? draftUserId : null;
@@ -1710,6 +1710,7 @@ function OpenCardsContent() {
       } catch { /* Optional suggestions do not depend on browser storage. */ }
       if (hasIncoming || suggestion) setOpenCardOneOnOneEntry({
         viewerId: contactNoticeViewer, hasIncoming, suggestion,
+        ...(body.returning === true ? { returning: true } : {}),
         incomingCount: typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : null,
       });
       const matchId = normalizeOneOnOneMatchId(body.matchId);
@@ -1717,7 +1718,7 @@ function OpenCardsContent() {
       try {
         if (sessionStorage.getItem(contactHomeDismissKey(contactNoticeViewer, matchId))) return;
       } catch { /* Privacy mode may disable storage. */ }
-      setContactHomeNotice({ viewerId: contactNoticeViewer, matchId, hasReply: body.hasReply === true });
+      setContactHomeNotice({ viewerId: contactNoticeViewer, matchId, hasReply: body.hasReply === true, returning: body.returning === true });
     }).catch(() => { /* This optional notice cannot hold up the home feed. */ });
     return () => controller.abort();
   }, [contactNoticeViewer]);
@@ -2890,7 +2891,7 @@ function OpenCardsContent() {
   );
 
   const handleOneOnOneRecommendationRefresh = useCallback(
-    async (sourceCardId: string) => {
+    async (sourceCardId: string, ageRange?: import("@/lib/dating-1on1-candidate-view").CandidateAgeRange) => {
       if (!sourceCardId || oneOnOneRefreshLocksRef.current.has(sourceCardId) || oneOnOneRefreshNeedsReloadRef.current) return;
       const group = oneOnOneHome?.recommendations.find((item) => item.source_card_id === sourceCardId);
       // Lock before awaiting consent so rapid taps cannot open multiple dialogs or send twice.
@@ -2899,7 +2900,7 @@ function OpenCardsContent() {
       let confirmedNotConsumed = false;
       let started = false;
       try {
-        if (!await confirmOneOnOneRefresh(group)) return;
+        if (!await confirmOneOnOneRefresh(group, Boolean(ageRange))) return;
         started = true;
         setOneOnOneRefreshNotice(null);
         setRefreshingOneOnOneRecommendationIds((prev) => [...prev, sourceCardId]);
@@ -2907,7 +2908,7 @@ function OpenCardsContent() {
         const { response: res, body } = await fetchClientJson<OneOnOneRefreshUsage & { ok?: boolean; error?: string; request_id?: string }>("/api/dating/1on1/recommendations/refresh", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ source_card_id: sourceCardId, refresh_contract: 2 }),
+          body: JSON.stringify({ source_card_id: sourceCardId, refresh_contract: 2, age_range: ageRange }),
         }, 30_000);
         if (!res.ok || body?.ok !== true) {
           const message = body?.error ?? "추천 후보를 새로고침하지 못했습니다.";
@@ -3144,6 +3145,8 @@ function OpenCardsContent() {
   const registeredProfileServiceCount = Number(hasAnyOpenCardProfile) + Number(hasActiveOneOnOneProfile);
   const oneOnOneEntry = openCardOneOnOneEntry?.viewerId === contactNoticeViewer ? openCardOneOnOneEntry : null;
   const showOneOnOneContact = contactHomeNotice?.viewerId === contactNoticeViewer;
+  const waitingForCard = Boolean(pendingOpenCard && openCardPresenceReady && !openCardPresenceError && contactNoticeViewer);
+  const returningWithReply = showOneOnOneContact && contactHomeNotice?.returning && contactHomeNotice.hasReply;
   const hasProfileDraft = canResumeDatingDraft(profileDraft, { open: hasAnyOpenCardProfile, oneOnOne: hasActiveOneOnOneProfile });
   const showDraftResumeCard = !showLoveFortuneSection && viewerSessionReady && viewerLoggedIn &&
     viewerPhoneVerified && homeProfilePresenceReady && hasProfileDraft;
@@ -3233,9 +3236,10 @@ function OpenCardsContent() {
           })}
         </div>
       </section>
-      {oneOnOneEntry?.hasIncoming ? (
+      {oneOnOneEntry?.hasIncoming && !returningWithReply ? (
         <section aria-label="받은 1:1 요청 안내" className="mb-3 flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-1">
           <p className="min-w-0 py-1.5 text-sm font-semibold text-neutral-900">
+            {oneOnOneEntry.returning ? <span className="block text-xs font-medium text-rose-700">다시 오셨네요. 여기부터 확인해 보세요</span> : null}
             받은 1:1 요청{oneOnOneEntry.incomingCount ? ` ${oneOnOneEntry.incomingCount}건` : ""}
           </p>
           <Link href={`${ONE_ON_ONE_HOME_HREF}&focus=incoming#one-on-one-incoming`} prefetch={false}
@@ -3244,15 +3248,16 @@ function OpenCardsContent() {
           </Link>
         </section>
       ) : null}
-      {contactHomeNotice && showOneOnOneContact ? (
+      {contactHomeNotice && showOneOnOneContact && !(contactHomeNotice.returning && !contactHomeNotice.hasReply && oneOnOneEntry?.hasIncoming) ? (
         <section aria-label="서로 수락한 1:1 매칭 안내" className="mb-3 flex flex-wrap items-center gap-x-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-1.5">
           <p className="min-w-0 flex-1 basis-28 break-keep py-1.5 text-sm font-semibold leading-5 text-neutral-900">
+            {contactHomeNotice.returning ? <span className="block text-xs font-medium text-rose-700">지난 매칭 이어보기</span> : null}
             {contactHomeNotice.hasReply ? "보낸 인사에 답장이 왔어요" : "연락처 교환 전인 매칭이 있어요"}
           </p>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <Link href={oneOnOneMatchHref(contactHomeNotice.matchId)} prefetch={false}
               className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg bg-white px-3 text-sm font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
-              매칭 확인
+              {returningWithReply ? "답장 보기" : "매칭 확인"}
             </Link>
             <button type="button" aria-label="안내 닫기"
               className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-lg text-neutral-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
@@ -3268,7 +3273,10 @@ function OpenCardsContent() {
       {!showOneOnOneContact && !showDraftResumeCard && !oneOnOneEntry?.hasIncoming && oneOnOneEntry?.suggestion ? (
         <section aria-label="1:1 둘러보기 안내" className="mb-3 flex flex-wrap items-center gap-x-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1">
           <p className="min-w-0 flex-1 basis-36 break-keep py-1.5 text-sm text-neutral-700">
-            {oneOnOneEntry.suggestion === "nearby" ? "가까운 1:1 후보도 볼까요?" : "내 지역·나이대에 맞는 1:1도 볼까요?"}
+            {waitingForCard ? "오픈카드 대기 중에도 1:1은 바로 시작해요"
+              : oneOnOneEntry.suggestion === "nearby" ?
+                (oneOnOneEntry.returning ? "아직 안 본 가까운 1:1 후보가 있어요" : "가까운 1:1 후보도 볼까요?")
+                : "내 지역·나이대에 맞는 1:1도 볼까요?"}
             <span className="mt-0.5 block text-xs text-neutral-500">요청 무료 · 연락처 교환만 유료</span>
           </p>
           <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -3299,7 +3307,7 @@ function OpenCardsContent() {
       ) : null}
       {showOpenCardSection ? <OpenCardExtras userId={viewerSessionReady && viewerLoggedIn && viewerPhoneVerified && !viewerSessionError ? draftUserId : null} /> : null}
       {process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED === "1" && showOpenCardSection && viewerSessionReady && viewerLoggedIn && !viewerSessionError && draftUserId ? <InstagramSpotlightCard key={draftUserId} /> : null}
-      {showOpenCardSection && homeAdLink && isOneOnOneWaitNotice ? (
+      {showOpenCardSection && homeAdLink && isOneOnOneWaitNotice && !waitingForCard && !oneOnOneEntry && !showOneOnOneContact && !showDraftResumeCard ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1">
           <p className="min-w-0 py-2 text-xs font-semibold text-neutral-700">1:1 매칭은 대기가 없어요</p>
           <div className="flex flex-wrap items-center gap-x-1">
@@ -3487,7 +3495,7 @@ function OpenCardsContent() {
             {!swipeState.loggedIn ? (
               <Link href={quickMatchLoginHref} className="mt-2 inline-flex min-h-11 items-center justify-center rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">로그인하고 보기</Link>
             ) : swipeRegistrationRequired ? (
-              <Link href="/dating/card/new" className="mt-2 inline-flex min-h-11 items-center justify-center rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">오픈카드 작성</Link>
+              <Link href="/dating/card/new?from=quick_match" className="mt-2 inline-flex min-h-11 items-center justify-center rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">오픈카드 작성</Link>
             ) : !swipeQuotaExhausted ? (
               <button type="button" onClick={() => { void loadSwipe(activeSex, { preferCache: false }); }} className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">후보 다시 확인</button>
             ) : null}
@@ -3581,7 +3589,7 @@ function OpenCardsContent() {
                     로그인하고 보기
                   </Link>
                 ) : !swipeState.canSwipe ? (
-                  <Link href="/dating/card/new" className="col-span-2 inline-flex min-h-12 items-center justify-center rounded-xl bg-rose-600 px-4 text-sm font-bold text-white hover:bg-rose-700">
+                  <Link href="/dating/card/new?from=quick_match" className="col-span-2 inline-flex min-h-12 items-center justify-center rounded-xl bg-rose-600 px-4 text-sm font-bold text-white hover:bg-rose-700">
                     오픈카드 작성
                   </Link>
                 ) : (

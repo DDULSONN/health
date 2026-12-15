@@ -14,6 +14,8 @@ async function main() {
   const resilienceOnly = process.argv.includes('--resilience');
   const duplicatesOnly = process.argv.includes('--duplicates');
   const inboxOnly = process.argv.includes('--inbox-refresh');
+  const incomingOnly = process.argv.includes('--incoming');
+  const incomingScenarios = ['incoming-accept', 'incoming-reject', 'incoming-failure', 'incoming-many', 'incoming-progress', 'incoming-none', 'incoming-read-error', 'incoming-missing-profile'];
   const inboxScenarios = ['inbox-delayed-open', 'inbox-revisit', 'inbox-bfcache', 'inbox-tab-return', 'inbox-retry', 'inbox-retain', 'inbox-malformed', 'inbox-timeout', 'inbox-auth'];
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gymtools-action-copy-browser-'));
   const adapter = path.join(__dirname, 'fixtures/recommendation-refresh-adapters.tsx');
@@ -34,7 +36,7 @@ async function main() {
     compiler.run((error, stats) => { compiler.close(() => {}); if (error || stats.hasErrors()) reject(error || Error(stats.toString({ all: false, errors: true }))); else resolve(); });
   });
   const cssRoot = path.join(root, '.next/static/css');
-  const css = polishOnly
+  const css = polishOnly || incomingOnly
     ? (await require('postcss')([require('@tailwindcss/postcss')({ base: root })]).process(
       fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8'), { from: path.join(root, 'app/globals.css') })).css
     : fs.readdirSync(cssRoot).filter(n => n.endsWith('.css')).map(n => fs.readFileSync(path.join(cssRoot, n), 'utf8')).join('\n');
@@ -53,6 +55,7 @@ async function main() {
     browser = await chromium.launch({ headless: true });
     for (const surface of (inboxOnly ? ['mypage'] : polishOnly || resilienceOnly ? ['home'] : ['home', 'mypage'])) for (const width of [320, 390, 1280]) for (const scenario of (inboxOnly ? inboxScenarios : duplicatesOnly
       ? ['duplicate', 'duplicate-active']
+      : incomingOnly ? incomingScenarios
       : resilienceOnly
       ? ['resilience-outage', 'resilience-malformed', 'resilience-slow', 'resilience-timeout', 'resilience-unauthorized', 'resilience-match-error', 'resilience-profile-error', 'resilience-profile-auth', 'resilience-no-profile-closed', 'resilience-rejected-profile', 'resilience-no-profile-active', 'resilience-no-profile-empty']
       : polishOnly
@@ -64,7 +67,7 @@ async function main() {
       'success', 'failure', 'duplicate', 'duplicate-active', 'proposed', 'read-failure', 'partial-read-failure', 'additional',
       ...(surface === 'mypage' ? ['favorite', 'incoming-other-error'] : []),
       ...(surface === 'mypage' ? inboxScenarios : []),
-      'incoming-accept', 'incoming-reject', 'incoming-failure', 'incoming-many', 'incoming-none', 'incoming-read-error', 'incoming-missing-profile',
+      ...incomingScenarios,
     ])) {
       const context = await browser.newContext({ viewport: { width, height: 844 } });
       const page = await context.newPage(); page.setDefaultTimeout(12000);
@@ -195,7 +198,7 @@ async function main() {
             body = { items: [
             ...(scenario === 'incoming-none' || (['inbox-revisit', 'inbox-bfcache', 'inbox-tab-return'].includes(scenario) && !incomingArrived) ? [] : [match('incoming', 'candidate',
               posts && incomingCase && scenario !== 'incoming-failure' ? (responseAction === 'candidate_accept' ? 'mutual_accepted' : 'candidate_rejected') : 'source_selected', '요청한회원')]),
-            ...(scenario === 'incoming-many' ? Array.from({ length: 8 }, (_, i) => match('more-' + i, 'candidate', 'source_selected', '추가요청회원' + i)) : []),
+            ...(['incoming-many', 'incoming-progress'].includes(scenario) ? Array.from({ length: 8 }, (_, i) => match('more-' + i, 'candidate', 'source_selected', '추가요청회원' + i)) : []),
             match('waiting', 'source', 'source_selected', '기다리는회원'),
             match('complete', 'source', 'mutual_accepted', '교환완료회원', 'approved'),
             ...(scenario === 'proposed' ? [match('proposal', 'source', posts ? 'source_selected' : 'proposed', candidate.name)] : []),
@@ -487,23 +490,61 @@ async function main() {
             // Source-selected sent requests and already mutual matches never appear in this inbox.
             assert.equal(await inbox.getByText('기다리는회원', { exact: true }).count(), 0);
             assert.equal(await inbox.getByText('교환완료회원', { exact: true }).count(), 0);
+            const tiles = inbox.locator('button[aria-current]');
+            const details = inbox.getByRole('group', { name: /상세 프로필/ });
+            const later = inbox.getByRole('button', { name: '나중에', exact: true });
             if (scenario === 'incoming-many') {
-              assert.equal(await inbox.getByRole('button', { name: '수락', exact: true }).count(), 3);
+              assert.equal(await tiles.count(), 3);
+              assert.equal(await tiles.locator('img').count(), 3);
+              assert.match(await tiles.first().innerText(), /29세 · 서울/);
+              assert.match(await tiles.first().innerText(), /회사원/);
+              assert.equal(await inbox.getByRole('button', { name: '수락', exact: true }).count(), 1);
+              if (width === 390) {
+                await inbox.evaluate(el => el.scrollIntoView({ block: 'start' }));
+                await page.evaluate(() => window.scrollBy(0, -120));
+                await page.screenshot({ path: path.join(output, `${surface}-incoming-mobile.png`) });
+              }
               await inbox.getByRole('button', { name: /받은 요청 더보기/ }).click();
-              assert.equal(await inbox.getByRole('button', { name: '수락', exact: true }).count(), 6);
+              assert.equal(await tiles.count(), 6);
               await inbox.getByRole('button', { name: /받은 요청 더보기/ }).click();
-              assert.equal(await inbox.getByRole('button', { name: '수락', exact: true }).count(), 9, 'all requests remain reachable beyond the old 8-item limit');
+              assert.equal(await tiles.count(), 9, 'all requests remain reachable beyond the old 8-item limit');
               assert.equal(await inbox.getByRole('button', { name: /받은 요청 더보기/ }).count(), 0);
+              await tiles.last().press('Enter');
+              assert.match(await details.innerText(), /추가요청회원7/);
+              assert.ok(await details.evaluate(el => el === document.activeElement));
+              await later.click();
+              assert.equal(await tiles.count(), 9);
+              assert.match(await details.innerText(), /요청한회원/);
+              await tiles.last().click();
+              assert.match(await details.innerText(), /추가요청회원7/);
+              assert.equal(await inbox.getByRole('button', { name: '수락', exact: true }).count(), 1);
             } else if (!['incoming-missing-profile', 'incoming-other-error'].includes(scenario)) {
+              if (scenario === 'incoming-progress') {
+                await tiles.nth(1).click(); await later.click();
+                assert.match(await details.innerText(), /추가요청회원1/);
+                await tiles.first().click();
+              } else if (scenario === 'incoming-accept') {
+                await later.click();
+                assert.equal(await details.count(), 0);
+                await tiles.first().click();
+              }
+              assert.equal(posts, 0, 'review and defer never send a response');
               const action = inbox.getByRole('button', { name: scenario === 'incoming-reject' ? '거절' : '수락', exact: true }).first();
               await action.click();
               const busy = inbox.getByRole('button', { name: '처리 중...', exact: true }); await busy.waitFor();
               assert.equal(await busy.isDisabled(), true);
+              assert.equal(await later.isDisabled(), true);
+              assert.equal(await tiles.first().isDisabled(), true);
               assert.equal(await inbox.getByRole('button', { name: '거절', exact: true }).isDisabled(), true);
               // A synthetic second click must still be ignored while the real request is in flight.
               await busy.evaluate(el => el.click()); assert.equal(posts, 1);
               release();
-              if (scenario === 'incoming-failure') {
+              if (scenario === 'incoming-progress') {
+                await inbox.getByRole('group', { name: '추가요청회원1 상세 프로필' }).waitFor();
+                assert.equal(await tiles.count(), 3);
+                assert.match(await shortcut.innerText(), /8건/);
+                assert.equal(await inbox.getByRole('button', { name: '수락', exact: true }).count(), 1);
+              } else if (scenario === 'incoming-failure') {
                 await inbox.getByRole('button', { name: '수락', exact: true }).waitFor();
                 assert.equal(alerts.length, 1);
                 assert.equal(await shortcut.getAttribute('aria-expanded'), 'true');
@@ -511,12 +552,8 @@ async function main() {
                 await inbox.waitFor({ state: 'hidden' });
               }
             }
-            if (width === 390 && scenario === 'incoming-many') {
-              await shortcut.scrollIntoViewIfNeeded();
-              await page.screenshot({ path: path.join(output, `${surface}-incoming-mobile.png`) });
-            }
           }
-          assert.equal(posts, ['incoming-accept', 'incoming-reject', 'incoming-failure'].includes(scenario) ? 1 : 0);
+          assert.equal(posts, ['incoming-accept', 'incoming-reject', 'incoming-failure', 'incoming-progress'].includes(scenario) ? 1 : 0);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'inbox fits mobile width');
           assert.equal(blocked, 0); assert.deepEqual(errors, []);
           console.log(`PASS ${surface} ${width}px ${scenario}`); passed++;

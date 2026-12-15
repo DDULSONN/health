@@ -64,12 +64,27 @@ test('compact next steps show only actionable matches, not waiting or already ex
   assert.equal(render(React.createElement(Steps, { matches: [] })), '');
 });
 
-test('received requests start open but mount only three actionable profiles', () => {
-  const html = render(React.createElement(Inbox, { requests: Array.from({ length: 10 }, (_, i) => ({ id: String(i) })),
+test('received requests show three photo summaries but only one profile with actions', () => {
+  const html = render(React.createElement(Inbox, { requests: Array.from({ length: 10 }, (_, i) => ({
+    id: String(i), counterparty_card: { name: '회원' + i, age: 29, region: '경기', job: '회사원',
+      photo_signed_urls: [`/fixture-${i}.png`, '/more.png'] },
+  })),
     renderRequest: row => React.createElement('p', null, `요청프로필${row.id}`) }));
   assert.ok(html.includes('aria-expanded="true"'));
-  assert.equal((html.match(/요청프로필/g) || []).length, 3);
+  assert.equal((html.match(/요청프로필/g) || []).length, 1);
+  assert.equal((html.match(/<img/g) || []).length, 3);
+  assert.ok(html.includes('29세 · 경기')); assert.ok(html.includes('회사원'));
+  assert.ok(html.includes('나중에')); assert.ok(html.includes('요청프로필0'));
+  assert.doesNotMatch(html, /회원3|fixture-3|more\.png/);
   assert.ok(html.includes('받은 요청 더보기 · 7건'));
+});
+
+test('inbox with missing profile data keeps the fallback without generating any response controls', () => {
+  const html = render(React.createElement(Inbox, { requests: [{ id: 'one', counterparty_card: null }],
+    renderRequest: () => React.createElement('p', null, '확인 불가') }));
+  assert.match(html, /확인 불가/); assert.match(html, /사진 없음/);
+  assert.doesNotMatch(html, /<img|>수락<|>거절<|undefined|NaN/);
+  assert.equal(render(React.createElement(Inbox, { requests: [], renderRequest: () => assert.fail() })), '');
 });
 
 test('uncertain payment states only provide history navigation, never a pay button', () => {

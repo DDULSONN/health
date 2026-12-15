@@ -2,15 +2,15 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { friendReturnPath } from "@/lib/friend-recommendation";
+import { datingAuthDestination, signupHrefForLogin } from "@/lib/dating-auth-return";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { isEmailConfirmed } from "@/lib/auth-confirmed";
 import { safeInternalPath } from "@/lib/safe-internal-path";
 import { checkAccountRecoverySession } from "@/lib/account-recovery-client";
 import { getVerifiedLoginUser } from "@/lib/verified-login-user";
-import { buildPasswordResetHref, safeAccountRecoveryNext } from "@/lib/account-recovery";
-import { accountRecoveryNeedsRetry, authEmailError, readAuthWithTimeout, writeAuthHint } from "@/lib/auth-ui-recovery";
+import { buildAccountRecoveryHref, buildPasswordResetHref, safeAccountRecoveryNext } from "@/lib/account-recovery";
+import { accountRecoveryNeedsRetry, authEmailError, readAuthWithTimeout, recoveryEmailNotice, writeAuthHint } from "@/lib/auth-ui-recovery";
 import InAppAuthNotice from "@/components/InAppAuthNotice";
 import { chromeLoginIntent, isInAppAuthBrowser } from "@/lib/in-app-auth-browser";
 
@@ -57,6 +57,7 @@ function LoginContent() {
   const searchParams = useSearchParams();
 
   const next = safeAccountRecoveryNext(searchParams.get("next") ?? searchParams.get("redirect") ?? "/");
+  const destination = datingAuthDestination(next);
   const tabParam = searchParams.get("tab");
   const resetParam = searchParams.get("reset");
   const recoveryParam = searchParams.get("recovery");
@@ -213,6 +214,11 @@ function LoginContent() {
         },
       });
 
+      const recoveryNotice = isRecoveryFlow && recoveryEmailNotice(authError);
+      if (recoveryNotice) {
+        setSuccess(recoveryNotice);
+        return;
+      }
       if (authError) {
         setError(authEmailError(authError.message));
         return;
@@ -343,7 +349,9 @@ function LoginContent() {
   return (
     <main className="max-w-sm mx-auto px-4 py-16 flex flex-col items-center min-h-[70vh] justify-center">
       <h1 className="text-2xl font-bold text-neutral-900 mb-2">로그인</h1>
-      <p className="text-sm text-neutral-500 mb-6 text-center">로그인하고 프로필과 매칭을 확인하세요.</p>
+      <p className="text-sm text-neutral-500 mb-6 text-center">
+        {destination ? `로그인하면 ${destination}으로 돌아가요.` : "로그인하고 프로필과 매칭을 확인하세요."}
+      </p>
 
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl p-3 mb-4 w-full text-center">{error}</p>}
       {recoveryRetry && <button type="button" onClick={() => setSessionAttempt(value => value + 1)}
@@ -361,15 +369,15 @@ function LoginContent() {
           비밀번호를 잊으셨다면 아래 `비밀번호를 잊으셨나요?` 링크를 눌러 재설정하세요.
         </p>
       )}
-      {reasonParam === "phone_already_used" && (
+      {(isRecoveryFlow || reasonParam === "phone_already_used") && (
         <div className="mb-4 w-full rounded-xl border border-amber-200 bg-amber-50 p-3 text-left">
           <p className="text-sm font-bold text-amber-950">기존 계정으로 로그인해 주세요</p>
           <p className="mt-1 text-xs leading-5 text-amber-800">
-            휴대폰 번호가 이미 등록되어 있습니다. 예전에 가입한 Google·Apple 계정 또는 이메일을 이용해주세요.
+            휴대폰 인증을 마친 Google·Apple 계정 또는 이메일로 로그인하면 이전 프로필을 그대로 이용할 수 있어요.
           </p>
           {isRecoveryFlow && (
             <p className="mt-1 text-xs leading-5 text-amber-700">
-              반드시 예전에 사용한 계정을 선택해주세요. 이메일 링크는 등록된 기존 계정에만 발송됩니다.
+              이메일 링크는 가입한 주소로만 보내요. 이 브라우저에서 링크를 열어 주세요.
             </p>
           )}
         </div>
@@ -397,9 +405,11 @@ function LoginContent() {
       </div>
 
       <p className="w-full text-[11px] text-neutral-500 mb-4 text-left">
-        {mode === "social" && "Google 또는 Apple 계정으로 빠르게 로그인"}
+        {mode === "social" && (isRecoveryFlow && (tabParam === "google" || tabParam === "apple")
+          ? `가입할 때 사용한 ${tabParam === "google" ? "Google" : "Apple"} 계정을 선택해 주세요.`
+          : "Google 또는 Apple 계정으로 빠르게 로그인")}
         {mode === "password" && "이메일/비밀번호: 가장 일반적인 로그인"}
-        {mode === "otp" && "이메일 링크: 비밀번호 없이 메일로 로그인(가끔 만료됨)"}
+        {mode === "otp" && "비밀번호 없이 이메일로 로그인해요."}
       </p>
 
       <div className="w-full space-y-2">
@@ -490,9 +500,12 @@ function LoginContent() {
         )}
       </div>
 
+      <Link href={buildAccountRecoveryHref(next)} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-emerald-700 underline underline-offset-4">
+        {isRecoveryFlow ? "다른 방법으로 계정 찾기" : "가입 방법이 기억나지 않나요? 계정 찾기"}
+      </Link>
       {!isRecoveryFlow && (
-        <div className="mt-6 text-sm text-neutral-600">
-          처음 오셨나요? <Link href={friendReturnPath(next) ? `/signup?share_return=${encodeURIComponent(next)}` : "/signup"} className="text-emerald-700 underline">이메일로 회원가입</Link>
+        <div className="mt-2 text-sm text-neutral-600">
+          처음 오셨나요? <Link href={signupHrefForLogin(next)} className="text-emerald-700 underline">이메일로 회원가입</Link>
         </div>
       )}
 

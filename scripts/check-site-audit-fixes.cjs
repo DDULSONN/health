@@ -51,6 +51,27 @@ test('deferred open-card scroll targets allow only the two direct entry links',(
   for(const hash of ['', '#my-open-card-status-other', '#one-on-one-status', '#contact-care', '#paid-card-received'])assert.equal(anchors.getMypageOpenCardAnchor(hash),null);
 });
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
+test('both quick-match registration links carry only a fixed entry tag', () => {
+  const home = read('app/community/dating/cards/page.tsx');
+  assert.equal(home.split('href="/dating/card/new?from=quick_match"').length - 1, 2);
+});
+for (const [search, edit, saved, expected] of [
+  ['?from=quick_match', false, true, '/community/dating/cards?tab=quick_match'],
+  ['?from=quick_match&next=https://invalid.example', false, true, '/community/dating/cards?tab=quick_match'],
+  ['?from=quick_match', true, true, '/mypage'],
+  ['', false, true, '/mypage'],
+  ['?from=//invalid.example', false, true, '/mypage'],
+  ['?from=quick_match', false, false, null],
+]) test(`open-card return after save: ${search} edit=${edit} success=${saved}`, async () => {
+  const f = formFixture(), visits = [];
+  Object.assign(f.ctx, { isEditMode: edit, editId: edit ? 'open' : '', URLSearchParams,
+    window: { location: { search } }, router: { push: path => visits.push(path) } });
+  const submit = f.run();
+  f.gate.resolve({ ok: saved, json: async () => ({ message: '완료' }) });
+  await submit;
+  assert.equal(f.calls(), 1);
+  assert.deepEqual(visits, expected ? [expected] : []);
+});
 function formFixture(){let calls=0;const gate=deferred(),state={};const ctx={formStep:4,FORM_STEPS:[1,2,3,4],editLoading:false,writeSettingLoading:false,submissionInFlightRef:{current:false},photoPreparation:{isProcessing:()=>false},setError:v=>state.error=v,setFormStep:()=>{},validateStep:()=>'',writeEnabled:true,photos:[null,null],existingRawPaths:['raw/a','raw/b'],existingBlurPaths:['blur/a','blur/b'],existingBlurThumbPath:'blur/a',setSubmitting:v=>state.submitting=v,isEditMode:true,editId:'open',sex:'female',age:'30',region:'서울',heightCm:'165',job:'회사원',trainingYears:'2',idealType:'편한 대화',strengthsText:'배려',photoVisibility:'public',instagramId:'fixture',total3Lift:'',normalizeInstagramId:s=>s,fetch:async()=>{calls++;return gate.promise;},readErrorMessage:async()=> '저장 실패',router:{push:()=>{state.navigated=true;}},alert:()=>{},recordGrowthProfileCreated:()=>{}};const run=vm.runInNewContext(compile('const run='+initializer('app/community/dating/cards/new/page.tsx','submit')+';run;'),ctx);return {ctx,state,gate,run:()=>run({preventDefault(){}}),calls:()=>calls};}
 test('early steps/loading never submit even through implicit Enter',async()=>{for(const override of [{formStep:1},{formStep:2},{formStep:3},{editLoading:true},{writeSettingLoading:true}]){const f=formFixture();Object.assign(f.ctx,override);await f.run();assert.equal(f.calls(),0);}});
 test('final save locks synchronously, rejects duplicate clicks, unlocks after success',async()=>{const f=formFixture(),first=f.run();await f.run();assert.equal(f.calls(),1);assert.equal(f.ctx.submissionInFlightRef.current,true);f.gate.resolve({ok:true,json:async()=>({message:'완료'})});await first;assert.equal(f.state.navigated,true);assert.equal(f.ctx.submissionInFlightRef.current,false);assert.equal(f.state.submitting,false);});

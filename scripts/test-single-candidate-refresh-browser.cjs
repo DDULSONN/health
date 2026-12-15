@@ -8,9 +8,11 @@ const listPath = '/api/dating/1on1/recommendations/my';
 const availabilityWait = 180_010;
 const checkedThrough = '1795700000000';
 
-module.exports = async ({ browser, origin, output }) => {
+module.exports = async ({ browser, origin, output, ageOnly = false }) => {
   let passed = 0;
-  for (const surface of ['home', 'mypage']) for (const scenario of ['success', 'seen-fallback', 'core-outage', 'empty', 'limit', 'slow-down', 'stale', 'unknown', 'identity-change', 'access-lost', 'availability-stock', 'availability-reload', 'availability-identity', 'availability-ineligible']) {
+  for (const surface of ['home', 'mypage']) for (const scenario of ['success', 'seen-fallback', 'core-outage', 'empty', 'empty-age', 'limit', 'slow-down', 'stale', 'unknown', 'identity-change', 'access-lost', 'availability-stock', 'availability-reload', 'availability-identity', 'availability-ineligible']) {
+    const filtered = scenario === 'empty-age';
+    if ((filtered && surface !== 'home') || (ageOnly && !filtered)) continue;
     if (surface === 'mypage' && scenario === 'access-lost') continue;
     const width = scenario === 'empty' ? 1280 : 360;
     const context = await browser.newContext({ viewport: { width, height: 844 } });
@@ -81,11 +83,12 @@ module.exports = async ({ browser, origin, output }) => {
         if (url.pathname === '/api/dating/1on1/recommendations/impressions' || url.pathname.startsWith('/api/analytics/')) return route.fulfill({ json: { ok: true } });
         assert.equal(url.pathname, replacePath);
         assert.equal(req.method(), 'POST');
-        assert.deepEqual(req.postDataJSON(), { source_card_id: own.id, candidate_card_id: old.id, generation_key: 'demo-generation', impression_ticket: 'demo-receipt' });
+        assert.deepEqual(req.postDataJSON(), { source_card_id: own.id, candidate_card_id: old.id, generation_key: 'demo-generation', impression_ticket: 'demo-receipt',
+          ...(filtered ? { age_range: { min: 30, max: null } } : {}) });
         posts++;
         startPost();
         await holdPost;
-        if (scenario === 'empty') return route.fulfill({ status: 409, json: { code: 'NO_UNSEEN_CANDIDATE' } });
+        if (scenario === 'empty' || filtered) return route.fulfill({ status: 409, json: { code: 'NO_UNSEEN_CANDIDATE' } });
         if (scenario === 'limit') return route.fulfill({ status: 409, json: { code: 'SINGLE_REFRESH_LIMIT' } });
         if (scenario === 'slow-down') return route.fulfill({ status: 429, json: { code: 'SINGLE_REFRESH_SLOW_DOWN' } });
         if (scenario === 'stale') return route.fulfill({ status: 409, json: { code: 'SINGLE_REFRESH_STALE' } });
@@ -153,7 +156,7 @@ module.exports = async ({ browser, origin, output }) => {
         await page.getByRole('spinbutton', { name: '최대 나이' }).fill('31');
         await name(other.name).waitFor();
         await name(old.name).waitFor({ state: 'hidden' });
-        await page.getByText('받은 후보 3명 중 1명 표시 · 새로고침 차감 없음', { exact: true }).waitFor();
+        await page.getByText('받은 후보 3명 중 1명 표시 · 새로고침에도 이 나이대를 적용해요.', { exact: true }).waitFor();
         await quota.waitFor();
         assert.equal(posts, 0, 'display settings never swap or debit candidates');
         assert.equal(reads, initialReads, 'display settings never refetch recommendations');
@@ -220,9 +223,26 @@ module.exports = async ({ browser, origin, output }) => {
         continue;
       }
       const before = reads;
+      if (filtered) {
+        await page.getByText('후보 보기 조건', { exact: true }).click();
+        const min = page.getByRole('spinbutton', { name: '최소 나이' });
+        await min.fill('18');
+        assert.equal(await min.getAttribute('aria-invalid'), 'true');
+        assert.equal(await replace.isDisabled(), true);
+        assert.equal(await quota.isDisabled(), true);
+        await min.fill('30');
+        assert.equal(await replace.isEnabled(), true);
+        assert.equal(await quota.isEnabled(), true);
+        assert.equal(posts, 0, 'editing the range is display-only');
+        assert.equal(reads, before);
+      }
       await replace.evaluate(el => { el.click(); el.click(); });
       await page.getByRole('button', { name: '바꾸는 중…', exact: true }).waitFor();
       assert.equal(await quota.isDisabled(), true);
+      if (filtered) {
+        assert.equal(await page.getByRole('spinbutton', { name: '최대 나이' }).isDisabled(), true);
+        assert.equal(await page.getByRole('button', { name: '조건 초기화' }).isDisabled(), true);
+      }
       if (scenario === 'identity-change') {
         await postStarted;
         newIdentity = true;
@@ -281,10 +301,17 @@ module.exports = async ({ browser, origin, output }) => {
         assert.ok(!requests.slice(requests.findIndex(([method, url]) => method === 'POST' && url === replacePath) + 1)
           .some(([, url]) => ['/api/dating/1on1/matches/my', '/api/dating/1on1/my', '/api/dating/1on1/write-status'].includes(url)), 'read-only recovery after failure is recommendation-only');
       } else {
-        const feedback = scenario === 'empty' ? '지금 보여드릴 다른 후보가 없어 현재 후보는 그대로예요.'
+        const feedback = filtered ? '설정한 나이에 맞는 다른 후보가 없어 그대로 두었어요. 후보 보기 조건을 바꿔보세요.'
+          : scenario === 'empty' ? '지금 보여드릴 다른 후보가 없어 현재 후보는 그대로예요.'
           : scenario === 'limit' ? '최근 24시간 동안 한 명씩 바꾸기를 모두 사용했어요. 현재 후보는 그대로예요.'
           : scenario === 'slow-down' ? '잠시 후 다시 눌러 주세요. 현재 후보는 그대로예요.' : '명단을 다시 불러왔어요. 현재 후보를 확인해 주세요.';
         await page.getByText(feedback, { exact: true }).waitFor(); await name(old.name).waitFor();
+        if (filtered) {
+          const min = page.getByRole('spinbutton', { name: '최소 나이' });
+          assert.equal(await min.inputValue(), '30');
+          assert.equal(await min.isEnabled(), true);
+          assert.equal(await quota.isEnabled(), true);
+        }
         if (scenario === 'stale') assert.ok(reads > before);
         else assert.equal(reads, before);
       }

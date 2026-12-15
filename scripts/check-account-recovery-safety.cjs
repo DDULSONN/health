@@ -49,6 +49,52 @@ function linkHref(file, label, bindings) {
 }
 const safePath = load('lib/safe-internal-path.ts');
 const recoveryLinks = load('lib/account-recovery.ts', { '@/lib/safe-internal-path': safePath });
+const datingLinks = load('lib/dating-auth-return.ts', {
+  '@/lib/dating-navigation': load('lib/dating-navigation.ts'),
+  '@/lib/dating-onboarding-entry': load('lib/dating-onboarding-entry.ts'),
+  '@/lib/dating-apply-return': load('lib/dating-apply-return.ts'),
+  '@/lib/friend-recommendation': load('lib/friend-recommendation.ts'),
+});
+const apply = '/community/dating/cards/00000000-0000-4000-8000-000000000071/apply';
+const quick = '/community/dating/cards?tab=quick_match';
+for (const next of [apply, apply + '?from=nearby', apply + '?from=love-pass', quick]) {
+  test('login, signup and existing-account recovery preserve ' + next, () => {
+    for (const path of [next, '/phone-verification?next=' + encodeURIComponent(next)]) {
+      const signup = linkHref('app/login/page.tsx', '이메일로 회원가입', { next: path, ...datingLinks });
+      assert.equal(signup.pathname, '/signup');
+      assert.equal(signup.searchParams.get('next'), next);
+    }
+    const recovery = linkHref('app/login/page.tsx', '다른 방법으로 계정 찾기', { next, ...recoveryLinks });
+    assert.equal(recovery.pathname, '/account-recovery');
+    assert.equal(recovery.searchParams.get('next'), next);
+    const login = new URL(recoveryLinks.buildExistingAccountLoginHref(recovery.searchParams.get('next'), { tab: 'otp', recovery: true }), recovery);
+    assert.equal(login.searchParams.get('recovery'), '1');
+    assert.equal(login.searchParams.get('next'), next);
+  });
+}
+test('signup keeps exact friend returns and ignores untrusted or unrelated actions', () => {
+  for (const next of ['/community/dating/cards?tab=one_on_one', '/onboarding/dating?target=one_on_one']) {
+    assert.equal(datingLinks.signupHrefForLogin(next), '/signup?target=one_on_one');
+    assert.equal(datingLinks.signupHrefForLogin('/phone-verification?next=' + encodeURIComponent(next)), '/signup?target=one_on_one');
+    assert.equal(datingLinks.signupHrefForLogin(next + '&next=//invalid'), '/signup');
+  }
+  const friend = '/s/' + 'a'.repeat(43) + '#candidate-00000000-0000-4000-8000-000000000071';
+  assert.equal(datingLinks.signupHrefForLogin(friend), '/signup?share_return=' + encodeURIComponent(friend));
+  for (const bad of ['//invalid', 'https://invalid', '/login', '/admin', '/phone-verification?next=//invalid',
+    apply + '?from=unknown', apply + '#other', quick + '&next=/admin', quick + '#x', apply.replace('00000000', 'bad')]) {
+    assert.equal(datingLinks.datingAuthReturn(bad), null);
+    assert.equal(datingLinks.signupHrefForLogin(bad), '/signup');
+  }
+  assert.equal(recoveryLinks.safeAccountRecoveryNext('/x/..//invalid'), '/');
+});
+test('recovery mail confirms neither a registered nor a missing address but allows retryable errors', () => {
+  for (const message of ['Signups not allowed for otp', 'User not found', 'Signups disabled']) {
+    assert.equal(ui.recoveryEmailNotice({ message }), ui.recoveryEmailNotice(null));
+  }
+  assert.ok(ui.recoveryEmailNotice(null));
+  assert.equal(ui.recoveryEmailNotice({ message: 'rate limit' }), null);
+  assert.equal(ui.recoveryEmailNotice({ message: 'network unavailable' }), null);
+});
 for (const next of ['/onboarding/dating', '/community/dating/cards?tab=one_on_one#requests', '/mypage?section=matching']) {
   for (const recovery of [true, false]) test('actual reset navigation retains target and recovery mode: ' + next + ' / ' + recovery, () => {
     const reset = linkHref('app/login/page.tsx', '비밀번호를 잊으셨나요?', {

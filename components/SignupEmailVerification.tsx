@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ONE_ON_ONE_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
 import { friendReturnPath } from "@/lib/friend-recommendation";
+import { datingAuthReturn } from "@/lib/dating-auth-return";
 import {
   clearPendingSignup, isConfirmedSignupUser, isSignupEmailRateLimit, readSignupUserWithTimeout,
   rememberSignupEmail, resendSecondsLeft, savePendingSignup, SIGNUP_RESEND_DELAY_MS, type PendingSignup,
@@ -20,7 +21,7 @@ export default function SignupEmailVerification({ pending, callbackUrl, nextPath
   onChangeEmail: () => void;
 }) {
   const router = useRouter();
-  const next = friendReturnPath(nextPath) ?? (nextPath === ONE_ON_ONE_ONBOARDING_HREF ? ONE_ON_ONE_ONBOARDING_HREF : NEXT);
+  const next = friendReturnPath(nextPath) ?? datingAuthReturn(nextPath) ?? (nextPath === ONE_ON_ONE_ONBOARDING_HREF ? ONE_ON_ONE_ONBOARDING_HREF : NEXT);
   const [secondsLeft, setSecondsLeft] = useState(() => resendSecondsLeft(pending.resendAvailableAt));
   const [checking, setChecking] = useState(false);
   const [resending, setResending] = useState(false);
@@ -53,8 +54,10 @@ export default function SignupEmailVerification({ pending, callbackUrl, nextPath
 
   const login = useCallback(() => {
     rememberSignupEmail(pending.email);
-    // Existing login flow still verifies the email/session and applies the phone gate.
-    router.replace(`/login?tab=password&next=${encodeURIComponent(next)}`);
+    // Password login goes straight to next. Unlike onboarding, card actions
+    // don't run their own phone gate when verification happened on another device.
+    const afterLogin = datingAuthReturn(next) ? `/phone-verification?next=${encodeURIComponent(next)}` : next;
+    router.replace(`/login?tab=password&next=${encodeURIComponent(afterLogin)}`);
   }, [pending.email, router, next]);
 
   const checkVerification = useCallback(async (manual = false) => {

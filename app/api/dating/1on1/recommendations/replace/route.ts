@@ -1,4 +1,5 @@
 import { verifyImpressionTicket } from "@/lib/dating-1on1-impressions";
+import { parseRefreshAgeRange } from "@/lib/dating-1on1-candidate-view";
 import { probeOneOnOneRegistrationAfterDeck } from "@/lib/dating-1on1-passive-availability";
 import { loadOneOnOneRecommendations } from "@/lib/dating-1on1-recommendation-service";
 import { ensureAllowedMutationOrigin } from "@/lib/request-origin";
@@ -77,6 +78,8 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const sourceCardId = body?.source_card_id;
   const fromCandidateCardId = body?.candidate_card_id;
+  const ageRange = parseRefreshAgeRange(body?.age_range);
+  if (ageRange === null) return json({ code: "INVALID_AGE_RANGE", error: "나이 조건을 확인해 주세요." }, 400);
   const generationKey = body?.generation_key;
   if (typeof sourceCardId !== "string" || typeof fromCandidateCardId !== "string" ||
     typeof generationKey !== "string" || !generationPattern.test(generationKey)) return stale();
@@ -90,6 +93,7 @@ export async function POST(req: Request) {
     if (!limit.allowed) return json({ code: "SINGLE_REFRESH_SLOW_DOWN", error: "잠시 후에 다시 눌러 주세요." }, 429);
     const response = await loadOneOnOneRecommendations(createAdminClient(), user, undefined, undefined, {
       mode: "replace", sourceCardId, fromCandidateCardId, generationKey, plannedAt, signal: req.signal,
+      ...(ageRange ? { ageRange } : {}),
     });
     return privateResponse(response);
   } catch {

@@ -45,6 +45,13 @@ export function accountRecoveryNeedsRetry(code: string) {
   return code !== "RECOVERY_ACCOUNT_MISMATCH" && code !== "RECOVERY_SESSION_EXPIRED";
 }
 
+// A recovery-only link never creates a user. Don't reveal whether an address
+// belongs to a member by displaying a different result for an unknown address.
+export function recoveryEmailNotice(error: { message: string; code?: string } | null) {
+  if (error && !/signups not allowed|signup.*disabled|user[ _]not[ _]found|otp_disabled/i.test(`${error.code} ${error.message}`)) return null;
+  return "가입한 이메일이라면 로그인 링크를 받을 수 있어요. 받은편지함과 스팸함을 확인해 주세요.";
+}
+
 export function authEmailError(message: string) {
   const lower = message.toLowerCase();
   if (/rate.?limit|too many|security purposes|over_email_send_rate_limit/.test(lower)) {

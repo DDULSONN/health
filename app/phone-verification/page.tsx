@@ -7,6 +7,7 @@ import SignupProgress from "@/components/dating/SignupProgress";
 import { readOnboardingUser } from "@/lib/onboarding-user";
 import { fetchClientJson } from "@/lib/client-json-request";
 import { trackOnboardingEvent } from "@/lib/onboarding-analytics";
+import { datingAuthDestination } from "@/lib/dating-auth-return";
 import {
   buildAccountRecoveryHref,
   buildExistingAccountLoginHref,
@@ -41,6 +42,7 @@ function PhoneVerificationContent() {
   const [checkFailed, setCheckFailed] = useState(false);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const continuesToProfile = next.split("?")[0] === "/onboarding/dating";
+  const destination = datingAuthDestination(next);
   const [analyticsUserId, setAnalyticsUserId] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [pendingPhone, setPendingPhone] = useState<string | null>(null);
@@ -205,7 +207,8 @@ function PhoneVerificationContent() {
       <div>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-neutral-950">휴대폰 인증</h1>
         <p className="mt-2 text-sm leading-6 text-neutral-600">
-          {continuesToProfile ? "본인 확인이 끝나면 프로필 작성으로 이어져요." : "안전한 이용을 위해 본인 확인이 필요해요."}
+          {destination ? `본인 확인이 끝나면 ${destination}으로 돌아가요.`
+            : continuesToProfile ? "본인 확인이 끝나면 프로필 작성으로 이어져요." : "안전한 이용을 위해 본인 확인이 필요해요."}
         </p>
 
         {checkFailed ? (
@@ -240,7 +243,7 @@ function PhoneVerificationContent() {
             {sending ? "발송 중..." : resendAfterSec > 0 ? `${resendAfterSec}초 후 재발송` : "인증번호 받기"}
           </button>
 
-          {pendingPhone && (
+          {pendingPhone && errorCode !== PHONE_ALREADY_USED_CODE && (
             <div className="grid grid-cols-[1fr_auto] gap-2">
               <input
                 aria-label="인증번호"
@@ -269,14 +272,14 @@ function PhoneVerificationContent() {
           <div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
             <p className="text-sm font-bold text-amber-950">이미 가입된 휴대폰 번호예요</p>
             <p className="mt-1 text-xs leading-5 text-amber-800">
-              새 계정에서는 이 번호를 다시 인증할 수 없습니다. 기존 계정으로 로그인하면 이전 프로필을 그대로 이용할 수 있어요.
+              이 번호로 인증한 계정에 로그인하면 이전 프로필을 그대로 쓸 수 있어요. 가입 방법이 기억나지 않으면 계정 찾기를 선택해 주세요.
             </p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="mt-3 grid gap-2">
               <button
                 type="button"
                 disabled={switchingAccount}
                 onClick={() => void moveToExistingAccountLogin()}
-                className="h-10 rounded-lg bg-neutral-950 px-3 text-xs font-bold text-white disabled:opacity-50"
+                className="min-h-11 rounded-lg bg-neutral-950 px-3 text-sm font-bold text-white disabled:opacity-50"
               >
                 {switchingAccount ? "이동 중..." : "기존 계정 로그인"}
               </button>
@@ -284,19 +287,19 @@ function PhoneVerificationContent() {
                 type="button"
                 disabled={switchingAccount}
                 onClick={() => window.location.assign(buildAccountRecoveryHref(next))}
-                className="h-10 rounded-lg border border-amber-300 bg-white px-3 text-xs font-bold text-amber-900 disabled:opacity-50"
+                className="min-h-11 rounded-lg border border-amber-300 bg-white px-3 text-sm font-bold text-amber-900 disabled:opacity-50"
               >
                 계정 찾기
               </button>
             </div>
-            {error && error !== "이미 다른 계정에 등록된 번호입니다." && (
+            {error === "로그인 화면으로 이동하지 못했습니다. 잠시 후 다시 시도해 주세요." && (
               <p className="mt-3 text-xs text-red-600">{error}</p>
             )}
           </div>
         ) : error ? (
           <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</p>
         ) : null}
-        {info && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{info}</p>}
+        {info && errorCode !== PHONE_ALREADY_USED_CODE && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{info}</p>}
       </div>
     </main>
   );

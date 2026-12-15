@@ -9,7 +9,7 @@ import { isEmailConfirmed } from "@/lib/auth-confirmed";
 import { isValidReferralCode, normalizeReferralCode } from "@/lib/referral-code";
 import { safeInternalPath } from "@/lib/safe-internal-path";
 import { checkAccountRecoverySession } from "@/lib/account-recovery-client";
-import { accountRecoveryNeedsRetry, authEmailError, clearConsumedAuthLink, readAuthHint, readAuthWithTimeout, removeAuthHint, writeAuthHint, type AuthLinkAttempt } from "@/lib/auth-ui-recovery";
+import { accountRecoveryNeedsRetry, authEmailError, clearConsumedAuthLink, readAuthHint, readAuthWithTimeout, recoveryEmailNotice, removeAuthHint, writeAuthHint, type AuthLinkAttempt } from "@/lib/auth-ui-recovery";
 import { safeAccountRecoveryNext } from "@/lib/account-recovery";
 
 const STORED_EMAIL_KEY = "recent_login_email";
@@ -109,10 +109,9 @@ function buildCanonicalCallbackUrl(next: string, recovery = false): string {
   return url.toString();
 }
 
-function buildLoginHref(next: string, email: string, recovery = false): string {
+function buildLoginHref(next: string, recovery = false): string {
   const params = new URLSearchParams();
   params.set("next", safeNextPath(next));
-  if (email) params.set("email", email);
   if (recovery) {
     params.set("reason", "phone_already_used");
     params.set("tab", "otp");
@@ -140,7 +139,7 @@ export default function AuthCallbackPage() {
     setInAppBrowser(isInAppBrowser(navigator.userAgent));
 
     const stored = normalizeEmail(readAuthHint(STORED_EMAIL_KEY));
-    const seedEmail = parsed.email || (parsed.recovery ? "" : stored);
+    const seedEmail = parsed.recovery ? "" : parsed.email || stored;
     if (seedEmail) setEmail(seedEmail);
 
     (async () => {
@@ -395,8 +394,9 @@ export default function AuthCallbackPage() {
             },
           });
 
-      if (error) {
-        setMessage(authEmailError(error.message));
+      const recoveryNotice = state?.recovery && !isSignupLink && recoveryEmailNotice(error);
+      if (recoveryNotice || error) {
+        setMessage(recoveryNotice || authEmailError(error?.message ?? ""));
         return;
       }
 
@@ -448,7 +448,7 @@ export default function AuthCallbackPage() {
 
           <div className="mt-4 grid grid-cols-1 gap-2">
             <Link
-              href={buildLoginHref(gatedNext, email, state.recovery)}
+              href={buildLoginHref(gatedNext, state.recovery)}
               className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-emerald-600 text-white text-sm font-medium"
             >
               로그인하러 가기
@@ -479,7 +479,7 @@ export default function AuthCallbackPage() {
             </button>
           )}
           <Link
-            href={buildLoginHref(gatedNext, email, state.recovery)}
+            href={buildLoginHref(gatedNext, state.recovery)}
             className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-amber-600 text-white text-sm font-medium"
           >
             로그인하러 가기

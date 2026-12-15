@@ -25,7 +25,9 @@ const baselines = {
  'app/dating/1on1/page.tsx': '9112040bc54c09cde4af248dbe77e0260a1e7e08c7d4ae561889b68e348d4dbf',
  // Bounded raw/lite/blur upload and error text; save-after-all-upload contract
  // and unchanged-photo preservation exercised by check-dating-trust-ux-browser.cjs.
- 'app/community/dating/cards/new/page.tsx': '578f51961a523fcc40bb18e4a48e01be7a0f733c3b253611a1a5695c19e40530',
+ // Only the post-success destination changed: new cards from quick match return there.
+ // The submit handler and edit/failure paths are exercised in check-site-audit-fixes.
+ 'app/community/dating/cards/new/page.tsx': '3373d02c5c7e10454d4811cd7a4ee4bd95b957a7d062c0bcb3cef0342e75b23b',
  // GET now includes the owner's queue rank. Registration, edit and delete were unchanged.
  'app/api/dating/cards/my/route.ts': 'e0c29895a4510cacd381b6da0395cb4d2b70fc086d2152270130a2109d56565a',
  'app/api/dating/1on1/cards/route.ts': '498240e6c2b59b9fcf2737c6cc756cbfc2f6cc003066e7fa0bf9bdd9dc24a846',

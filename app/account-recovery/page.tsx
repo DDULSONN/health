@@ -9,12 +9,14 @@ import {
   safeAccountRecoveryNext,
 } from "@/lib/account-recovery";
 import { createClient } from "@/lib/supabase/client";
+import { datingAuthDestination } from "@/lib/dating-auth-return";
 
 type RecoveryMethod = "google" | "apple" | "otp" | "password";
 
 function AccountRecoveryContent() {
   const searchParams = useSearchParams();
   const next = useMemo(() => safeAccountRecoveryNext(searchParams.get("next")), [searchParams]);
+  const destination = datingAuthDestination(next);
   const [movingTo, setMovingTo] = useState<RecoveryMethod | null>(null);
   const [error, setError] = useState("");
 
@@ -43,10 +45,12 @@ function AccountRecoveryContent() {
         <p className="text-xs font-bold text-emerald-700">기존 계정 찾기</p>
         <h1 className="mt-2 text-2xl font-black text-neutral-950">가입했던 방법을 선택해 주세요</h1>
         <p className="mt-2 text-sm leading-6 text-neutral-600">
-          개인정보 보호를 위해 휴대폰 번호로 이메일 주소를 보여드리지는 않아요. 예전에 가입했던 방법으로 로그인하면 기존 프로필을 그대로 이용할 수 있습니다.
+          {destination ? `기존 계정으로 로그인하면 ${destination}으로 돌아가요.` : "휴대폰 인증을 마친 계정으로 로그인하면 이전 프로필을 그대로 쓸 수 있어요."}
+          {" "}방법을 선택하면 이 기기에서만 현재 계정이 로그아웃돼요.
         </p>
 
         <div className="mt-6 space-y-2">
+          <p className="text-sm font-semibold text-neutral-800">Google·Apple로 가입했다면</p>
           <button
             type="button"
             disabled={Boolean(movingTo)}
@@ -63,6 +67,8 @@ function AccountRecoveryContent() {
           >
             {movingTo === "apple" ? "이동 중..." : "Apple 계정으로 찾기"}
           </button>
+          <p className="pt-3 text-sm font-semibold text-neutral-800">이메일로 가입했다면</p>
+          <p className="text-xs leading-5 text-neutral-600">비밀번호를 몰라도 가입한 메일함에서 로그인 링크를 열 수 있어요.</p>
           <button
             type="button"
             disabled={Boolean(movingTo)}
@@ -81,9 +87,11 @@ function AccountRecoveryContent() {
           </button>
         </div>
 
-        <p className="mt-4 text-xs leading-5 text-neutral-500">
-          여러 계정을 사용했다면 예전에 짐툴에 가입한 Google 또는 Apple 계정을 선택해주세요.
-        </p>
+        <div className="mt-4 rounded-xl bg-neutral-50 p-3 text-xs leading-5 text-neutral-600">
+          <p className="font-bold text-neutral-900">가입한 이메일이 기억나지 않나요?</p>
+          <p className="mt-1">자주 쓰는 메일함에서 ‘짐툴’이나 ‘helchang.com’을 검색해 보세요. Apple에서 이메일을 숨겼다면 Apple 계정으로 로그인해 주세요.</p>
+          <p className="mt-1">개인정보 보호를 위해 휴대폰 번호로 이메일 주소를 알려드리지 않아요.</p>
+        </div>
         {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</p>}
 
         <Link

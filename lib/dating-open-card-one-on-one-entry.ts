@@ -21,6 +21,7 @@ const STOCK_ACCOUNT_CAP = 3;
 const UNKNOWN_INCOMING = { hasIncoming: false, incomingCount: null } as const;
 
 export type OpenCardOneOnOneEntry = {
+  returning?: true;
   hasIncoming: boolean;
   incomingCount: number | null;
   suggestion: "nearby" | "profile" | null;
@@ -185,7 +186,10 @@ export async function readOpenCardOneOnOneEntry(
   pickMutual: () => Promise<{ matchId: string; hasReply?: boolean } | null> = async () => null,
 ): Promise<OpenCardOneOnOneEntry & { matchId: string | null; hasReply?: boolean }> {
   if (!isId(viewer)) return { ...EMPTY_OPEN_CARD_ONE_ON_ONE_ENTRY, matchId: null };
-  const account = requireData(await db.from("profiles").select("phone_verified,is_banned").eq("user_id", viewer).maybeSingle());
+  const profile = await db.from("profiles").select("phone_verified,is_banned,last_meaningful_activity_at").eq("user_id", viewer).maybeSingle();
+  const account = profile.error && ["42703", "PGRST204"].includes(profile.error.code)
+    ? requireData(await db.from("profiles").select("phone_verified,is_banned").eq("user_id", viewer).maybeSingle())
+    : requireData(profile);
   if (!account || account.is_banned !== false || account.phone_verified !== true) {
     return { ...EMPTY_OPEN_CARD_ONE_ON_ONE_ENTRY, matchId: null };
   }
@@ -196,12 +200,17 @@ export async function readOpenCardOneOnOneEntry(
       .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const entry: OpenCardOneOnOneEntry & { matchId: string | null; hasReply?: boolean } = { ...incoming, suggestion: null, matchId: null };
+  // Only the viewer's inactivity band is needed, never send activity timestamps.
+  const lastActive = profile.data?.last_meaningful_activity_at;
+  const returning = typeof lastActive === "string" && Date.parse(lastActive) <= now - 7 * DAY;
+  if (returning && incoming.hasIncoming) entry.returning = true;
   if (latest.error) return entry;
   const card = latest.data as ProfileCard | null;
   if (card) {
     const notice = await pickMutual().catch(() => null);
     if (notice) {
       entry.matchId = notice.matchId;
+      if (returning) entry.returning = true;
       if (notice.hasReply) entry.hasReply = true;
     }
   }
@@ -212,19 +221,20 @@ export async function readOpenCardOneOnOneEntry(
       if ((card.sex === "male" || card.sex === "female") && parseDatingBirthYear(card.birth_year, now) !== null &&
           await hasSameRegionUnseenStock(db, viewer, { ...card, age: toDatingOneOnOneAge(card.birth_year) }, now)) {
         entry.suggestion = "nearby";
+        if (returning) entry.returning = true;
       }
     } else {
       const [support, openCard, settings] = await Promise.all([
         db.from("dating_card_applications").select("id").eq("applicant_user_id", viewer)
           .in("status", ["submitted", "rejected"]).gte("created_at", date(now - 30 * DAY)).limit(1),
-        db.from("dating_cards").select("id,sex,region,age,created_at").eq("owner_user_id", viewer)
+        db.from("dating_cards").select("id,sex,region,age,created_at,status").eq("owner_user_id", viewer)
           .in("status", ["public", "pending", "expired", "hidden"])
           .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle(),
         db.from("site_settings").select("value_json").eq("key", "dating_1on1_write_status").maybeSingle(),
       ]);
       const open = requireData(openCard);
       const setting = requireData(settings);
-      if (requireData(support)?.length && open && ["male", "female"].includes(open.sex) &&
+      if (open && (open.status === "pending" || requireData(support)?.length) && ["male", "female"].includes(open.sex) &&
           Number.isInteger(open.age) && open.age >= MIN_DATING_AGE && open.age <= 99 &&
           (!setting || setting.value_json?.status === "approved") &&
           await hasSameRegionUnseenStock(db, viewer, open, now)) {

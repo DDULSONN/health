@@ -40,6 +40,9 @@ async function main() {
           problems.push('Unexpected action: ' + request.method() + ' ' + url.pathname);
           return route.abort();
         }
+        if (url.pathname === '/api/dating/cards/my' && mode === 'waiting') {
+          return route.fulfill({json:{items:[{id:MATCH,status:'pending',sex:'female',queue_position:4,can_first_queue_boost:false}]}});
+        }
         if (url.pathname === NOTICE_API) {
           assert.equal(request.method(), 'GET');
           assert.equal(url.search, '?entry=1');
@@ -51,6 +54,10 @@ async function main() {
             hasReply: mode === 'incoming',
             incomingCount: mode === 'incoming' ? 2 : null,
             suggestion: ['nearby','profile'].includes(mode) ? mode : null };
+          if (mode === 'return-reply') Object.assign(result, { returning:true, matchId:currentMatch, hasIncoming:true, hasReply:true });
+          if (mode === 'return-inbox') Object.assign(result, { returning:true, matchId:currentMatch, hasIncoming:true, incomingCount:3 });
+          if (mode === 'return-stock') Object.assign(result, { returning:true, suggestion:'nearby' });
+          if (mode === 'waiting') result.suggestion='profile';
           return route.fulfill({ json: result, status: mode === 'error' ? 503 : 200 });
         }
         if (url.pathname === MATCHES_API) {
@@ -116,6 +123,14 @@ async function main() {
       assert.equal(await notice.getByRole('link').getAttribute('href'), href);
       await inspectHome('incoming-unknown');
       await incoming.getByText('받은 1:1 요청', { exact: true }).waitFor();
+      await inspectHome('return-reply',NEW_MATCH);
+      await notice.getByRole('link',{name:'답장 보기'}).waitFor();
+      assert.equal(await incoming.count(),0);
+      await inspectHome('return-inbox',NEW_MATCH);
+      await incoming.getByText(/받은 1:1 요청 3건/).waitFor();
+      assert.equal(await notice.count(),0);
+      await inspectHome('return-stock');
+      await suggestion.getByText(/아직 안 본 가까운/).waitFor();
       await inspectHome('nearby');
       await suggestion.getByText('가까운 1:1 후보도 볼까요?', { exact: false }).waitFor();
       await suggestion.getByText('요청 무료 · 연락처 교환만 유료', { exact: true }).waitFor();
@@ -130,13 +145,17 @@ async function main() {
       await reuse.waitFor();
       assert.equal(await reuse.getAttribute('href'), '/onboarding/dating?target=one_on_one');
       assert.equal(fullMatchReads, 1, 'contextual home states never preload the full inbox');
-      assert.equal(noticeReads, 11);
+      await inspectHome('waiting');
+      await suggestion.getByText(/오픈카드 대기 중에도/).waitFor();
+      assert.equal(await reuse.getAttribute('href'), '/onboarding/dating?target=one_on_one');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      assert.equal(noticeReads, 15);
       assert.deepEqual(problems, []);
       completed.push(width);
       await ctx.close();
     }
     assert(!fixture.writes.some(write => !write.path.startsWith('/api/analytics/')));
-    console.log(JSON.stringify({ widths: completed, noticeReads: 22, openedMatches: 2, payments: 0, externalRequests: 0, screenshot: path.join(fixture.output, 'contact-home-notice-320.png') }));
+    console.log(JSON.stringify({ widths: completed, noticeReads: 30, openedMatches: 2, payments: 0, externalRequests: 0, screenshot: path.join(fixture.output, 'contact-home-notice-320.png') }));
   } finally {
     await browser?.close();
     await fixture.close();

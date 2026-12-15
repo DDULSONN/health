@@ -229,7 +229,7 @@ for (const remaining of [0, 1, 2]) for (const replacingSourceId of [null, 'fixtu
   assert.ok(renderer);
   const requests = [];
   const {render} = evaluate(renderer.getText(source) + '; exports.render = renderRefreshControl;', {
-    refreshingRecommendationIds: [], onRefreshRecommendations(id) { requests.push(id); }, onReload() {},
+    ageValid: true, refreshAgeRange: undefined, refreshingRecommendationIds: [], onRefreshRecommendations(id) { requests.push(id); }, onReload() {},
     OneOnOneRefreshControl: 'RefreshControl', refreshNotice: null, plusActive: false,
     favoriteBusyKeys: [],
     singleRefreshBusy: replacingSourceId ? { sourceCardId: replacingSourceId, candidateId: 'candidate' } : null,

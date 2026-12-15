@@ -9,6 +9,7 @@ const webpack = require('webpack');
 const root = path.resolve(__dirname, '..');
 const { chromium } = require('./test-browser-runtime.cjs');
 async function main() {
+  const ageOnly = process.argv.includes('--age-range');
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gymtools-refresh-browser-'));
   const adapter = path.join(__dirname, 'fixtures/recommendation-refresh-adapters.tsx');
   await new Promise((resolve, reject) => {
@@ -44,8 +45,10 @@ async function main() {
   let browser, passed = 0;
   try {
     browser = await chromium.launch({ channel: 'msedge', headless: true });
+    if (ageOnly || process.argv.includes('--single-candidate')) {
+      passed = await require('./test-single-candidate-refresh-browser.cjs')({ browser, origin, output, ageOnly });
+    }
     if (process.argv.includes('--single-candidate')) {
-      passed = await require('./test-single-candidate-refresh-browser.cjs')({ browser, origin, output });
       console.log(JSON.stringify({ passed, output, productionRequests: 0 }));
       return;
     }
@@ -82,7 +85,9 @@ async function main() {
       passed = await require('./test-admin-active-counts-browser.cjs')({ browser, origin, output });
     }
     for (const surface of process.argv.includes('--profile-state') || process.argv.includes('--engagement') || process.argv.includes('--hides') || process.argv.includes('--availability') || process.argv.includes('--expansion') || process.argv.includes('--impressions') || process.argv.includes('--region-notice') || process.argv.includes('--new-candidates') || process.argv.includes('--admin-counts') ? [] : ['home', 'mypage']) for (const width of [360, 1280]) {
-      for (const scenario of ['success', 'quota-stale', 'repeat-rotation', 'sequence-rotation', 'no-change', 'no-change-read-failure', 'read-failure', 'bad-read', 'lost-post', 'timeout-post', 'timeout-read', 'timeout-core-read', 'slow-post', 'cancel', 'escape', 'non-plus', 'legacy-plus', 'compensation', 'no-change-compensation']) {
+      for (const scenario of ['success', 'quota-stale', 'repeat-rotation', 'sequence-rotation', 'no-change', 'no-change-age', 'no-change-read-failure', 'read-failure', 'bad-read', 'lost-post', 'timeout-post', 'timeout-read', 'timeout-core-read', 'slow-post', 'cancel', 'escape', 'non-plus', 'legacy-plus', 'compensation', 'no-change-compensation']) {
+        const filtered = scenario === 'no-change-age';
+        if ((filtered && surface !== 'home') || (ageOnly && !filtered)) continue;
         if (scenario === 'timeout-core-read' && surface !== 'home') continue;
         const noChange = scenario.startsWith('no-change');
         const repeatRotation = scenario === 'repeat-rotation' || scenario === 'sequence-rotation';
@@ -117,12 +122,16 @@ async function main() {
           if (req.method() !== 'GET') {
             assert.equal(req.method(), 'POST');
             assert.equal(url.pathname, '/api/dating/1on1/recommendations/refresh');
-            assert.equal(JSON.parse(req.postData()).source_card_id, profile.id);
+            const payload = req.postDataJSON();
+            assert.equal(payload.source_card_id, profile.id);
+            if (filtered) assert.deepEqual(payload, { source_card_id: profile.id, refresh_contract: 2, age_range: { min: 28, max: 29 } });
+            else assert.equal(Object.hasOwn(payload, 'age_range'), false, 'unfiltered refresh keeps its legacy payload');
             posts++;
-            if (scenario === 'slow-post') await postGate;
+            if (scenario === 'slow-post' || filtered) await postGate;
             if (scenario === 'timeout-post') return;
             if (scenario === 'lost-post') { await route.abort(); return; }
             await route.fulfill({ json: { ok: true, source_card_id: profile.id, refresh_limit: 2,
+              ...(filtered ? { age_range_unchanged: true } : {}),
               refresh_consumed: !noCharge, changed_candidate_count: noCharge ? 0 : 1, rotated_candidate_count: repeatRotation ? 1 : 0,
               refresh_remaining: noCharge ? 2 : 1, refresh_used_count: compensated ? 2 : noCharge ? 0 : 1,
               refresh_bonus_remaining: compensated ? noCharge ? 2 : 1 : 0, refresh_used_at: noChange ? null : now } }); return;
@@ -140,7 +149,8 @@ async function main() {
               body = { items: [{ source_card_id: profile.id, source_card_status: 'approved', candidate_pool_count:30, recovery_refresh_applied:false, recommendations: [{
                 ...profile, id: posts && !noChange ? 'candidate-new' : 'candidate-old', user_id: 'other', sex: 'male',
                 name: posts && !noChange ? repeatRotation ? `다른 기존 후보 ${posts}` : '새 후보' : '이전 후보',
-              }], admin_recommendations: [], favorite_candidates: [],
+              }, ...(filtered ? [{ ...profile, id: 'outside', user_id: 'outside-user', name: '범위 밖 후보', sex: 'male', age: 30 }] : [])],
+                admin_recommendations: [], favorite_candidates: [],
                 refresh_limit: 2, refresh_used_count: posts && !noCharge ? 1 : 0,
                 refresh_remaining: scenario === 'quota-stale' && !quotaChecked ? 0 : posts && !noCharge ? 1 : 2,
                 can_refresh: scenario !== 'quota-stale' || quotaChecked,
@@ -200,12 +210,25 @@ async function main() {
             await refresh.scrollIntoViewIfNeeded();
             await page.screenshot({ path: path.join(output, surface + '-mobile-before.png') });
           }
+          if (filtered) {
+            await page.getByText('후보 보기 조건', { exact: true }).click();
+            await page.getByRole('spinbutton', { name: '최소 나이' }).fill('28');
+            const max = page.getByRole('spinbutton', { name: '최대 나이' });
+            await max.fill('27');
+            assert.equal(await max.getAttribute('aria-invalid'), 'true');
+            assert.equal(await refresh.isDisabled(), true, 'invalid range cannot trigger an unrestricted refresh');
+            await max.fill('29');
+            assert.equal(await refresh.isEnabled(), true);
+            await page.getByText('받은 후보 2명 중 1명 표시 · 새로고침에도 이 나이대를 적용해요.', { exact: true }).waitFor();
+            assert.equal(await page.getByText('범위 밖 후보', { exact: true }).count(), 0);
+          }
           await refresh.evaluate(el => { el.click(); el.click(); });
           const confirmation = page.getByRole('dialog', { name: '후보를 새로고침할까요?' });
           await confirmation.waitFor();
           assert.equal(posts, 0, 'no request before explicit consent');
           assert.match((await confirmation.locator('p').innerText()).split('\n')[0], /이미 본 후보만 나오면 횟수는 그대로/);
           await confirmation.getByText(/사용 전 2회 → 이번 사용 후 1회/).waitFor();
+          if (filtered) await confirmation.getByText(/설정한 나이대에 새 후보가 없으면 횟수는 그대로예요/).waitFor();
           if (compensated) await confirmation.getByText(/보상은 사용 전까지 유지되며, 사용하면 다시 충전되지 않아요/).waitFor();
           assert.equal(await confirmation.getByRole('button', { name: '취소', exact: true }).evaluate(el => document.activeElement === el), true);
           if (width === 360 && scenario === 'success') await page.screenshot({ path: path.join(output, surface + '-mobile-confirm.png') });
@@ -220,10 +243,14 @@ async function main() {
           }
           await confirmation.getByRole('button', { name: '새 후보 찾기', exact: true }).evaluate(el => { el.click(); el.click(); });
           await confirmation.waitFor({ state: 'hidden' });
-          if (scenario === 'slow-post') {
+          if (scenario === 'slow-post' || filtered) {
             const pending = page.getByRole('button', { name: '새로고침 중...' }).first();
             await pending.waitFor();
             assert.equal(await pending.isDisabled(), true);
+            if (filtered) {
+              assert.equal(await page.getByRole('spinbutton', { name: '최소 나이' }).isDisabled(), true);
+              assert.equal(await page.getByRole('button', { name: '조건 초기화' }).isDisabled(), true);
+            }
             await pending.evaluate(el => { el.click(); el.click(); });
             assert.equal(posts, 1);
             releasePost();
@@ -243,6 +270,13 @@ async function main() {
           await page.getByText(noChange ? '이전 후보' : repeatRotation ? '다른 기존 후보' : '새 후보', { exact: false }).first().waitFor();
           await page.getByRole('button', { name: noCharge ? /후보 새로고침 · 2회/ : /후보 새로고침 · 1회/ }).first().waitFor();
           assert.equal(posts, 1, 'GET recovery cannot consume an additional refresh');
+          if (filtered) {
+            await page.getByRole('status').filter({ hasText: '설정한 나이대에 새로 보여드릴 후보가 없어 횟수를 사용하지 않았어요.' }).waitFor();
+            assert.equal(await page.getByText('범위 밖 후보', { exact: true }).count(), 0, 'age filter survives the canonical read');
+            assert.equal(await page.getByText('이전 후보', { exact: true }).count(), 1);
+            assert.equal(await refresh.isEnabled(), true);
+            assert.equal(await page.getByText(/새로고침 1회를 사용했어요/).count(), 0);
+          }
           if (scenario === 'sequence-rotation') {
             for (let round = 2; round <= 5; round++) {
               await page.getByRole('button', { name: /후보 새로고침 · 2회/ }).first().click();
@@ -272,7 +306,7 @@ async function main() {
           await page.screenshot({ path: path.join(output, 'failed-' + surface + '-' + width + '-' + scenario + '.png'), fullPage: true });
           console.error(JSON.stringify({ surface, width, scenario, errors, diagnosticScreenshot: output }));
           throw error;
-        } finally { await context.close(); }
+        } finally { releasePost(); await context.close(); }
       }
     }
     console.log(JSON.stringify({ passed, productionRequests: 0, screenshots: output }));

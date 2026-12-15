@@ -6,6 +6,8 @@ export function safeAccountRecoveryNext(input: string | null | undefined) {
   const safePath = safeInternalPath(input);
   const pathname = safePath.split(/[?#]/, 1)[0];
   if (
+    // URL dot-segment normalization can turn "/a/..//host" into "//host".
+    pathname.startsWith("//") ||
     pathname === "/login" || pathname.startsWith("/login/") ||
     pathname === "/signup" || pathname.startsWith("/signup/") ||
     pathname === "/auth" || pathname.startsWith("/auth/") ||

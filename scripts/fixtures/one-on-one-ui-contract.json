@@ -41,7 +41,7 @@
       "onReported={onReported}",
       "onReported={onReported}",
       "onReported={onReported}",
-      "onRequest={() => onRefreshRecommendations(sourceCardId)}",
+      "onRequest={() => onRefreshRecommendations(sourceCardId, refreshAgeRange)}",
       "onSelect={(candidateId, name) => onAutoSelect(sourceCardId, candidateId, name)}"
     ],
     "disabled": [

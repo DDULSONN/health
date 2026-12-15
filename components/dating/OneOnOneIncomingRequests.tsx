@@ -1,17 +1,65 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-export default function OneOnOneIncomingRequests<T extends { id: string; counterparty_card?: { name?: string | null } | null }>({
-  requests, renderRequest,
+type IncomingRequest = {
+  id: string;
+  counterparty_card?: {
+    name?: string | null;
+    age?: number | null;
+    region?: string | null;
+    job?: string | null;
+    photo_signed_urls?: string[];
+  } | null;
+};
+
+function focusSection(section: HTMLElement | null) {
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ block: "start" });
+}
+
+export default function OneOnOneIncomingRequests<T extends IncomingRequest>({
+  requests, processingIds = [], renderRequest,
 }: {
   requests: readonly T[];
+  processingIds?: readonly string[];
   renderRequest: (request: T) => ReactNode;
 }) {
   const [expanded, setExpanded] = useState(true);
   const [visibleCount, setVisibleCount] = useState(3);
+  const [later, setLater] = useState(() => new Set<string>());
+  const [selection, setSelection] = useState<{ id?: string; index: number }>({ id: requests[0]?.id, index: 0 });
   const listId = useId();
+  const detailId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+  const followSelection = useRef(false);
+
+  // Keep only IDs in this view. Details and actions always use the latest inbox,
+  // including when a response fails or the server reorders pending requests.
+  const pending = requests.filter(request => !later.has(request.id));
+  const ordered = [...pending, ...requests.filter(request => later.has(request.id))];
+  const current = ordered.find(request => request.id === selection.id) ?? pending.at(selection.index) ?? pending.at(0);
+  const index = current ? ordered.indexOf(current) : 0;
+  const processing = Boolean(current && processingIds.includes(current.id));
+  // Follow a surviving ID through a refresh. If it leaves the list, keep
+  // its position for the next pending request, then wrap to the beginning.
+  if (selection.id !== current?.id || selection.index !== index) {
+    setSelection({ id: current?.id, index });
+  }
+  useEffect(() => {
+    if (expanded && followSelection.current && !processing) focusSection(detail.current ?? list.current);
+    followSelection.current = expanded && processing;
+  }, [expanded, processing, current?.id]);
+
   if (!requests.length) return null;
+  const count = Math.max(visibleCount, index + 1);
+  function defer(request: T) {
+    const next = pending.at(index + 1) ?? pending.find(item => item.id !== request.id);
+    followSelection.current = true;
+    setLater(previous => new Set(previous).add(request.id));
+    setSelection({ id: next?.id, index: 0 });
+  }
 
   return (
     <section aria-label="받은 1:1 매칭 요청" className="mb-3 border-y border-neutral-200 bg-white">
@@ -30,17 +78,66 @@ export default function OneOnOneIncomingRequests<T extends { id: string; counter
         </span>
         <span className="shrink-0 text-xs font-medium text-rose-700">{expanded ? "접기" : "프로필 보기"} <span aria-hidden="true">{expanded ? "⌃" : "›"}</span></span>
       </button>
-      <div id={listId} hidden={!expanded}>
+      <div id={listId} ref={list} hidden={!expanded} tabIndex={-1} className="scroll-mt-40 rounded-xl focus-visible:outline-rose-500">
         {expanded ? (
-          <div className="space-y-3 pb-3 pt-1">
-            <p className="text-xs leading-5 text-neutral-500">프로필을 보고 수락 또는 거절로 답해 주세요. 수락만으로 연락처가 공개되지는 않아요.</p>
-            {requests.slice(0, visibleCount).map((request) => <div key={request.id}>{renderRequest(request)}</div>)}
-            {requests.length > visibleCount ? (
-              <button type="button" onClick={() => setVisibleCount((count) => count + 3)}
+          <div className="space-y-2 pb-3 pt-1">
+            <div className={requests.length === 1 ? "" : "grid grid-cols-3 gap-2"}>
+              {ordered.slice(0, count).map((request, position) => {
+                const card = request.counterparty_card;
+                const photo = Array.isArray(card?.photo_signed_urls) && card.photo_signed_urls.find(Boolean);
+                const active = request.id === current?.id;
+                const single = requests.length === 1;
+                return (
+                  <button key={request.id} type="button" aria-controls={detailId} aria-current={active} disabled={processing}
+                    onClick={() => {
+                      if (active) return focusSection(detail.current);
+                      followSelection.current = true;
+                      setSelection({ id: request.id, index: position });
+                    }}
+                    className={`min-w-0 overflow-hidden rounded-xl border bg-white text-left focus-visible:outline-2 focus-visible:outline-rose-500 ${single ? "flex w-full items-center gap-2" : "flex flex-col"} ${active ? "border-rose-500 ring-1 ring-rose-500" : "border-neutral-200 hover:border-rose-300"}`}>
+                    <span aria-hidden="true" className={`relative flex shrink-0 items-center justify-center bg-neutral-100 text-xs text-neutral-500 ${single ? "h-24 w-24" : "aspect-square max-h-40 w-full"}`}>
+                      사진 없음
+                      {photo ? (
+                        // Signed member photos use the same private URLs as the detail view.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img key={photo} src={photo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+                          onError={event => { event.currentTarget.hidden = true; }}
+                          className="absolute inset-0 h-full w-full object-cover" />
+                      ) : null}
+                    </span>
+                    <span className="flex w-full min-w-0 flex-1 flex-col break-words px-1.5 py-2 text-xs leading-5 text-neutral-600">
+                      <span className="line-clamp-2 text-sm font-semibold text-neutral-900">{card?.name?.trim() || "받은 요청"}</span>
+                      <span className="line-clamp-2">{[card?.age ? `${card.age}세` : null, card?.region].filter(Boolean).join(" · ")}</span>
+                      <span className="line-clamp-2">{card?.job}</span>
+                      <span className="mt-auto font-semibold text-rose-700">{later.has(request.id) ? "다시 보기" : "상세 보기"}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {requests.length > count ? (
+              <button type="button" onClick={() => setVisibleCount(count + 3)}
                 className="min-h-[44px] w-full rounded-lg border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50">
-                받은 요청 더보기 · {requests.length - visibleCount}건
+                받은 요청 더보기 · {requests.length - count}건
               </button>
             ) : null}
+            {current && pending.length < requests.length ? (
+              <p role="status" className="py-1 text-xs text-neutral-600">나중에 볼 요청 {requests.length - pending.length}건은 목록 끝에 있어요.</p>
+            ) : null}
+            <div id={detailId}>
+              {current ? (
+                <div key={current.id} ref={detail} tabIndex={-1} role="group" aria-label={`${current.counterparty_card?.name || "받은 요청"} 상세 프로필`}
+                  className="scroll-mt-40 rounded-xl focus-visible:outline-2 focus-visible:outline-rose-500">
+                  <p className="mb-2 text-xs leading-5 text-neutral-600">수락만으로 연락처가 공개되지는 않아요.</p>
+                  {renderRequest(current)}
+                  <div className="mt-1 flex items-center justify-between text-xs font-medium text-neutral-700">
+                    <button type="button" onClick={() => focusSection(list.current)} className="min-h-[44px] px-2">목록으로</button>
+                    <button type="button" disabled={processing} onClick={() => defer(current)}
+                      className="min-h-[44px] rounded-lg border border-neutral-200 px-4 hover:bg-neutral-50 disabled:opacity-50">나중에</button>
+                  </div>
+                </div>
+              ) : <p role="status" className="py-2 text-xs text-neutral-600">미룬 요청은 위 목록에서 다시 볼 수 있어요.</p>}
+            </div>
           </div>
         ) : null}
       </div>

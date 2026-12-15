@@ -5,6 +5,7 @@ import { loadOneOnOneRecommendations, type RecommendationRefreshPlan } from "@/l
 import { NextResponse } from "next/server";
 import { compensationFromRefreshResult } from "@/lib/dating-1on1-refresh-compensation";
 import { recordRefreshAttempt } from "@/lib/dating-1on1-refresh-monitor-record";
+import { parseRefreshAgeRange } from "@/lib/dating-1on1-candidate-view";
 
 type RefreshResult = {
   allowed: boolean;
@@ -25,12 +26,16 @@ export async function POST(req: Request) {
   const sourceCardId = typeof body?.source_card_id === "string" ? body.source_card_id.trim() : "";
   if (!sourceCardId) return NextResponse.json({ error: "Source card id is required." }, { status: 400 });
 
+  const ageRange = parseRefreshAgeRange(body?.age_range);
+  if (ageRange === null) return NextResponse.json({ error: "나이 범위를 다시 확인해 주세요." }, { status: 400 });
   const admin = createAdminClient();
   let observedPlan: RecommendationRefreshPlan | undefined;
   try {
     // Read once, simulate with the exact seed the transaction will persist.
     // No client-supplied candidate IDs, counts, timestamps or quota are trusted.
-    const response = await loadOneOnOneRecommendations(admin, user, { sourceCardId, at: new Date().toISOString() });
+    const response = await loadOneOnOneRecommendations(admin, user, {
+      sourceCardId, at: new Date().toISOString(), ...(ageRange ? { ageRange } : {}),
+    });
     if (!response.ok) {
       recordRefreshAttempt(admin, user.id, requestId, undefined, "failed", sourceCardId);
       return response;
@@ -49,7 +54,10 @@ export async function POST(req: Request) {
       }, { status: 409 });
     }
     const repeatRotation = plan.changed_candidate_count === 0 && plan.rotated_candidate_count > 0 && body?.refresh_contract === 2;
-    if (plan.changed_candidate_count === 0 && !repeatRotation) {
+    // A filter may veto a write, never turn a paid page into a free rotation.
+    const noVisibleChange = Boolean(ageRange && !(plan.changed_candidate_count > 0
+      ? plan.visible_changes?.fresh : plan.visible_changes?.rotated));
+    if (noVisibleChange || (plan.changed_candidate_count === 0 && !repeatRotation)) {
       recordRefreshAttempt(admin, user.id, requestId, plan, "unchanged");
       // A read-only no-op: do not rotate the seed, insert history, or alter timestamps.
       // Pre-deployment tabs interpret every 200 as one consumed use. Refuse with
@@ -62,6 +70,7 @@ export async function POST(req: Request) {
       }
       return NextResponse.json({
         ok: true, source_card_id: sourceCardId, refresh_consumed: false, changed_candidate_count: 0,
+        ...(noVisibleChange ? { age_range_unchanged: true } : {}),
         refresh_used_at: plan.expected_refresh_used_at, refresh_limit: plan.refresh_limit,
         refresh_used_count: plan.refresh_used_count, refresh_remaining: plan.refresh_remaining,
         refresh_bonus_remaining: plan.refresh_bonus_remaining,
@@ -107,8 +116,8 @@ export async function POST(req: Request) {
     recordRefreshAttempt(admin, user.id, requestId, plan, repeatRotation ? "rotated" : "changed");
     return NextResponse.json({
       ok: true, source_card_id: sourceCardId, refresh_consumed: !repeatRotation,
-      rotated_candidate_count: plan.rotated_candidate_count,
-      changed_candidate_count: plan.changed_candidate_count, refresh_used_at: row.refreshed_at,
+      rotated_candidate_count: plan.visible_changes?.rotated ?? plan.rotated_candidate_count,
+      changed_candidate_count: plan.visible_changes?.fresh ?? plan.changed_candidate_count, refresh_used_at: row.refreshed_at,
       refresh_limit: plan.refresh_limit, refresh_used_count: row.used_count,
       refresh_remaining: row.remaining_count, next_refresh_at: row.next_refresh_at, plus_active: plan.plus_active,
       refresh_bonus_remaining: compensationFromRefreshResult(plan.refresh_limit, row.used_count, row.remaining_count),

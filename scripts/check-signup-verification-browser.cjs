@@ -84,6 +84,26 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
       });
     }
     const friendBack = '/s/' + 'z'.repeat(43) + '#candidate-00000000-0000-4000-8000-000000000001';
+    const apply = '/community/dating/cards/00000000-0000-4000-8000-000000000071/apply?from=nearby';
+    const quick = '/community/dating/cards?tab=quick_match';
+    await run('verification on another device keeps the phone gate before applying', { entry: '/signup?next=' + encodeURIComponent(apply), pending: true }, async f => {
+      await ready(f.page); await f.page.getByRole('button', { name: '인증했어요 · 계속하기' }).click();
+      await f.page.waitForFunction(() => window.fixtureRedirect?.startsWith('/login?'));
+      const login = new URL(await f.page.evaluate(() => window.fixtureRedirect), origin);
+      assert.equal(login.searchParams.get('next'), '/phone-verification?next=' + encodeURIComponent(apply));
+      assert.equal(login.searchParams.has('email'), false);
+    });
+    for (const next of [apply, quick]) {
+      await run('email signup and phone gate preserve ' + next, { width: 320, entry: '/signup?next=' + encodeURIComponent(next) }, async f => {
+        await fill(f.page); await submit(f.page); await ready(f.page);
+        assert.equal(new URL(f.calls.find(c => c.action === 'signup').body.options.emailRedirectTo).searchParams.get('next'), next);
+        await f.page.reload(); await ready(f.page);
+        f.config.user = confirmed;
+        await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await f.page.waitForFunction(() => window.fixtureRedirect?.startsWith('/phone-verification?'));
+        assert.equal(new URL(await f.page.evaluate(() => window.fixtureRedirect), origin).searchParams.get('next'), next);
+      });
+    }
     const oneOnOneSignup = '/signup?target=one_on_one';
     const oneOnOneNext = '/onboarding/dating?target=one_on_one';
     await run('1:1 email signup, resend and phone verification preserve the selected service', { entry: oneOnOneSignup }, async f => {
@@ -103,6 +123,9 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
       ['Google', oneOnOneSignup, oneOnOneNext],
       ['Apple', oneOnOneSignup, oneOnOneNext],
       ['Google', oneOnOneSignup + '&share_return=' + encodeURIComponent(friendBack), friendBack],
+      ['Google', '/signup?next=' + encodeURIComponent(quick), quick],
+      ['Apple', '/signup?next=' + encodeURIComponent(apply) + '&share_return=' + encodeURIComponent(friendBack), friendBack],
+      ['Apple', '/signup?next=' + encodeURIComponent(apply + '&redirect=//evil.invalid'), '/onboarding/dating'],
       ['Apple', '/signup?target=https://example.invalid&next=/other', '/onboarding/dating'],
     ]) {
       await run(provider + ' signup returns to ' + expected, { entry }, async f => {
@@ -262,11 +285,16 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
     for (const result of [
       { data: { user: null }, error: { message: 'User already registered' } },
       { data: { user: { identities: [] } }, error: null },
-    ]) await run('existing account remains recoverable even when storage is denied', { storage: 'blocked', state: { signupResult: result } }, async f => {
+    ]) await run('existing account remains recoverable even when storage is denied', { storage: 'blocked', entry: '/signup?next=' + encodeURIComponent(apply), state: { signupResult: result } }, async f => {
       await fill(f.page); await submit(f.page);
       await f.page.getByRole('button', { name: '로그인하러 가기' }).waitFor();
       assert.equal(await f.page.getByRole('button', { name: '비밀번호 찾기' }).count(), 1);
       assert.equal(await f.page.getByRole('region', { name: '이메일 인증 대기' }).count(), 0);
+      await f.page.getByRole('button', { name: '비밀번호 찾기' }).click();
+      const reset = new URL(await f.page.evaluate(() => window.fixtureRedirect), origin);
+      assert.equal(reset.pathname, '/auth/reset-password');
+      assert.equal(reset.searchParams.get('next'), apply);
+      assert.equal(reset.searchParams.has('email'), false);
     });
     for (const provider of ['Google', 'Apple']) await run(`${provider} signup survives unavailable storage/consent and locks duplicate clicks`, { storage: 'blocked', state: { consentAbort: true } }, async f => {
       f.config.oauthGate = sleepGate();

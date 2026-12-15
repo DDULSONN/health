@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ONE_ON_ONE_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
 import { friendReturnPath } from "@/lib/friend-recommendation";
+import { datingAuthDestination, datingAuthReturn } from "@/lib/dating-auth-return";
 import SignupProgress from "@/components/dating/SignupProgress";
 import SignupStories from "@/components/SignupStories";
 import SignupEmailVerification from "@/components/SignupEmailVerification";
@@ -59,8 +60,9 @@ export default function SignupPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const onboarding = params.get("target") === "one_on_one" ? ONE_ON_ONE_ONBOARDING_HREF : SIGNUP_NEXT;
-    setSignupNext(friendReturnPath(params.get("share_return")) ?? onboarding);
+    setSignupNext(friendReturnPath(params.get("share_return")) ?? datingAuthReturn(params.get("next")) ?? onboarding);
   }, []);
+  const destination = datingAuthDestination(signupNext);
   const [step, setStep] = useState<SignupStep>("form");
   const [email, setEmail] = useState("");
   const [nickname, setNickname] = useState("");
@@ -343,9 +345,11 @@ export default function SignupPage() {
 
   return (
     <main className="mx-auto my-6 w-[calc(100%-2rem)] max-w-[440px] rounded-3xl border border-neutral-200 bg-white p-5 text-neutral-950 sm:my-10 sm:p-7">
-      <SignupProgress current={0} />
+      {!destination && <SignupProgress current={0} />}
       <h1 className="mb-2 text-2xl font-bold tracking-tight text-neutral-950">회원가입</h1>
-      <p className="mb-6 text-sm leading-6 text-neutral-500">가입하고 내 소개를 올려보세요.</p>
+      <p className="mb-6 text-sm leading-6 text-neutral-500">
+        {destination ? `가입과 휴대폰 인증이 끝나면 ${destination}으로 돌아가요.` : "가입하고 내 소개를 올려보세요."}
+      </p>
 
       {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</p>}
       {info && <p role="status" aria-live="polite" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{info}</p>}
@@ -587,7 +591,7 @@ export default function SignupPage() {
           </button>
           <button
             type="button"
-            onClick={() => router.replace(`/login?tab=password&reset=1&next=${encodeURIComponent(signupNext)}`)}
+            onClick={() => router.replace(`/auth/reset-password?next=${encodeURIComponent(signupNext)}`)}
             className="w-full min-h-[48px] rounded-xl border border-neutral-300 text-neutral-700 font-medium"
           >
             비밀번호 찾기

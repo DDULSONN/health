@@ -8570,6 +8570,8 @@ export default function MyPage() {
           </div>
           {oneOnOneMatchesLoaded ? (
             <OneOnOneIncomingRequests
+              key={oneOnOneReplaceViewerId}
+              processingIds={processingOneOnOneMatchIds}
               requests={myOneOnOneMatches.filter(isIncomingOneOnOneRequest)}
               renderRequest={(match) => {
                 const processing = processingOneOnOneMatchIds.includes(match.id);

@@ -1,4 +1,5 @@
 import { getRegionDistanceMeta } from "@/lib/region-distance";
+import { inRefreshAgeRange, type CandidateAgeRange } from "@/lib/dating-1on1-candidate-view";
 import {
   isCandidateInSourceAgeRange, isRecentlyHandledCandidate, sortCandidatesForSource,
   type ObservedCandidate, type RecommendationCandidate,
@@ -7,7 +8,7 @@ import {
 export type RecommendationPageVisit = { at: number; ids: string[] };
 type Page<T> = { recommendations: T[]; extraRecommendations: T[] };
 type Context = { observations: ObservedCandidate[]; recentPages: RecommendationPageVisit[];
-  handled: Set<string>; limit: number; extraLimit: number };
+  handled: Set<string>; limit: number; extraLimit: number; ageRange?: CandidateAgeRange };
 
 // Called only for an explicit NEW persisted page, with a fully safety-filtered
 // pool. GET restoration and historical replay deliberately keep their contracts.
@@ -87,6 +88,10 @@ export function rotateRecommendationPage<T extends RecommendationCandidate>(
         if (adjacentRegional) adjacentRegionalCount++;
       }
     };
+    // On an explicit filtered refresh, rank within the already eligible pool.
+    // Retain the ordinary fill order for slots beyond the requested age range.
+    const range = context.ageRange;
+    if (range) add(pool.filter(c => meta(c).fresh && !priorIds.has(c.id) && inRefreshAgeRange(c.age, range)));
     // Nearby unseen candidates lead, including older/inactive profiles. Do not
     // reserve slots for active revisits while suitable unseen people remain.
     add(pool.filter(c => meta(c).fresh && meta(c).suitable && !priorIds.has(c.id)));

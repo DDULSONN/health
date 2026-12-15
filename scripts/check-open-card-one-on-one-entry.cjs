@@ -43,7 +43,8 @@ function fixture(options = {}) {
         const has = (method, column, expected) => entry.calls.some(([m,c,v]) => m === method && c === column && (expected === undefined || v === expected));
         let value = [], error = options.failTable === table ? { code: 'fixture' } : null;
         if (table === 'profiles') {
-          assert.ok(has('eq', 'user_id', me)); value = [{ phone_verified: options.verified !== false, is_banned: options.banned === true }];
+          assert.ok(has('eq', 'user_id', me)); value = [{ phone_verified: options.verified !== false, is_banned: options.banned === true,
+            last_meaningful_activity_at: options.lastActive }];
         } else if (table === 'dating_1on1_cards') {
           if (has('eq','user_id',me)) value = options.noProfile ? [] : [source];
           else if (has('eq','region',source.region)) {
@@ -63,7 +64,7 @@ function fixture(options = {}) {
             : (options.unconnectedSupport ? [{ id: uuid(10) }] : []);
         } else if (table === 'dating_cards') {
           assert.ok(has('eq','owner_user_id',me));
-          value = options.noOpenCard ? [] : [{ ...source, age: 33 }];
+          value = options.noOpenCard ? [] : [{ ...source, age: 33, status: options.pending ? 'pending' : 'public' }];
         } else if (table === 'site_settings') value = [{ value_json: { status: options.paused ? 'paused' : 'approved' } }];
         else if (table === 'dating_1on1_candidate_hides') value = options.hidden ? [{ candidate_user_id: them }] : [];
         else if (table === 'dating_1on1_candidate_impressions') value = options.seen ? [{ candidate_user_id: them }] : [];
@@ -190,6 +191,11 @@ test('verified same-region unseen nearby stock may trigger only after existing m
 });
 
 test('OpenCard-only re-use depends on actual unconnected support, write eligibility and viable stock', async () => {
+  const waiting = { noProfile: true, pending: true };
+  assert.equal((await fixture(waiting).pick()).suggestion, 'profile');
+  for (const key of ['paused', 'noStock', 'recentChat', 'hidden', 'seen', 'banned']) {
+    assert.equal((await fixture({ ...waiting, [key]: true }).pick()).suggestion, null, key);
+  }
   const opts = { noProfile: true, unconnectedSupport: true };
   assert.equal((await fixture(opts).pick()).suggestion, 'profile');
   for (const extra of [{ unconnectedSupport: false }, { noOpenCard: true }, { noStock: true }, { paused: true }, { recentChat: true }]) {
@@ -198,4 +204,17 @@ test('OpenCard-only re-use depends on actual unconnected support, write eligibil
   const f = fixture({ ...opts, verified: false });
   assert.deepEqual(await f.pick(), { hasIncoming: false, incomingCount: null, matchId: null, suggestion: null });
   assert.deepEqual(f.reads.map(r => r.table), ['profiles']);
+});
+
+test('return guidance uses verified actions after seven days, without activity data in the response', async () => {
+  const lastActive = new Date(now - 7 * 86400000).toISOString();
+  for (const extra of [{}, { mutual: uuid(8) }]) {
+    const result = await fixture({ lastActive, ...extra }).pick();
+    assert.equal(result.returning, true);
+    assert(!JSON.stringify(result).includes(lastActive));
+  }
+  for (const extra of [{ noStock: true }, { banned: true }, { lastActive: 'bad-date' },
+    { lastActive: new Date(now - 7 * 86400000 + 1).toISOString() }]) {
+    assert.equal((await fixture({ lastActive, ...extra }).pick()).returning, undefined);
+  }
 });

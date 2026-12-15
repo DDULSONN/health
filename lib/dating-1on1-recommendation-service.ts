@@ -59,10 +59,12 @@ import { createImpressionTicket, readCandidateImpressions } from "@/lib/dating-1
 import { readRefreshCompensation } from "@/lib/dating-1on1-refresh-compensation";
 import { readRecommendationPage, recommendationSourceKey } from "@/lib/dating-1on1-recommendation-page-store";
 import { nextRecommendationPage, restoreRecommendationPage } from "@/lib/dating-1on1-recommendation-page";
+import { inRefreshAgeRange, type CandidateAgeRange } from "@/lib/dating-1on1-candidate-view";
 import { readRecommendationHistory } from "@/lib/dating-1on1-recommendation-history";
 import { getRegionDistanceMeta } from "@/lib/region-distance";
 import { candidateHideUserIdsAt, readCandidateHides } from "@/lib/dating-candidate-hides";
 import { getOneOnOneNewCandidateNotice } from "@/lib/dating-1on1-new-candidate-notice";
+import { isRecentStarterDate, selectOneOnOneStarterIds } from "@/lib/dating-1on1-starter-server";
 import { getOneOnOneCandidateAvailability } from "@/lib/dating-1on1-candidate-availability";
 import { partialRecommendationPage, type PartialRefreshChange } from "@/lib/dating-1on1-partial-refresh";
 import { preferredFitDistance, preferredFitDonors, preferredFitOverlay } from "@/lib/dating-1on1-preferred-fit";
@@ -148,6 +150,7 @@ function isMissingFavoriteSchema(error: unknown) {
 }
 
 export type RecommendationRefreshPlan = {
+  visible_changes?: { fresh: number; rotated: number };
   source_card_id: string;
   expected_refresh_used_at: string | null;
   refresh_at: string;
@@ -184,7 +187,7 @@ type RecommendationExpansion = { candidateIds?: readonly string[]; winter?: { so
 // Only server code may request a plan. Public GET has no seed/preview overrides.
 // Both display and consumption use exactly the same safety filters and ranking.
 export async function loadOneOnOneRecommendations(admin: ReturnType<typeof createAdminClient>, user: { id: string },
-  refreshPlan?: { sourceCardId: string; at: string; partialRepair?: boolean }, expansion?: RecommendationExpansion,
+  refreshPlan?: { sourceCardId: string; at: string; partialRepair?: boolean; ageRange?: CandidateAgeRange }, expansion?: RecommendationExpansion,
   singleRefresh?: SingleCandidateRefreshRequest) {
   if ([refreshPlan, expansion, singleRefresh].filter(Boolean).length > 1) throw new Error("Conflicting recommendation actions.");
   const nowMs = refreshPlan ? Date.parse(refreshPlan.at) : singleRefresh ? Date.parse(singleRefresh.plannedAt) : Date.now();
@@ -351,6 +354,8 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
   const profilePhoneMap = new Map([...profiles].flatMap(([userId, profile]) => profile.phone ? [[userId, profile.phone] as const] : []));
   let plusByUserId: Awaited<ReturnType<typeof getActiveOneOnOnePlusByUserIds>>;
   let activityByUserId: Map<string, string>;
+  const starter = !refreshPlan && !singleRefresh && !expansion && isRecentStarterDate(mySourceCards[0].created_at, nowMs)
+    ? { activeUsers: new Set<string>(), recentResponders: new Set<string>() } : null;
   let pairRows: OneOnOnePairHistory[];
   let phoneBlockMap: Awaited<ReturnType<typeof getOneOnOnePhoneBlockMapForUsers>>;
   let adminUserBlockPairSet: Awaited<ReturnType<typeof getOneOnOneAdminUserBlockPairSetForUsers>>;
@@ -374,13 +379,14 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       getDatingContactBlockMapForUsers(admin, allCandidateUserIds),
       getDatingBlockedUserIds(admin, user.id),
       getActiveOneOnOnePlusByUserIds(admin, allCandidateUserIds),
-      fetchRecommendationActivity(admin, candidateUniverse.map((card) => card.user_id), nowMs).catch((error) => {
+      fetchRecommendationActivity(admin, candidateUniverse.map((card) => card.user_id), nowMs, starter?.recentResponders).catch((error) => {
         // GET can degrade gracefully, but a quota write needs the full ranking
         // context. Otherwise recovering optional reads could undo the predicted change.
         if (refreshPlan || expansion) throw error;
         // Activity is a ranking hint, not an eligibility check. Keep recommendations
         // available if this optional signal is unavailable; safety queries still fail closed.
         console.warn("[GET /api/dating/1on1/recommendations/my] activity unavailable", error);
+        if (starter) starter.recentResponders = new Set(); // Discard partial activity batches.
         return new Map<string, string>();
       }),
       readCandidateHides(admin, user.id),
@@ -393,6 +399,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
   for (const card of [...mySourceCards, ...candidateUniverse]) {
     card.plus_expires_at = plusByUserId.get(card.user_id)?.expires_at ?? null;
     card.last_active_at = latestRecommendationActivity(nowMs, card.last_active_at, activityByUserId.get(card.user_id));
+    if (starter && isRecentStarterDate(card.last_active_at, nowMs)) starter.activeUsers.add(card.user_id);
   }
 
   const activeUserIds = new Set<string>();
@@ -635,7 +642,12 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       preferredFitFallbacks.delete(sourceCard.id);
       visibleMainForRefresh.delete(sourceCard.id);
     }
-    if (!simulateRefresh && preferredFitAvailable && !preferredFitPhotoExhausted) {
+    // A fresh receipt must survive the GET following a manual refresh. The
+    // default age overlay cannot tell a deliberately selected age from an
+    // outlier. Keep automatic tuning off for the first 30 minutes of a saved
+    // page; safety, visibility checks and manual swaps still run as usual.
+    const justRefreshed = hasSavedPage && nowMs - pageAt < 30 * 60_000;
+    if (!simulateRefresh && !justRefreshed && preferredFitAvailable && !preferredFitPhotoExhausted) {
       // Hold a generation's chosen slots when a member hides a candidate.
       // Candidates hidden before this page formed were never available to it.
       const main = canonicalMain.filter(card => !hiddenAtGeneration.has(card.user_id));
@@ -700,7 +712,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         { ...pageContext, expansionIds: partialExpansionIds }, pageAt, nowMs) : undefined;
       if (partial) partialResult = partial;
       const next = partial?.page ?? nextRecommendationPage(sourceCard, selectionCandidates, previous,
-        refreshPlan.at, nowMs, pageContext, replay.shownIds);
+        refreshPlan.at, nowMs, { ...pageContext, ageRange: refreshPlan.ageRange }, replay.shownIds);
       recommendations = next.recommendations;
       adminRecommendations = next.extraRecommendations;
     }
@@ -925,7 +937,9 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       for (const row of singleSwaps) lastExposedAt.set(row.to_candidate_user_id,
         Math.max(lastExposedAt.get(row.to_candidate_user_id) ?? 0, Date.parse(row.created_at)));
       const pastMembers = new Set(lastExposedAt.keys());
-      const eligible = pool.filter(card => normalizePhoneForOneOnOneBlock(card.phone ?? ""));
+      const ageRange = singleRefresh.mode === "replace" ? singleRefresh.ageRange : undefined;
+      const eligible = pool.filter(card => normalizePhoneForOneOnOneBlock(card.phone ?? "") &&
+        (!ageRange || inRefreshAgeRange(card.age, ageRange)));
       // The canonical daily list can quietly gain a relevant new registration.
       // Offer a read of that list if it wasn't already on this member's signed
       // screen rather than telling them to replace a stale card.
@@ -1088,6 +1102,8 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       const newIds = new Set(hydrate([...after.recommendations, ...after.admin_recommendations]).map((card) => card.user_id));
       const source = mySourceCards.find(card => card.id === before.source_card_id)!;
       const afterCards = hydrate([...after.recommendations, ...after.admin_recommendations]);
+      const range = refreshPlan.ageRange;
+      const visibleIds = range ? new Set(afterCards.filter(c => inRefreshAgeRange(c.age, range)).map(c => c.user_id)) : null;
       // Monitoring is server-only. A background recovery must not widen a
       // member's region just to manufacture a different page.
       const localAgeMatch = (card: (typeof afterCards)[number]) => {
@@ -1095,6 +1111,10 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         return isCandidateInSourceAgeRange(source, card) && km != null && km <= 90;
       };
       const plan: RecommendationRefreshPlan = {
+        ...(visibleIds ? { visible_changes: {
+          fresh: [...visibleIds].filter(id => !oldIds.has(id)).length,
+          rotated: [...visibleIds].filter(id => !visibleBeforeIds.has(id)).length,
+        } } : {}),
         source_card_id: before.source_card_id, expected_refresh_used_at: before.refresh_used_at,
         refresh_at: refreshPlan.at,
         changed_candidate_count: [...newIds].filter((id) => !oldIds.has(id)).length,
@@ -1176,6 +1196,9 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         favorite_candidates: hydrate(item.favorite_candidates),
         recommendations,
         admin_recommendations: adminRecommendations,
+        ...(starter && source ? { starter_candidate_ids: selectOneOnOneStarterIds(
+          source, visibleCandidates, nowMs, starter.activeUsers, starter.recentResponders,
+        ) } : {}),
         // Compute after final status/identity checks so removed cards cannot trigger the notice.
         recommendation_region_widened: source ? hasWiderRecommendationRegion(source, visibleCandidates) ||
           visibleCandidates.some(widenedPreferredFit) : false,

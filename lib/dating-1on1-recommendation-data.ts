@@ -135,7 +135,9 @@ export async function fetchRecommendationAvailabilityDetails(admin: AdminClient,
   return details;
 }
 
-export async function fetchRecommendationActivity(admin: AdminClient, userIds: string[], nowMs = Date.now()) {
+export async function fetchRecommendationActivity(
+  admin: AdminClient, userIds: string[], nowMs = Date.now(), recentResponders?: Set<string>,
+) {
   const uniqueIds = [...new Set(userIds)];
   const since = new Date(nowMs - 7 * 86400000).toISOString();
   const activity = new Map<string, string>();
@@ -160,6 +162,9 @@ export async function fetchRecommendationActivity(admin: AdminClient, userIds: s
         const value = row[timeColumn];
         const timestamp = Date.parse(value);
         if (!userId || !Number.isFinite(timestamp) || timestamp > nowMs) continue;
+        // One actual reply in the existing seven-day window is enough. Never
+        // score acceptance, number of requests, or how often a member replies.
+        if (timeColumn === "candidate_responded_at") recentResponders?.add(userId);
         if (timestamp > Date.parse(activity.get(userId) ?? "1970-01-01")) activity.set(userId, value);
       }
       if (rows.length < BATCH_SIZE) return;

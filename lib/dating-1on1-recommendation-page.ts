@@ -8,7 +8,7 @@ import { rotateRecommendationPage, type RecommendationPageVisit } from "@/lib/da
 
 type Page<T> = { recommendations: T[]; extraRecommendations: T[] };
 type Context = { handled: Set<string>; extraExcluded: Set<string>; observations: ObservedCandidate[]; limit: number; extraLimit: number;
-  recentPages?: RecommendationPageVisit[] };
+  recentPages?: RecommendationPageVisit[]; ageRange?: import("./dating-1on1-candidate-view").CandidateAgeRange };
 
 // The caller supplies only its fully safety-filtered eligible pool. Saved IDs
 // are an ordering receipt, never permission to bypass a block or active match.

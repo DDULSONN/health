@@ -1157,6 +1157,66 @@ async function runApi(tables, { intercept, signedIn = true, atTime, noticeEnable
   return { response, body, calls: db.calls };
 }
 
+test('starter: new 1:1 profiles preview local fit, recent replies and a new profile without changing the delivered page', async () => {
+  const tables = fixture(7);
+  const [own, closest, ...others] = tables.dating_1on1_cards;
+  for (const c of others) c.region = '서울 마포구';
+  const recent = new Date(now - day).toISOString();
+  const [active, responder, fresh, hidden] = others;
+  tables.profiles.find(p => p.user_id === active.user_id).last_meaningful_activity_at = recent;
+  fresh.created_at = recent;
+  hidden.created_at = recent;
+  hideCandidate(tables, hidden);
+  tables.dating_1on1_match_proposals = [pair({
+    source_user_id: 'someone-else', source_card_id: 'other-card', source_selected_at: recent,
+    candidate_user_id: responder.user_id, candidate_card_id: responder.id, candidate_responded_at: recent, state: 'candidate_rejected',
+  })];
+  const established = await runApi(tables, { atTime: now });
+  assert.equal(established.body.items[0].starter_candidate_ids, undefined);
+  own.created_at = recent;
+  const snapshot = structuredClone(tables);
+  const current = await runApi(tables, { atTime: now });
+  const [group] = current.body.items;
+  const { starter_candidate_ids: hints, ...rest } = group;
+  const expected = [closest.id, responder.id, fresh.id];
+  const delivered = ids([...group.recommendations, ...group.admin_recommendations]);
+  assert.deepEqual(hints, delivered.filter(id => expected.includes(id)), 'never label slots by reason');
+  assert.deepEqual(new Set(hints), new Set(expected));
+  assert.deepEqual(rest, established.body.items[0], 'full order, tickets, favorite cards and quota stay intact');
+  assert.deepEqual(current.calls, established.calls, 'no additional activity or profile queries');
+  assert.deepEqual(tables, snapshot);
+  assert.doesNotMatch(JSON.stringify(current.body), /last_active_at|last_meaningful_activity_at|candidate_responded_at|candidate_rejected|recentResponders/);
+});
+
+test('starter: missing signals, overlapping slots and invalid or future registrations fall back to delivered profiles', () => {
+  const { selectOneOnOneStarterIds: select, isRecentStarterDate: recent } = load('@/lib/dating-1on1-starter-server');
+  const empty = new Set();
+  const rows = [card('a'), card('b'), card('c'), card('d', { created_at: new Date(now + 1).toISOString() })];
+  assert.equal(recent('invalid', now), false);
+  assert.equal(recent(new Date(now - 7 * day).toISOString(), now), true);
+  assert.equal(recent(new Date(now - 7 * day - 1).toISOString(), now), false);
+  assert.deepEqual(select(source, rows, now, empty, empty), ['a', 'b', 'c']);
+  const active = new Set(['user-d']);
+  assert.deepEqual(select(source, rows, now, active, empty), ['a', 'b', 'd']);
+  rows[3].created_at = new Date(now).toISOString();
+  assert.deepEqual(select(source, rows, now, active, active), ['a', 'b', 'd']);
+  assert.deepEqual(select(source, [rows[0], rows[0], ...rows], now, active, active), ['a', 'b', 'd']);
+  assert.deepEqual(select(source, [], now, empty, empty), []);
+});
+
+test('starter: stale or malformed hints never restore hidden cards, duplicate members or include saved-only cards', () => {
+  const { getOneOnOneStarterGroups: preview } = load('@/lib/dating-1on1-starter');
+  const group = { source_card_id: 'source', recommendations: [card('a'), card('b'), card('c'), card('d')],
+    admin_recommendations: [card('new-d', { user_id: 'user-d' }), card('e')], favorite_candidates: [card('saved')],
+    hidden_candidate_ids: ['b'], starter_candidate_ids: ['b', 'd', 'new-d', 'e', 'saved', 'missing'] };
+  const before = structuredClone(group);
+  const [short] = preview([group]);
+  assert.deepEqual(ids(short.recommendations), ['a', 'd']);
+  assert.deepEqual(ids(short.admin_recommendations), ['e']);
+  assert.deepEqual(group, before);
+  assert.deepEqual(ids(preview([{ ...group, starter_candidate_ids: 'bad' }])[0].recommendations), ['a', 'c', 'd']);
+});
+
 for (const mode of ['daily', 'saved', 'legacy']) for (const historyMode of ['overlap', 'disjoint', 'missing']) test(`personal repeat notice and newcomer arrival through actual API: ${mode}/${historyMode}`, async () => {
   const tables = fixture(13);
   const initialAt = now - 3600000;
@@ -1238,10 +1298,12 @@ test('daily newcomer promotion keeps hidden slots and all safety exclusions', as
   assert.deepEqual(tables, snapshot);
 });
 
-async function runRefresh(tables, { intercept, signedIn = true, atTime = now, sourceId = 'source', rpc, legacyClient = false, expansionEnabled = false } = {}) {
+async function runRefresh(tables, { intercept, signedIn = true, atTime = now, sourceId = 'source', rpc, legacyClient = false, expansionEnabled = false, ageRange } = {}) {
   const db = mockDatabase(tables, intercept), rpcCalls = [];
   db.rpc = async (name, args) => {
-    assert.ok(['consume_dating_1on1_recommendation_refresh_checked', 'rotate_dating_1on1_recommendations_without_charge', 'commit_dating_1on1_recommendation_page'].includes(name)); rpcCalls.push(args);
+    const commitPage = ['commit_dating_1on1_recommendation_page', 'commit_dating_1on1_recommendation_page_guarded'].includes(name);
+    assert.ok(commitPage || ['consume_dating_1on1_recommendation_refresh_checked', 'rotate_dating_1on1_recommendations_without_charge'].includes(name));
+    rpcCalls.push(args);
     if (rpc) return rpc(args, name);
     const repeatOnly = name === 'rotate_dating_1on1_recommendations_without_charge' || args.p_repeat_only === true;
     const source = tables.dating_1on1_cards.find(row => row.id === args.p_card_id);
@@ -1252,7 +1314,7 @@ async function runRefresh(tables, { intercept, signedIn = true, atTime = now, so
     tables.dating_1on1_recommendation_refresh_events ??= [];
     tables.dating_1on1_recommendation_refresh_events.push({ card_id: args.p_card_id, user_id: args.p_user_id, refreshed_at: stamp,
       ...(repeatOnly ? { quota_refunded_at: stamp, rotation_only: true } : {}) });
-    if (name === 'commit_dating_1on1_recommendation_page') {
+    if (commitPage) {
       if (tables.dating_1on1_recommendation_page_history) {
         const history = tables.dating_1on1_recommendation_page_history;
         const old = tables.dating_1on1_recommendation_pages?.[0];
@@ -1274,10 +1336,114 @@ async function runRefresh(tables, { intercept, signedIn = true, atTime = now, so
     '@/lib/dating-1on1-expansion': { ...load('@/lib/dating-1on1-expansion'), isExpansionEnabled: () => expansionEnabled },
   }, atTime);
   const response = await apiLoad('@/app/api/dating/1on1/recommendations/refresh/route').POST(new Request('http://localhost/api/dating/1on1/recommendations/refresh', {
-    method: 'POST', body: JSON.stringify({ source_card_id: sourceId, refresh_contract: legacyClient ? undefined : 2, changed_candidate_count: 999, refresh_limit: 99 }),
+    method: 'POST', body: JSON.stringify({ source_card_id: sourceId, refresh_contract: legacyClient ? undefined : 2,
+      age_range: ageRange, changed_candidate_count: 999, refresh_limit: 99 }),
   }));
   return { response, body: await response.json(), calls: db.calls, rpcCalls };
 }
+
+function filteredPageFixture(size = 48) {
+  const tables = fixture(size);
+  tables.dating_1on1_recommendation_pages = [];
+  tables.dating_1on1_recommendation_page_history = [];
+  tables.dating_1on1_single_candidate_swaps = [];
+  const [own, blocked, rejected, wanted] = tables.dating_1on1_cards;
+  own.birth_year = 1997;
+  for (const c of tables.dating_1on1_cards.slice(1)) c.birth_year = 1999;
+  // Intentionally outside the default preference for a 30-year-old source.
+  for (const c of [blocked, rejected, wanted]) c.birth_year = 1991;
+  tables.dating_user_blocks = [{ blocker_user_id: blocked.user_id, blocked_user_id: own.user_id }];
+  tables.dating_1on1_match_proposals = [pair({ candidate_card_id: rejected.id, candidate_user_id: rejected.user_id, state: 'candidate_rejected' })];
+  return { tables, wanted };
+}
+
+test('age_range: malformed bounds abort both POSTs before planning or committing anything', async () => {
+  const { tables } = filteredPageFixture();
+  const f = singleFixture();
+  const [group] = (await singleReaders(f).get()).body.items;
+  const request = payloadForSingle(group, group.single_refresh_candidate_ids[0]);
+  const reader = singleReaders(f);
+  for (const ageRange of [null, [], { min: 30, max: 29 }, { min: null, max: null }, { min: '19', max: 23 },
+    { min: 18, max: 30 }, { min: 30.5, max: null }, { min: null, max: 121 }, { min: 28 }]) {
+    const full = await runRefresh(tables, { ageRange });
+    const single = await reader.replace({ ...request, age_range: ageRange });
+    for (const result of [full, single]) {
+      assert.equal(result.response.status, 400, JSON.stringify(ageRange));
+      assert.equal(result.calls.length, 0);
+      assert.equal(result.rpcCalls.length, 0);
+    }
+  }
+});
+
+test('age_range: blocked and rejected profiles cannot justify a paid refresh of out-of-range people', async () => {
+  const { tables, wanted } = filteredPageFixture();
+  wanted.birth_year = 1999;
+  const snapshot = structuredClone(tables);
+  const before = await runApi(tables, { atTime: now - 1 });
+  const result = await runRefresh(tables, { ageRange: { min: 36, max: null } });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.age_range_unchanged, true);
+  assert.equal(result.body.refresh_consumed, false);
+  assert.equal(result.body.changed_candidate_count, 0);
+  assert.equal(result.body.refresh_remaining, before.body.items[0].refresh_remaining);
+  assert.equal(result.rpcCalls.length, 0);
+  assert.ok(noWrites(result.calls));
+  assert.deepEqual(tables, snapshot);
+  const after = await runApi(tables, { atTime: now + 1 });
+  assert.deepEqual(ids(allCandidates(after.body)), ids(allCandidates(before.body)));
+  const control = await runRefresh(structuredClone(tables));
+  assert.equal(control.body.refresh_consumed, true, 'there were fresh candidates outside the range');
+});
+
+for (const allSeen of [false, true]) test(`age_range: a visible repeat cannot buy a new page or spend quota (allSeen=${allSeen})`, async () => {
+  // Two off-page candidates: the only visible one is a revisit, and the other
+  // is either new (veto the paid page) or also a revisit (free rotation).
+  const { tables, wanted } = filteredPageFixture(17);
+  tables.dating_1on1_candidate_impressions = (allSeen ? tables.dating_1on1_cards.slice(1) : [wanted]).map(c => ({
+    viewer_user_id: 'user-source', candidate_user_id: c.user_id, first_seen_at: new Date(now - day).toISOString(),
+  }));
+  const before = await runApi(tables, { atTime: now - 1 });
+  assert.ok(!ids(allCandidates(before.body)).includes(wanted.id));
+  const control = await runRefresh(structuredClone(tables));
+  assert.equal(control.body.refresh_consumed, !allSeen);
+  assert.ok(control.rpcCalls[0].p_main_candidate_ids.includes(wanted.id));
+  const snapshot = structuredClone(tables);
+  const result = await runRefresh(tables, { ageRange: { min: 36, max: null } });
+  assert.equal(result.response.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.refresh_consumed, false);
+  assert.equal(result.body.changed_candidate_count, 0);
+  assert.equal(result.body.refresh_remaining, before.body.items[0].refresh_remaining);
+  assert.equal(result.rpcCalls.length, allSeen ? 1 : 0);
+  if (allSeen) {
+    assert.equal(result.rpcCalls[0].p_repeat_only, true);
+    assert.equal(result.body.rotated_candidate_count, 1);
+  } else {
+    assert.equal(result.body.age_range_unchanged, true);
+    assert.deepEqual(tables, snapshot);
+  }
+});
+
+test('age_range: only newly visible members count on paid refresh and remain visible on the next GET', async () => {
+  const { tables, wanted } = filteredPageFixture();
+  const before = await runApi(tables, { atTime: now - 1 });
+  assert.ok(!ids(allCandidates(before.body)).includes(wanted.id));
+  const refresh = await runRefresh(tables, { ageRange: { min: 36, max: 36 } });
+  assert.equal(refresh.response.status, 200, JSON.stringify(refresh.body));
+  assert.equal(refresh.body.changed_candidate_count, 1);
+  assert.equal(refresh.body.rotated_candidate_count, 1);
+  assert.equal(refresh.body.refresh_consumed, true);
+  assert.equal(refresh.body.refresh_remaining, before.body.items[0].refresh_remaining - 1);
+  assert.equal(refresh.rpcCalls.length, 1);
+  assert.equal(refresh.rpcCalls[0].p_expected_single_swap_count, 0);
+  assert.equal(tables.dating_1on1_recommendation_refresh_events.length, 1);
+  assert.equal(tables.dating_1on1_recommendation_page_history.length, 1);
+  assert.ok(tables.dating_1on1_recommendation_pages[0].main_candidate_ids.includes(wanted.id));
+  const after = await runApi(tables, { atTime: now + 1 });
+  const delivered = allCandidates(after.body);
+  assert.deepEqual(ids(delivered.filter(c => c.age === 36)), [wanted.id]);
+  assert.ok(delivered.filter(c => !ids(allCandidates(before.body)).includes(c.id)).length > 1);
+  assert.equal(after.body.items[0].refresh_remaining, refresh.body.refresh_remaining);
+});
 
 test('history-aware real API rotates 30 times, preserves photos and rejects unavailable pairs without charging repeats', async () => {
   const tables = fixture(80);
@@ -2355,6 +2521,42 @@ const singleQuota = group => Object.fromEntries(['refresh_remaining', 'refresh_b
 const payloadForSingle = (group, cardId) => ({ source_card_id: group.source_card_id, candidate_card_id: cardId,
   generation_key: group.single_refresh_generation, impression_ticket: group.impression_ticket });
 const noWrites = calls => calls.every(q => !q.insert && !q.update && !q.delete);
+
+for (const mode of ['fresh', 'seen', 'none']) test(`age_range: single replacement honors the filter and preserves full quota (${mode})`, async () => {
+  const f = singleFixture(18);
+  const [blocked, pending, candidate] = f.cards.slice(13);
+  const donor = f.cards[0];
+  for (const c of [donor, blocked, pending]) c.birth_year = 2000;
+  if (mode !== 'none') candidate.birth_year = 2000;
+  candidate.region = '부산'; // Younger and farther than the many nearby, out-of-range options.
+  f.tables.dating_user_blocks = [{ blocker_user_id: blocked.user_id, blocked_user_id: f.own.user_id }];
+  f.tables.dating_1on1_match_proposals = [pair({ source_card_id: f.own.id, source_user_id: f.own.user_id,
+    candidate_card_id: pending.id, candidate_user_id: pending.user_id, state: 'source_selected' })];
+  if (mode === 'seen') f.tables.dating_1on1_candidate_impressions.push({ viewer_user_id: f.own.user_id,
+    candidate_user_id: candidate.user_id, first_seen_at: new Date(now - day).toISOString() });
+  const [before] = (await singleReaders(f).get()).body.items;
+  assert.ok(before.single_refresh_candidate_ids.includes(donor.id));
+  const snapshot = structuredClone(f.tables);
+  const result = await singleReaders(f, { atTime: now + 1, rpc: (args, name) => {
+    assert.equal(name, mode === 'seen' ? FALLBACK_SWAP_RPC : FRESH_SWAP_RPC);
+    assert.equal(args.p_to_candidate_card_id, candidate.id);
+    f.tables[SWAPS].push({ user_id: f.own.user_id, source_card_id: f.own.id, generation_key: args.p_generation_key,
+      from_candidate_card_id: args.p_from_candidate_card_id, to_candidate_card_id: args.p_to_candidate_card_id,
+      to_candidate_user_id: candidate.user_id, created_at: new Date(now + 1).toISOString() });
+    return { data: { ok: true, code: 'swapped' }, error: null };
+  }}).replace({ ...payloadForSingle(before, donor.id), age_range: { min: null, max: 27 } });
+  const unchanged = mode === 'none';
+  assert.equal(result.response.status, unchanged ? 409 : 200, JSON.stringify(result.body));
+  assert.equal(result.body.code, unchanged ? 'NO_UNSEEN_CANDIDATE' : undefined);
+  assert.equal(result.rpcCalls.length, unchanged ? 0 : 1);
+  assert.equal(f.tables[SWAPS].length, unchanged ? 0 : 1);
+  assert.ok(noWrites(result.calls));
+  assert.deepEqual({ ...f.tables, [SWAPS]: [] }, snapshot);
+  const [after] = (await singleReaders(f, { atTime: now + 2 }).get()).body.items;
+  assert.deepEqual(ids(after.recommendations), ids(before.recommendations).map(id => !unchanged && id === donor.id ? candidate.id : id));
+  assert.deepEqual(ids(after.admin_recommendations), ids(before.admin_recommendations));
+  assert.deepEqual(singleQuota(after), singleQuota(before));
+});
 
 function preferredFitFixture(size = 26) {
   const f = singleFixture(size);

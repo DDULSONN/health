@@ -64,6 +64,7 @@ assert.equal(server.readSignupEmailConsentToken(token, { ...user, app_metadata: 
     if (id.endsWith("/in-app-auth-browser")) return load("lib/in-app-auth-browser.ts", name => name === "./safe-internal-path" ? load("lib/safe-internal-path.ts") : require(name));
     if (id.endsWith("/signup-verification")) return load("lib/signup-verification.ts");
     if (id.endsWith("/dating-onboarding-entry")) return load("lib/dating-onboarding-entry.ts");
+    if (id.endsWith("/dating-auth-return")) return load("lib/dating-auth-return.ts", name => load(name.slice(2) + ".ts"));
     if (id.endsWith("/friend-recommendation")) return load("lib/friend-recommendation.ts");
     if (id.endsWith("/signup-email-consent")) return copy;
     if (id.endsWith("/growth-analytics")) return load("lib/growth-analytics.ts");

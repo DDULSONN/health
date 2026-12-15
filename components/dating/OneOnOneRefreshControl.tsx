@@ -22,10 +22,11 @@ export function useOneOnOneRefreshConfirmation() {
     setRequest(null);
     current.resolve(confirmed);
   }, []);
-  const confirmOneOnOneRefresh = useCallback((usage?: OneOnOneRefreshUsage | null) => {
+  const confirmOneOnOneRefresh = useCallback((usage?: OneOnOneRefreshUsage | null, filtered = false) => {
     if (pending.current) return Promise.resolve(false);
     return new Promise<boolean>(resolve => {
-      const next = { message: buildOneOnOneRefreshConfirmation(usage), resolve };
+      const message = buildOneOnOneRefreshConfirmation(usage);
+      const next = { message: filtered ? message + "\n설정한 나이대에 새 후보가 없으면 횟수는 그대로예요." : message, resolve };
       pending.current = next;
       setRequest(next);
     });

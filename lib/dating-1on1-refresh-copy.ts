@@ -18,6 +18,7 @@ export type OneOnOneRefreshUsage = {
   can_refresh?: boolean;
   next_refresh_at?: string | null;
   refresh_consumed?: boolean;
+  age_range_unchanged?: boolean;
   changed_candidate_count?: number;
   rotated_candidate_count?: number;
 };
@@ -123,6 +124,7 @@ export function buildOneOnOneRefreshSuccess(usage: OneOnOneRefreshUsage) {
   const remaining = count(usage.refresh_remaining);
   const next = formatOneOnOneNextRefresh(usage.next_refresh_at);
   if (usage.refresh_consumed === false) {
+    if (usage.age_range_unchanged) return "설정한 나이대에 새로 보여드릴 후보가 없어 횟수를 사용하지 않았어요. 나이 범위를 바꿔 보세요.";
     const rotated = count(usage.rotated_candidate_count, 1);
     if (rotated !== null) return [`이전에 본 후보 중 다른 ${rotated}명을 보여드려요.`,
       "새로고침 횟수는 사용하지 않았어요.",

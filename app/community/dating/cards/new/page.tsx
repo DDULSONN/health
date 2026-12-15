@@ -436,7 +436,8 @@ export default function NewDatingCardPage() {
 
       if (!isEditMode) recordGrowthProfileCreated("open_card");
       alert(body.message ?? (isEditMode ? "오픈카드를 수정했습니다." : "오픈카드를 생성했습니다."));
-      router.push("/mypage");
+      const fromQuickMatch = !isEditMode && new URLSearchParams(window.location.search).get("from") === "quick_match";
+      router.push(fromQuickMatch ? "/community/dating/cards?tab=quick_match" : "/mypage");
     } catch (error) {
       setError(error instanceof DatingPhotoUploadError ? error.message : "저장 결과를 확인하지 못했어요. 입력 내용은 유지돼요. 연결 상태를 확인한 뒤 다시 시도해 주세요.");
     } finally {
