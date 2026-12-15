@@ -107,7 +107,11 @@ module.exports = async ({ browser, origin }) => {
       const firstSeen = actions.findIndex(a => a.type === 'seen' && a.candidate_ids.includes('candidate-0'));
       assert.ok(firstSeen >= 0 && firstSeen < actions.findIndex(a => a.type === 'refresh'));
       assert.ok(!actions.some(a => a.type === 'seen' && a.candidate_ids.includes('candidate-12')), 'offscreen extra must not count');
-      if (surface === 'home') await page.getByRole('button', { name: '전체 후보 펼치기', exact: true }).click();
+      if (surface === 'home') {
+        // A refresh result opens this group, but cards below the fold are still unseen.
+        assert.equal(await page.getByRole('button', { name: '전체 후보 펼치기', exact: true }).count(), 0);
+        await page.getByText(/^노출후보 12\b/).first().waitFor({ state: 'attached' });
+      }
       await viewCard(12);
       await page.evaluate(() => window.dispatchEvent(new Event('pagehide'))); await page.waitForTimeout(150);
       assert.ok(actions.some(a => a.type === 'seen' && a.candidate_ids.includes('candidate-12')), 'extra records only after visible');
