@@ -80,12 +80,21 @@ module.exports=async({browser,origin,output})=>{
         // returns, rather than sampling the temporary loading view (WebKit).
         await panel.getByText('01000000000',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:/후보 새로고침 · 2회/}).count(),1);
       }else if(scenario==='onboarding'||scenario==='few'){
-        await panel.getByRole('button',{name:/후보 모두 보기/}).waitFor();
+        const expand = panel.getByRole('button',{name:scenario==='few'?'후보 보기 설정':'후보 모두 보기 · 8명',exact:true});
+        await expand.waitFor();
         assert.equal(await recommendations.locator('article').count(),scenario==='few'?1:3);
         assert.equal(await recommendations.getByRole('button',{name:/후보 새로고침/}).count(),0);
+        assert.equal(await panel.locator('[data-one-on-one-primary-refresh]').count(),1);
+        assert.ok(await recommendations.evaluate(el=>el.getBoundingClientRect().top < document.querySelector('[data-one-on-one-primary-refresh]').getBoundingClientRect().top));
+        const continueBelow=panel.getByRole('button',{name:'나머지 5명 이어서 보기',exact:true});
+        assert.equal(await continueBelow.count(),scenario==='few'?0:1);
+        await recommendations.locator('article').first().getByText(/요청은 무료예요. 연락처 교환은 별도예요/).waitFor();
         const initialReads=reads;await page.screenshot({path:path.join(output,`engagement-${scenario}-${width}.png`),fullPage:true});
         await recommendations.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(output,`engagement-${scenario}-viewport-${width}.png`)});
-        await panel.getByRole('button',{name:/후보 모두 보기/}).click();assert.equal(await recommendations.locator('article').count(),scenario==='few'?1:8);
+        await (scenario==='onboarding' && width===390 ? continueBelow : expand).click();
+        assert.equal(await recommendations.locator('article').count(),scenario==='few'?1:8);
+        assert.equal(await continueBelow.count(),0);
+        assert.equal(await panel.locator('[data-one-on-one-primary-refresh]').count(),1);
         assert.equal(reads,initialReads);assert.equal(mutations.length,0);
         await recommendations.locator('article').first().getByRole('button',{name:'매칭 요청 보내기',exact:true}).click();
         await page.getByText(/매칭 요청을 보냈어요|요청이 전달됐어요|요청을 보냈어요/).first().waitFor();

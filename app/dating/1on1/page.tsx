@@ -8,6 +8,7 @@ import { fetchClientJson } from "@/lib/client-json-request";
 import { useDatingPhotoPreparation } from "@/lib/use-dating-photo-preparation";
 import PhotoPreparationStatus from "@/components/dating/PhotoPreparationStatus";
 import { getDatingBirthYearErrorMessage, parseDatingBirthYear } from "@/lib/dating-age";
+import { ONE_ON_ONE_HOME_HREF } from "@/lib/dating-navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -52,6 +53,7 @@ const SMOKING_OPTIONS = [
 ] as const;
 
 const OPEN_KAKAO_URL = "https://open.kakao.com/o/s2gvTdhi";
+const FIRST_CANDIDATES_HREF = `${ONE_ON_ONE_HOME_HREF}&from=onboarding`;
 const PHOTO_MAX_FILE_SIZE = 12 * 1024 * 1024;
 const PHOTO_MAX_FILE_SIZE_MB = PHOTO_MAX_FILE_SIZE / (1024 * 1024);
 const ALLOWED_PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -152,8 +154,8 @@ function OneOnOnePublicLanding({ checking = false, returnTo = "/dating/1on1" }: 
           <p className="text-sm font-bold text-rose-500">짐툴 1:1 매칭</p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-neutral-950">취향이 맞는 사람을 만나는 1:1 소개팅</h1>
           <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-neutral-600">
-            신청서를 등록하면 운영진 검수 후 조건에 맞는 이성 후보를 확인할 수 있습니다. 서로 수락한 경우에만 다음 번호 교환
-            단계로 진행됩니다.
+            프로필을 올리고 나이와 지역을 고려해 추천한 분들에게 무료로 매칭을 요청해 보세요.
+            서로 수락한 뒤 연락처를 교환할 때만 비용이 들어요.
           </p>
           <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
             <Link
@@ -163,7 +165,7 @@ function OneOnOnePublicLanding({ checking = false, returnTo = "/dating/1on1" }: 
               로그인하고 신청하기
             </Link>
             <Link
-              href="/signup"
+              href="/signup?target=one_on_one"
               className="rounded-xl border border-neutral-200 bg-white px-5 py-3 text-sm font-bold text-neutral-700 hover:bg-neutral-50"
             >
               회원가입
@@ -173,9 +175,9 @@ function OneOnOnePublicLanding({ checking = false, returnTo = "/dating/1on1" }: 
 
         <section className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="1대1 매칭 진행 방식">
           {[
-            ["1", "신청서 등록", "기본 정보와 사진을 등록하고 검수를 기다립니다."],
-            ["2", "후보 확인", "검수된 이성 후보를 확인하고 수락 여부를 선택합니다."],
-            ["3", "쌍방 수락", "서로 수락한 매칭만 번호 교환 단계로 이어집니다."],
+            ["1", "프로필 등록", "사진 두 장과 간단한 소개를 올려요."],
+            ["2", "매칭 요청", "추천 프로필을 보고 마음에 드는 분께 요청을 보내요."],
+            ["3", "연락처 교환", "서로 수락한 뒤 교환하기 전까지는 전화번호가 공개되지 않아요."],
           ].map(([step, title, description]) => (
             <article key={step} className="rounded-2xl border border-rose-100 bg-white p-5">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-50 text-sm font-black text-rose-500">
@@ -252,6 +254,7 @@ function DatingOneOnOnePageContent() {
   const [consentNoDirectContact, setConsentNoDirectContact] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [registered, setRegistered] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [formStep, setFormStep] = useState(1);
@@ -273,7 +276,7 @@ function DatingOneOnOnePageContent() {
       return "휴대폰 인증이 완료된 계정만 신청할 수 있습니다.";
     }
     if (status.activeRequestStatus || status.reason === "ACTIVE_REQUEST_EXISTS") {
-      return "이미 진행 중인 1:1 신청서가 있어요. 마이페이지 매칭탭에서 확인해주세요.";
+      return "이미 등록한 1:1 프로필이 있어요. 다시 작성하지 않고 추천 후보를 볼 수 있어요.";
     }
     if (status.writeStatus !== "approved" || status.reason === "WRITE_PAUSED") {
       return "현재 이 신청 작성은 일시 중지되어 있습니다.";
@@ -358,6 +361,7 @@ function DatingOneOnOnePageContent() {
 
   useEffect(() => {
     uploadDraftRef.current = null;
+    setRegistered(false);
     if (isLocalPreview) {
       uploadDraftRef.current = { editId, paths: new WeakMap() };
       setStatus({
@@ -509,6 +513,7 @@ function DatingOneOnOnePageContent() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (registered) return;
     if (photoPreparation.isProcessing()) { setError(PHOTO_PROCESSING_MESSAGE); return; }
     if (activeSubmitRef.current) return;
     // Enter and step navigation are not permission to upload or save the form.
@@ -597,7 +602,7 @@ function DatingOneOnOnePageContent() {
         body: JSON.stringify(isEditMode ? { id: editId, ...payload } : payload),
       }, 60000);
       if (uploadDraftRef.current !== draft) return;
-      if (res.ok && (typeof body?.id !== "string" || !body.id.trim() || (isEditMode && (body.ok !== true || body.id !== editId)))) {
+      if (res.ok && (typeof body?.id !== "string" || !body.id.trim() || body.ok === false || (isEditMode && (body.ok !== true || body.id !== editId)))) {
         throw new Error("save_confirmation_missing");
       }
       checkingSave = false;
@@ -615,12 +620,17 @@ function DatingOneOnOnePageContent() {
 
       if (!isEditMode) recordGrowthProfileCreated("one_on_one");
       draft.paths = new WeakMap();
+      if (!isEditMode) {
+        // Do not reopen the form while the candidate screen is loading.
+        uploadDraftRef.current = null;
+        setRegistered(true);
+      }
       setInfo(
         isEditMode
           ? editingArchivedProfile
             ? "신청서가 수정되었습니다. 프로필은 계속 내려간 상태이며, 마이페이지에서 다시 올릴 수 있어요."
             : "신청서가 수정되었습니다. 진행 상황은 마이페이지 매칭탭에서 확인할 수 있어요."
-          : "신청서가 등록되었습니다. 후보 확인과 진행 상황은 마이페이지 매칭탭에서 확인해 주세요.",
+          : "1:1 프로필을 등록했어요.",
       );
       setName("");
       setSex("male");
@@ -650,6 +660,12 @@ function DatingOneOnOnePageContent() {
       }
       if (isEditMode) {
         router.replace("/mypage");
+      } else if (!status?.isAdmin) {
+        try {
+          router.replace(FIRST_CANDIDATES_HREF);
+        } catch {
+          // The profile is already saved. A normal link remains available below.
+        }
       }
     } catch (e) {
       if (uploadDraftRef.current === draft) {
@@ -681,6 +697,9 @@ function DatingOneOnOnePageContent() {
     );
   }
 
+  const needsPhone = !status.phoneVerified || status.reason === "PHONE_NOT_VERIFIED";
+  const hasProfile = status.activeRequestStatus || status.reason === "ACTIVE_REQUEST_EXISTS";
+  const showForm = isEditMode || (!registered && canSubmitForm);
   return (
     <main className="min-h-screen bg-[#fff8f8] px-4 py-6">
       <div className="mx-auto max-w-3xl">
@@ -705,84 +724,62 @@ function DatingOneOnOnePageContent() {
           </Link>
         </div>
 
-        {!isEditMode && <>
-        <section className="rounded-[28px] border border-rose-100 bg-white px-5 py-6 shadow-sm">
-          <p className="text-xs font-black text-rose-500">1:1 소개팅</p>
-          <h2 className="mt-2 text-2xl font-black leading-snug tracking-tight text-neutral-950">
-            운영자가 후보를 연결하고,
-            <br />
-            서로 수락되면 번호 교환까지 이어집니다.
-          </h2>
-          <p className="mt-3 text-sm leading-6 text-neutral-600">
-            신청은 무료이고, 최종 번호 교환 단계에서만 매칭비가 발생합니다.
-          </p>
-          <div className="mt-4 rounded-2xl bg-rose-50/70 px-4 py-3 text-xs leading-5 text-neutral-700">
-            <p className="font-black text-neutral-950">개인정보 안내</p>
-            <p className="mt-1">
-              신청 내용은 1:1 매칭 운영과 안전 관리 목적으로만 사용되며 외부 목록에 공개되지 않습니다. 전화번호는 번호 교환 전까지 상대에게 공개되지 않습니다.
-            </p>
-          </div>
-        </section>
-
-        <section className="mt-4 rounded-[28px] border border-neutral-200 bg-white px-5 py-5 shadow-sm">
-          <div className="flex items-center justify-between gap-3">
-            <span className="rounded-full bg-emerald-50 px-4 py-2 text-sm font-black text-emerald-700">신청 가능</span>
-            <p className="text-sm font-black text-neutral-500">
-              누적 신청 {Number(status?.totalApplications ?? 0).toLocaleString("ko-KR")}명
-            </p>
-          </div>
-          <p className="mt-4 text-sm leading-6 text-neutral-600">
-            신청서를 올리면 운영자가 검토 후 추천 후보와 진행 상태를 알려드립니다.
-          </p>
-          <a
-            href={OPEN_KAKAO_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-4 inline-flex min-h-10 items-center rounded-full border border-neutral-200 bg-white px-4 text-sm font-black text-neutral-800 hover:bg-neutral-50"
-          >
-            오픈카톡 문의
-          </a>
-        </section>
-
-        <section className="mt-4 rounded-[28px] border border-rose-100 bg-white px-5 py-5 shadow-sm">
-          <h2 className="text-lg font-black text-neutral-950">1:1 진행 방식</h2>
-          <div className="mt-4 space-y-4">
-            {[
-              ["1", "신청서 작성", "사진 2장과 소개를 등록하면 운영자가 먼저 검토합니다."],
-              ["2", "후보 전달 · 수락", "추천 후보를 고르고 서로 수락되면 번호 교환 단계가 열립니다."],
-              ["3", "앱 결제로 번호 공개", "쌍방 수락 후 결제가 완료되면 연락처가 공개됩니다."],
-            ].map(([step, title, body]) => (
-              <div key={step} className="flex gap-4">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-50 text-base font-black text-rose-500">
-                  {step}
-                </span>
-                <div>
-                  <p className="text-base font-black text-neutral-950">{title}</p>
-                  <p className="mt-1 text-sm leading-5 text-neutral-500">{body}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        </>}
-
       {!isLocalPreview && <DatingAdultNotice />}
 
-      <section ref={formTopRef} className="mt-4 scroll-mt-4 rounded-[28px] border border-neutral-200 bg-white px-5 py-5 shadow-sm">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-black text-neutral-950">{isEditMode ? "내 1:1 프로필" : "신청 작성"}</h2>
-            <p className="mt-1 text-xs leading-5 text-neutral-600">{isEditMode ? "바꿀 항목만 수정해 주세요. 수정은 한 번만 할 수 있어요." : "한 단계씩 작성하면 약 3분 정도 걸려요."}</p>
+      {!isEditMode && (
+        <section className="rounded-2xl border border-neutral-200 bg-white px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-neutral-950">
+              {registered ? "1:1 프로필 등록 완료" : showForm ? "1:1 진행 방식" : "1:1 프로필 확인"}
+            </h2>
+            <a href={OPEN_KAKAO_URL} target="_blank" rel="noreferrer"
+              className="inline-flex min-h-11 shrink-0 items-center text-xs font-medium text-neutral-600 underline underline-offset-4">
+              오픈카톡 문의
+            </a>
           </div>
-          {!isEditMode && <Link href="/mypage?section=matching" className="inline-flex min-h-9 items-center rounded-full border border-neutral-200 bg-white px-3 text-xs font-black text-neutral-700 hover:bg-neutral-50">
-            매칭탭 보기
-          </Link>}
-        </div>
-        {!isEditMode && writeBlockedMessage && (
-          <p className="mt-2 text-xs font-medium text-amber-700">{writeBlockedMessage}</p>
+          {showForm ? (
+            <>
+              <p className="text-sm leading-6 text-neutral-800">사진 두 장과 소개를 올리면 나이와 지역을 고려해 추천해요. 등록과 매칭 요청은 무료예요.</p>
+              <p className="mt-1 text-xs leading-5 text-neutral-600">서로 수락한 뒤 연락처를 교환할 때만 비용이 들어요. 교환 전까지 전화번호는 공개되지 않아요.</p>
+              <details className="mt-1 text-xs leading-5 text-neutral-600">
+                <summary className="w-fit cursor-pointer py-2">개인정보 안내</summary>
+                <p>신청 내용은 1:1 매칭 운영과 안전 관리에만 사용하며 외부 목록에 공개하지 않아요.</p>
+              </details>
+            </>
+          ) : (
+            <>
+              <p role="status" className="text-sm leading-6 text-neutral-700">
+                {registered ? "추천 프로필을 보고 마음에 드는 분에게 무료로 매칭을 요청해 보세요." : writeBlockedMessage}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {registered || (!needsPhone && hasProfile) ? (
+                  <Link href={registered ? FIRST_CANDIDATES_HREF : ONE_ON_ONE_HOME_HREF}
+                    className="inline-flex min-h-11 items-center rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white">
+                    추천 후보 보기
+                  </Link>
+                ) : needsPhone ? (
+                  <Link href={`/phone-verification?next=${encodeURIComponent(returnTo)}`}
+                    className="inline-flex min-h-11 items-center rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white">
+                    휴대폰 인증하기
+                  </Link>
+                ) : null}
+                <Link href="/mypage?section=matching" className="inline-flex min-h-11 items-center px-2 text-sm text-neutral-600 underline underline-offset-4">
+                  마이페이지 매칭탭 보기
+                </Link>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {showForm && <section ref={formTopRef} className="mt-4 scroll-mt-24 rounded-2xl border border-neutral-200 bg-white px-4 py-4">
+        {isEditMode && (
+          <div>
+            <h2 className="text-lg font-black text-neutral-950">내 1:1 프로필</h2>
+            <p className="mt-1 text-xs leading-5 text-neutral-600">바꿀 항목만 수정해 주세요. 수정은 한 번만 할 수 있어요.</p>
+          </div>
         )}
-        <div className="mt-5">
+        <div className={isEditMode ? "mt-5" : undefined}>
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-black text-rose-500">{formStep} / {FORM_STEPS.length}</p>
@@ -999,13 +996,10 @@ function DatingOneOnOnePageContent() {
           {formStep === 5 && submitDisabledReason && (
             <div className="mt-3 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
               <p>{submitDisabledReason}</p>
-              {!isEditMode && (status.activeRequestStatus || status.reason === "ACTIVE_REQUEST_EXISTS") && (
-                <Link href="/mypage?section=matching" className="mt-1 inline-flex font-bold underline">마이페이지 매칭탭 보기</Link>
-              )}
             </div>
           )}
         </form>
-      </section>
+      </section>}
 
       {status.isAdmin && (
         <section className="mt-4 rounded-2xl border border-neutral-200 bg-white p-5">

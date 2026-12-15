@@ -266,7 +266,8 @@ const movedFunctions = {
   // Reviewed presentation-only age/distance view and labels. The independent
   // 1:1 UI contract still pins existing action/availability bindings.
   // The same three match views pass the existing read-only reload into the pending state.
-  OneOnOneHomePanel: 'd5119b5ee22d5f2a526d6b6917b3c4e02df7773e5e3cd221af22e1bb9502f5fc',
+  // First browse: candidate continuation and signup target. Match/checkout handlers pinned separately.
+  OneOnOneHomePanel: '50c214b7a0ab7797846348eaa11b7c599fddcdebf4204ada4eaf6f8eb89b7be5',
   // Only the two photo triggers changed; the browser suite checks Back, focus, URL and scroll.
   OneOnOneCandidateCard: '4eb40f324029d159fa555224109d714fcbbc05dd6c1ee51747de5842ab3e73f6',
   OneOnOneMatchActions: '3e03f1a2e76d0b9c75f95cd9c2552e78f8d7ce4523436fcab946007dbf5b2c5d',
@@ -334,7 +335,10 @@ function withoutPrimaryRefreshPlacement(source) {
       onRequest={() => onRefreshRecommendations(sourceCardId)} />;
   }
 `, ''],
-    ['      {primaryRefreshGroup ? <div data-one-on-one-primary-refresh>{renderRefreshControl(primaryRefreshGroup)}</div> : null}\n\n', ''],
+    // One copy, below the three starting candidates only for the first browse.
+    ['  const refreshShortcut = primaryRefreshGroup ? <div data-one-on-one-primary-refresh>{renderRefreshControl(primaryRefreshGroup)}</div> : null;\n', ''],
+    ['      {!firstBrowse || !starterPreview ? refreshShortcut : null}\n\n', ''],
+    ['            {firstBrowse && starterPreview ? refreshShortcut : null}\n', ''],
     ['\n                     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n',
       '\n                     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n                    const canRefresh = Boolean(sourceCardId && group.can_refresh);\n'],
     [`                        {!starterPreview && group !== primaryRefreshGroup ? renderRefreshControl(group) : null}

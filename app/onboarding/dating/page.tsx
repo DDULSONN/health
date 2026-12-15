@@ -634,18 +634,21 @@ export default function DatingOnboardingPage() {
     ? !available.open
     : entry === "one_on_one" ? !available.oneOnOne
     : !available.open && !available.oneOnOne;
+  const canChooseOneOnly = !continueToInstantOpenCard && targets.open && targets.oneOnOne &&
+    available.open && available.oneOnOne && !completed.open && !completed.oneOnOne;
+  const compactTargets = step > 0 && step < STEP_LABELS.length - 1;
 
   return (
     <main className="min-h-screen bg-neutral-50 px-4 py-6 text-neutral-950 sm:py-9">
       <div className="mx-auto max-w-xl">
-        {!nothingAvailable && <SignupProgress current={2} />}
+        {!nothingAvailable && !compactTargets && <SignupProgress current={2} />}
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="mt-1 text-2xl font-bold tracking-tight">{entry === "one_on_one" ? "1:1 프로필 작성" : "소개 프로필 작성"}</h1>
-            <p className="mt-2 text-sm leading-6 text-neutral-600">{entry === "one_on_one"
+            {!compactTargets && <p className="mt-2 text-sm leading-6 text-neutral-600">{entry === "one_on_one"
               ? completed.open ? "기존 오픈카드는 그대로 두고, 1:1 프로필을 추가해요."
                 : available.open ? "1:1 매칭부터 시작해요. 오픈카드 등록은 선택사항이에요." : "1:1 매칭에 사용할 정보를 입력해 주세요."
-              : "한 번 작성해서 오픈카드와 1:1에 함께 올릴 수 있어요."}</p>
+              : "한 번 작성해서 오픈카드와 1:1에 함께 올릴 수 있어요."}</p>}
           </div>
           <button type="button" disabled={submitting} onClick={() => router.replace("/community/dating/cards")} className="-mr-2 flex min-h-11 shrink-0 items-center rounded-lg px-2 text-xs font-medium text-neutral-500 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-rose-600">나중에</button>
         </div>
@@ -682,7 +685,7 @@ export default function DatingOnboardingPage() {
           </section>
         )}
         <fieldset disabled={submitting || importing || Boolean(draft.pendingDraft) || !draft.ready} aria-busy={submitting || importing} className="min-w-0">
-        <section id={onboardingFieldId("targets")} tabIndex={-1} aria-describedby={fieldErrors.targets ? `${onboardingFieldId("targets")}-error` : undefined} className="mt-5 rounded-2xl border border-neutral-200 bg-white p-4">
+        <section id={onboardingFieldId("targets")} tabIndex={-1} aria-describedby={fieldErrors.targets ? `${onboardingFieldId("targets")}-error` : undefined} className={compactTargets ? "mt-3" : "mt-5 rounded-2xl border border-neutral-200 bg-white p-4"}>
           <p className="mb-2 text-xs font-semibold text-neutral-700">어디에 올릴까요?{available.open && available.oneOnOne && !completed.open && !completed.oneOnOne && !continueToInstantOpenCard && <span className="font-normal text-neutral-400"> · 둘 다 선택 가능</span>}</p>
           <div className="grid grid-cols-2 gap-2">
             {(["open", "oneOnOne"] as TargetKey[]).map((key) => {
@@ -697,16 +700,16 @@ export default function DatingOnboardingPage() {
                   aria-pressed={selected}
                   disabled={!enabled}
                   onClick={() => setTargets((current) => ({ ...current, [key]: !current[key] }))}
-                  className={`min-h-16 rounded-xl border px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 ${selected ? "border-neutral-400 bg-neutral-50 text-neutral-900" : "border-neutral-200 bg-white text-neutral-500"} disabled:border-neutral-200 disabled:bg-neutral-50 disabled:text-neutral-400`}
+                  className={`${compactTargets ? "min-h-11 py-2" : "min-h-16 py-3"} rounded-xl border px-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 ${selected ? "border-neutral-400 bg-neutral-50 text-neutral-900" : "border-neutral-200 bg-white text-neutral-500"} disabled:border-neutral-200 disabled:bg-neutral-50 disabled:text-neutral-400`}
                 >
                   <span className="flex items-center justify-between gap-1 text-sm font-semibold">{done ? `${label} 등록됨` : label}<span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? "border-rose-600 bg-rose-600 text-white" : "border-neutral-300 text-neutral-400"}`}><svg viewBox="0 0 16 16" fill="none" className={`h-3 w-3 ${selected || done ? "" : "invisible"}`}><path d="m4 8 2.5 2.5L12 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span></span>
-                  <span className="mt-1 block break-keep text-xs leading-5">{availabilityNote[key] || (key === "open" ? "공개 순서가 되면 카드 목록에 보여요" : "다른 회원에게 추천 후보로 나올 수 있어요")}</span>
+                  <span className={compactTargets ? "sr-only" : "mt-1 block break-keep text-xs leading-5"}>{availabilityNote[key] || (key === "open" ? "공개 순서가 되면 카드 목록에 보여요" : "다른 회원에게 추천 후보로 나올 수 있어요")}</span>
                 </button>
               );
             })}
           </div>
-          {entry === "one_on_one" && available.open && <p className="mt-2 px-1 text-xs leading-5 text-neutral-500">오픈카드 등록은 선택사항이에요. 선택하지 않으면 오픈카드에는 등록되지 않아요.</p>}
-          <p className="mt-2 px-1 text-xs leading-5 text-neutral-600">프로필을 등록해도 연락처는 바로 공개되지 않아요.</p>
+          {!compactTargets && entry === "one_on_one" && available.open && <p className="mt-2 px-1 text-xs leading-5 text-neutral-500">오픈카드는 선택 사항이에요. 1:1만 등록하면 인스타그램 아이디가 필요 없어요.</p>}
+          {!compactTargets && <p className="mt-2 px-1 text-xs leading-5 text-neutral-600">프로필을 등록해도 연락처는 바로 공개되지 않아요.</p>}
         </section>
 
         <FieldError id={onboardingFieldId("targets")} error={fieldErrors.targets} />
@@ -791,8 +794,8 @@ export default function DatingOnboardingPage() {
 
               {step === 1 && (
                 <div>
-                  <StepHeading title="내 소개" description="멋진 문장보다 평소 내 모습이 드러나는 이야기면 좋아요." />
-                  <div className="mt-5 space-y-4">
+                  <StepHeading title="내 소개" description="질문마다 한 문장씩만 적어도 충분해요." />
+                  <div className="mt-3 space-y-2">
                     {targets.oneOnOne && <GuidedIntroductionField {...fieldProps("introText")} value={introText} onChange={setIntroText} label="평소 어떻게 지내세요?" hint="일상이나 취미 중 나다운 모습 하나를 떠올려 보세요." placeholder="평일의 일상, 주말에 하는 일, 요즘 좋아하는 것" example="평일에는 일하고, 주말에는 산책하며 새로운 카페를 찾아다녀요. 집에서 영화 보는 날도 좋아해요." maxLength={2000} />}
                     <GuidedIntroductionField {...fieldProps("strengthsText")} value={strengthsText} onChange={setStrengthsText} label="내가 생각하는 내 장점은?" hint="성격이나 상대를 대하는 태도를 적어 주세요." placeholder="친구들이 말해 주는 내 성격, 내가 잘 챙기는 것" example="작은 약속도 잘 지키는 편이에요. 상대의 이야기를 듣고, 좋아하는 걸 기억해 두는 걸 좋아해요." maxLength={targets.open ? 150 : 1000} />
                     <GuidedIntroductionField {...fieldProps("preferredPartnerText")} value={preferredPartnerText} onChange={setPreferredPartnerText} label="어떤 사람과 잘 맞나요?" hint="함께하고 싶은 일이나 편한 대화 방식을 적어 주세요." placeholder="잘 맞는 성격, 서로에게 바라는 점, 함께하고 싶은 일" example="서로의 시간을 존중하면서 소소한 일상을 나눌 수 있는 분이면 좋겠어요. 주말에 같이 맛있는 것도 먹으러 가고 싶어요." maxLength={1000} />
@@ -803,7 +806,7 @@ export default function DatingOnboardingPage() {
 
               {step === 2 && (
                 <div>
-                  <StepHeading title="생활 정보" description="필요한 서비스의 항목만 보여드려요." />
+                  <StepHeading title="생활 정보" description={targets.open ? "인스타그램 아이디는 오픈카드에만 필요해요." : "평소 생활에 가까운 쪽을 골라 주세요."} />
                   {targets.oneOnOne && (
                     <div className="mt-5">
                       <FieldLabel>흡연</FieldLabel>
@@ -817,11 +820,23 @@ export default function DatingOnboardingPage() {
                     </div>
                   )}
                   {targets.open && (
-                    <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                      <TextField {...fieldProps("trainingYears")} value={trainingYears} onChange={(value) => setTrainingYears(value.replace(/\D/g, "").slice(0, 2))} label="운동 경력(년)" placeholder="예: 3" inputMode="numeric" />
+                    <div className="mt-5 grid grid-cols-2 gap-3 border-t border-neutral-100 pt-4">
+                      <TextField {...fieldProps("trainingYears")} value={trainingYears} onChange={(value) => setTrainingYears(value.replace(/\D/g, "").slice(0, 2))} label="운동 경력(년, 선택)" placeholder="예: 3" inputMode="numeric" />
                       <TextField {...fieldProps("total3Lift")} value={total3Lift} onChange={(value) => setTotal3Lift(value.replace(/\D/g, "").slice(0, 4))} label="3대 합계(선택)" placeholder="선택 입력" inputMode="numeric" />
-                      <TextField {...fieldProps("instagramId")} value={instagramId} onChange={(value) => setInstagramId(normalizeInstagramId(value))} label="인스타그램 아이디" placeholder="@ 제외" className="sm:col-span-2" />
+                      <TextField {...fieldProps("instagramId")} value={instagramId} onChange={(value) => setInstagramId(normalizeInstagramId(value))} label="인스타그램 아이디 (오픈카드 필수)" placeholder="@ 제외" className="col-span-2" />
+                      {canChooseOneOnly && (
+                        <button type="button" className="col-span-2 min-h-11 rounded-xl border border-neutral-200 px-3 text-sm font-semibold text-neutral-800 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-rose-600"
+                          onClick={() => {
+                            setTargets({ open: false, oneOnOne: true });
+                            setConsentOpenCard(false);
+                          }}>
+                          인스타 없이 1:1만 작성하기
+                        </button>
+                      )}
                     </div>
+                  )}
+                  {targets.oneOnOne && !targets.open && available.open && !completed.open && (
+                    <p role="status" className="mt-4 text-xs leading-5 text-neutral-600">1:1만 선택했어요. 오픈카드에도 올리려면 위에서 다시 선택해 주세요.</p>
                   )}
                 </div>
               )}

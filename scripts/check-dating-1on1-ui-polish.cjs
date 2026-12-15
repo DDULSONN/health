@@ -112,7 +112,7 @@ if (require.main === module) {
       ...Array(3).fill('onHidden={onCandidateHidden}'), 'onRestored={onCandidateRestored}',
       // Reviewed saved-candidate actions reuse the existing matching callback.
       'onClick={() => onAutoSelect(sourceCardId, candidateId, card.name)}',
-      'onClick={() => setAllCandidatesVisible(true)}',
+      ...Array(2).fill('onClick={expandStarter}'),
       'onClick={() => setCandidateView(null)}',
       ...Array(2).fill('onBusyChange={value => favoriteBusy(sourceCardId, candidateId, value)}'),
       'onUpdated={() => onFavoriteChanged(sourceCardId, candidateId, !group.favorite_candidates?.some(card => card.id === candidateId))}',
@@ -124,6 +124,7 @@ if (require.main === module) {
       ...Array(2).fill('disabled={busy}'),
       'disabled={processingMatchIds.includes(match.id) || refreshingRecommendationIds.length > 0}',
     ].sort() };
+    assert.match(read(files.OneOnOneCandidateCard), /const expandStarter = \(\) => setAllCandidatesVisible\(true\);/);
     assert.deepEqual(panelContract(read(files.OneOnOneCandidateCard)), expected);
     assert.match(read(files.OneOnOneCandidateCard), /initialVisibleCount=\{ONE_ON_ONE_HOME_VISIBLE_MATCHES\} pageSize=\{8\}/);
     assert.match(read('lib/dating-1on1-mobile-action.ts'), /ONE_ON_ONE_HOME_VISIBLE_MATCHES = 8/);

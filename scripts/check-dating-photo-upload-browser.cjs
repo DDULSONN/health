@@ -8,7 +8,7 @@ const root=path.resolve(__dirname,'..');
   const {server,origin,output}=await startPreview();let browser,passed=0;
   try{
     browser=await chromium.launch({headless:true});
-    for(const width of [360,1280])for(const scenario of ['raw413','one503','liteInvalid']){
+    for(const width of [360,1280])for(const scenario of ['oneOnly','raw413','one503','liteInvalid']){
       const context=await browser.newContext({viewport:{width,height:900}}),page=await context.newPage();page.setDefaultTimeout(15000);
       const errors=[],uploads=[],writes=[],diagnostics=[];let failed=false;
       page.on('pageerror',e=>errors.push(e.message));
@@ -35,12 +35,26 @@ const root=path.resolve(__dirname,'..');
       });
       await context.addInitScript(()=>localStorage.setItem('gymtools:dating-onboarding-draft:v1:fixture-member',JSON.stringify({version:1,userId:'fixture-member',savedAt:Date.now(),step:3,targets:{open:true,oneOnOne:true},fields:{nickname:'테스트',sex:'female',name:'테스트이름',birthYear:'1996',heightCm:'165',job:'회사원',region:'서울',introText:'보존할 자기소개 한글 문장입니다.',strengthsText:'약속을 잘 지켜요.',preferredPartnerText:'대화가 잘 통하는 분',smoking:'non_smoker',workoutFrequency:'3_4',trainingYears:'1',instagramId:'fixture.test',total3Lift:'',photoVisibility:'blur'}})));
       await page.goto(origin+'/onboarding/dating');await page.getByRole('button',{name:'이어서 작성',exact:true}).click();
+      if(scenario==='oneOnly'){
+        await page.getByRole('button',{name:'생활 정보',exact:true}).click();
+        await page.locator('#onboarding-field-instagramId').fill('');
+        await page.getByRole('button',{name:'인스타 없이 1:1만 작성하기',exact:true}).click();
+        await page.locator('[data-onboarding-next]').click();
+      }
       const bytes=fs.readFileSync(path.join(root,'public/mascot/jimnyang-guide-v2.png')),large=Buffer.alloc(5*1024*1024);bytes.copy(large);
       await page.getByLabel('사진 1',{exact:true}).setInputFiles({name:'large.png',mimeType:'image/png',buffer:large});
       await page.getByLabel('사진 2',{exact:true}).setInputFiles({name:'second.png',mimeType:'image/png',buffer:large});
       await page.locator('[data-onboarding-next]').click();await page.getByRole('heading',{name:'마지막 확인',exact:true}).waitFor();
       for(const box of await page.getByRole('checkbox').all())await box.check();
       const submit=page.locator('[data-onboarding-submit]');await submit.click();
+      if(scenario==='oneOnly'){
+        await page.waitForFunction(()=>window.fixtureRedirect?.includes('tab=one_on_one&from=onboarding'));
+        assert.deepEqual(uploads,['one','one']);
+        assert.deepEqual(writes.map(w=>w.path),['/api/dating/1on1/cards']);
+        assert.equal(writes[0].body.intro_text,'보존할 자기소개 한글 문장입니다.');
+        assert.equal(writes[0].body.instagram_id,undefined);
+        assert.deepEqual(errors,[]);passed++;await context.close();continue;
+      }
       await page.getByRole('alert').waitFor();await page.waitForFunction(()=>document.querySelector('[data-onboarding-submit]')?.disabled===false);
       assert.equal(writes.length,0,'failed upload must never create incomplete cards');
       const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem('gymtools:dating-onboarding-draft:v1:fixture-member')));assert.equal(draft.fields.introText,'보존할 자기소개 한글 문장입니다.');

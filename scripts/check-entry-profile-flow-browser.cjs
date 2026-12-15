@@ -41,6 +41,7 @@ const draft={version:1,userId:'fixture-member',savedAt:Date.now(),step:1,targets
     assert.equal(await page.getByRole('checkbox').isChecked(),false);
     await page.goto(origin+'/community/dating/cards?tab=one_on_one');await page.waitForLoadState('networkidle');
     assert.equal(await page.getByRole('link',{name:'가입하고 내 소개 쓰기'}).count(),1);
+    assert.equal(await page.getByRole('link',{name:'가입하고 내 소개 쓰기'}).getAttribute('href'),'/signup?target=one_on_one');
     const login=page.getByRole('link',{name:'이미 가입했어요'});assert.ok((await login.getAttribute('href')).includes(encodeURIComponent('/community/dating/cards?tab=one_on_one')));
     await page.goto(origin+'/community/dating/cards?tab=one_on_one&focus=incoming');await page.waitForLoadState('networkidle');
     assert.equal(await page.getByRole('link',{name:'가입하고 내 소개 쓰기'}).count(),0);

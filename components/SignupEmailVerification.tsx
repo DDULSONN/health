@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { ONE_ON_ONE_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
 import { friendReturnPath } from "@/lib/friend-recommendation";
 import {
   clearPendingSignup, isConfirmedSignupUser, isSignupEmailRateLimit, readSignupUserWithTimeout,
@@ -19,7 +20,7 @@ export default function SignupEmailVerification({ pending, callbackUrl, nextPath
   onChangeEmail: () => void;
 }) {
   const router = useRouter();
-  const next = friendReturnPath(nextPath) ?? NEXT;
+  const next = friendReturnPath(nextPath) ?? (nextPath === ONE_ON_ONE_ONBOARDING_HREF ? ONE_ON_ONE_ONBOARDING_HREF : NEXT);
   const [secondsLeft, setSecondsLeft] = useState(() => resendSecondsLeft(pending.resendAvailableAt));
   const [checking, setChecking] = useState(false);
   const [resending, setResending] = useState(false);

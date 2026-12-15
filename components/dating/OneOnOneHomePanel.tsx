@@ -323,6 +323,9 @@ export default function OneOnOneHomePanel({
     ? getOneOnOneMobileAction(incomingRequests.length, ongoingMatches, contactOfferAvailable, actionNow) : null;
   const starterKeys = getOneOnOneStarterKeys(recommendationGroups);
   const starterPreview = arrivedFromOnboarding && !allCandidatesVisible && !targetMatchId && !focusIncomingRequests && starterKeys.size > 0;
+  const firstBrowse = arrivedFromOnboarding && viewerLoggedIn && hasOneOnOneCard && !shortcutsDisabled &&
+    !targetMatchId && !focusIncomingRequests && !profileError && !recommendationsLoading && !recommendationsError &&
+    starterKeys.size > 0 && activeMatches.length === 0 && data?.hasSentRequest !== true;
   const displayedGroups = starterPreview ? getOneOnOneStarterGroups(recommendationGroups) : recommendationGroups;
   // A single valid source can have a shortcut immediately above the fold. For
   // multiple profiles, keep each refresh next to the list it actually changes.
@@ -425,14 +428,13 @@ export default function OneOnOneHomePanel({
       </>}
     </button>;
   }
+  const refreshShortcut = primaryRefreshGroup ? <div data-one-on-one-primary-refresh>{renderRefreshControl(primaryRefreshGroup)}</div> : null;
+  const expandStarter = () => setAllCandidatesVisible(true);
   return (
     <section id="one-on-one-candidates" className="mb-5 rounded-2xl border border-neutral-200 bg-white p-4 shadow-none md:p-6">
       {arrivedFromOnboarding && viewerLoggedIn && hasOneOnOneCard && !loading && !sessionError && !error && data?.hasSentRequest !== true ? (
-        <div role="status" className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+        <div role="status" className="mb-2">
           <p className="text-sm font-black text-emerald-900">1:1 신청서 작성 완료</p>
-          <p className="mt-1 text-xs font-semibold leading-5 text-emerald-700">
-            마음에 드는 분이 있다면 먼저 요청해 보세요. 요청은 무료예요.
-          </p>
         </div>
       ) : null}
       <div>
@@ -449,9 +451,9 @@ export default function OneOnOneHomePanel({
           </button>
         </div>
         <p className="mt-1 text-[13px] leading-6 text-neutral-500">
-          프로필을 보고, 마음에 드는 분에게 요청을 보내세요.
+          {firstBrowse ? "마음에 드는 분이 있다면 먼저 요청해 보세요. 요청은 무료예요." : "프로필을 보고, 마음에 드는 분에게 요청을 보내세요."}
         </p>
-        {viewerLoggedIn && hasOneOnOneCard ? <div className="mt-3 flex flex-wrap gap-2">
+        {viewerLoggedIn && hasOneOnOneCard && !firstBrowse ? <div className="mt-3 flex flex-wrap gap-2">
           <Link
             href="/mypage?section=matching&match=one_on_one"
             className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-neutral-200 bg-white px-3.5 text-xs font-medium text-neutral-600 transition hover:bg-neutral-50"
@@ -461,7 +463,7 @@ export default function OneOnOneHomePanel({
         </div> : null}
       </div>
 
-      {primaryRefreshGroup ? <div data-one-on-one-primary-refresh>{renderRefreshControl(primaryRefreshGroup)}</div> : null}
+      {!firstBrowse || !starterPreview ? refreshShortcut : null}
 
       {matchGuideOpen ? (
         <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
@@ -499,8 +501,8 @@ export default function OneOnOneHomePanel({
       {viewerLoggedIn && hasOneOnOneCard && actionSummary.otherDetail ? <p className={`mt-2 break-words text-[11px] leading-5 text-neutral-500 ${mobileAction ? "hidden md:block" : ""}`}>{actionSummary.otherDetail}</p> : null}
       {showFirstRequest ? <aside aria-label="첫 매칭 요청 안내" className="mt-3 flex items-center gap-3 rounded-xl border border-rose-100 bg-rose-50/40 px-3 py-2">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold leading-5 text-neutral-800">프로필 준비 끝!</p>
-          <p className="text-xs leading-5 text-neutral-600">마음에 드는 분께 먼저 요청해 보세요.</p>
+          <p className="text-xs font-semibold leading-5 text-neutral-800">먼저 요청해도 무료예요</p>
+          <p className="text-xs leading-5 text-neutral-600">요청만으로 연락처가 공개되지 않아요.</p>
         </div>
         <button type="button" onClick={() => jumpToSection(recommendationSectionRef.current)}
           className="min-h-[44px] shrink-0 rounded-lg px-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-500">
@@ -521,7 +523,7 @@ export default function OneOnOneHomePanel({
             <p className="text-base font-semibold text-neutral-900">나와 맞는 분을 추천받아 보세요</p>
             <p className="mt-1 text-sm leading-6 text-neutral-500">내 소개를 작성하면 나이와 지역을 고려해 추천해요.</p>
             <p className="mt-2 text-xs leading-5 text-neutral-500">등록·요청 무료 · 연락처 교환 건당 {ONE_ON_ONE_CONTACT_PRICE_KRW.toLocaleString("ko-KR")}원</p>
-            {!targetMatchId && !focusIncomingRequests ? <Link href="/signup"
+            {!targetMatchId && !focusIncomingRequests ? <Link href="/signup?target=one_on_one"
               className="mr-4 mt-3 inline-flex min-h-11 items-center rounded-xl bg-rose-600 px-5 text-sm font-semibold text-white hover:bg-rose-700">
               가입하고 내 소개 쓰기
             </Link> : null}
@@ -633,17 +635,17 @@ export default function OneOnOneHomePanel({
             {hasOneOnOneCard ? <div ref={recommendationSectionRef} tabIndex={-1} data-one-on-one-section="recommendations" className="scroll-mt-40 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-base font-bold text-neutral-900">{starterPreview ? "먼저 이 분들을 만나보세요" : "추천 후보"}</p>
-                  <p className="mt-1 text-xs leading-5 text-neutral-600">
-                    {starterPreview ? "추천 후보 중 3명까지 먼저 보여드려요. 전체 후보도 바로 볼 수 있어요." : "프로필을 보고 무료로 요청을 보내세요. 서로 수락하면 연락처를 교환할 수 있어요."}
-                  </p>
+                  <p className="text-base font-bold text-neutral-900">추천 후보</p>
+                  {!starterPreview ? <p className="mt-1 text-xs leading-5 text-neutral-600">
+                    프로필을 보고 무료로 요청을 보내세요. 서로 수락하면 연락처를 교환할 수 있어요.
+                  </p> : null}
                 </div>
                 <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700">{starterPreview ? `${starterKeys.size}명 먼저 보기` : `${visibleCandidateCount}명`}</span>
               </div>
               {showCandidateReplaceTip && singleRefreshViewerId ? <OneOnOneCandidateReplaceTip viewerId={singleRefreshViewerId} /> : null}
-              {starterPreview ? <button type="button" onClick={() => setAllCandidatesVisible(true)}
+              {starterPreview ? <button type="button" onClick={expandStarter}
                 className="mt-2 min-h-[44px] rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-50">
-                후보 모두 보기 · {recommendationCount}명
+                {recommendationCount > starterKeys.size ? <>후보 모두 보기 · {recommendationCount}명</> : "후보 보기 설정"}
               </button> : null}
               {!starterPreview && !recommendationsLoading && !recommendationsError && recommendationCount > 0 ?
                 <OneOnOneCandidateViewControls key={viewKey} options={viewOptions} visible={visibleCandidateCount} total={recommendationCount}
@@ -705,6 +707,9 @@ export default function OneOnOneHomePanel({
                           >
                             {processingAutoKeys.includes(actionKey) ? "요청 보내는 중..." : "매칭 요청 보내기"}
                           </button>
+                          {firstBrowse || showFirstRequest ? (
+                            <p className="mt-1.5 text-center text-xs leading-5 text-neutral-600">요청은 무료예요. 연락처 교환은 별도예요.</p>
+                          ) : null}
                           <div className="flex flex-wrap items-start justify-between gap-x-2">
                             {onFavoriteChanged ? <CandidateFavoriteButton sourceCardId={sourceCardId} candidateId={candidateId}
                               favorite={Boolean(group.favorite_candidates?.some(card => card.id === candidateId))}
@@ -771,10 +776,21 @@ export default function OneOnOneHomePanel({
                       </div>
                     );
                   })}
+                  {starterPreview && recommendationCount > starterKeys.size ? (
+                    <button type="button" onClick={expandStarter}
+                      className="min-h-12 w-full rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-neutral-900 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-rose-600">
+                      나머지 {recommendationCount - starterKeys.size}명 이어서 보기
+                    </button>
+                  ) : null}
                 </div>
               )}
             </div> : null}
 
+            {firstBrowse && starterPreview ? refreshShortcut : null}
+            {firstBrowse ? <Link href="/mypage?section=matching&match=one_on_one"
+              className="inline-flex min-h-11 items-center justify-center text-sm font-medium text-neutral-700 underline underline-offset-4">
+              내 프로필 · 매칭 관리
+            </Link> : null}
             {hasOneOnOneCard ? <details ref={profileSectionRef} tabIndex={-1} data-one-on-one-section="profile" className="scroll-mt-40 rounded-xl bg-neutral-50 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
               <summary className="min-h-[44px] cursor-pointer select-none content-center text-sm font-medium text-neutral-700">내 1대1 프로필 보기</summary>
               <div className="mt-3 space-y-2">

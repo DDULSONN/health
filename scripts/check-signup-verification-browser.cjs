@@ -84,6 +84,37 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
       });
     }
     const friendBack = '/s/' + 'z'.repeat(43) + '#candidate-00000000-0000-4000-8000-000000000001';
+    const oneOnOneSignup = '/signup?target=one_on_one';
+    const oneOnOneNext = '/onboarding/dating?target=one_on_one';
+    await run('1:1 email signup, resend and phone verification preserve the selected service', { entry: oneOnOneSignup }, async f => {
+      await fill(f.page); await submit(f.page); await ready(f.page);
+      assert.equal(new URL(f.calls.find(c => c.action === 'signup').body.options.emailRedirectTo).searchParams.get('next'), oneOnOneNext);
+      await f.page.reload(); await ready(f.page);
+      await f.page.clock.fastForward(61000);
+      await f.page.getByRole('button', { name: '인증 메일 다시 보내기', exact: true }).click();
+      await f.page.getByText(/인증 메일을 다시 보냈어요/).waitFor();
+      assert.equal(new URL(f.calls.find(c => c.action === 'resend').body.options.emailRedirectTo).searchParams.get('next'), oneOnOneNext);
+      f.config.user = confirmed;
+      await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await f.page.waitForFunction(() => window.fixtureRedirect?.startsWith('/phone-verification?'));
+      assert.equal(new URL(await f.page.evaluate(() => window.fixtureRedirect), origin).searchParams.get('next'), oneOnOneNext);
+    });
+    for (const [provider, entry, expected] of [
+      ['Google', oneOnOneSignup, oneOnOneNext],
+      ['Apple', oneOnOneSignup, oneOnOneNext],
+      ['Google', oneOnOneSignup + '&share_return=' + encodeURIComponent(friendBack), friendBack],
+      ['Apple', '/signup?target=https://example.invalid&next=/other', '/onboarding/dating'],
+    ]) {
+      await run(provider + ' signup returns to ' + expected, { entry }, async f => {
+        await Promise.all([
+          f.page.waitForResponse(r => r.url().includes('/__fixture/auth/oauth')),
+          f.page.getByRole('button', { name: provider + '로 계속하기', exact: true }).click(),
+        ]);
+        const payload = f.calls.find(c => c.action === 'oauth').body;
+        assert.equal(payload.provider, provider.toLowerCase());
+        assert.equal(new URL(payload.options.redirectTo).searchParams.get('next'), expected);
+      });
+    }
     await run('shared profile email signup and confirmed return preserve link, never force onboarding', { entry: '/signup?share_return='+encodeURIComponent(friendBack) }, async f => {
       await fill(f.page); await submit(f.page); await ready(f.page);
       assert.equal(new URL(f.calls.find(c=>c.action==='signup').body.options.emailRedirectTo).searchParams.get('next'),friendBack);

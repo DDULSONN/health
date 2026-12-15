@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import Link from "next/link";
+import { ONE_ON_ONE_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
 import { friendReturnPath } from "@/lib/friend-recommendation";
 import SignupProgress from "@/components/dating/SignupProgress";
 import SignupStories from "@/components/SignupStories";
@@ -55,7 +56,11 @@ function mapSocialAuthError(providerLabel: string, message: string) {
 export default function SignupPage() {
   const router = useRouter();
   const [signupNext, setSignupNext] = useState(SIGNUP_NEXT);
-  useEffect(() => { setSignupNext(friendReturnPath(new URLSearchParams(window.location.search).get("share_return")) ?? SIGNUP_NEXT); }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const onboarding = params.get("target") === "one_on_one" ? ONE_ON_ONE_ONBOARDING_HREF : SIGNUP_NEXT;
+    setSignupNext(friendReturnPath(params.get("share_return")) ?? onboarding);
+  }, []);
   const [step, setStep] = useState<SignupStep>("form");
   const [email, setEmail] = useState("");
   const [nickname, setNickname] = useState("");

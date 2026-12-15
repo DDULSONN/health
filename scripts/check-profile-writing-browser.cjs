@@ -13,7 +13,7 @@ const makeDraft = extra => ({ version: 1, userId: 'fixture-member', savedAt: Dat
   let browser, passed = 0;
   try {
     browser = await chromium.launch({ channel: 'msedge', headless: true });
-    for (const width of [360, 1280]) {
+    for (const width of [320, 390, 1280]) {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
       const page = await context.newPage(); page.setDefaultTimeout(10000);
       const errors = [], requests = [];
@@ -61,6 +61,28 @@ const makeDraft = extra => ({ version: 1, userId: 'fixture-member', savedAt: Dat
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator('[data-onboarding-next]').click();
       await page.getByRole('heading', { name: '생활 정보', exact: true }).waitFor();
+      const instagram = page.locator('#onboarding-field-instagramId');
+      await page.locator('[data-onboarding-next]').click();
+      await page.waitForFunction(() => document.activeElement?.id === 'onboarding-field-instagramId');
+      assert.equal(await instagram.getAttribute('aria-invalid'), 'true');
+      await page.getByRole('button', { name: '주 3-4회' }).click();
+      await page.screenshot({ path: path.join(output, 'lifestyle-' + width + '.png'), fullPage: true });
+      const onlyOne = page.getByRole('button', { name: '인스타 없이 1:1만 작성하기', exact: true });
+      await onlyOne.click();
+      assert.equal(await instagram.count(), 0);
+      assert.equal(await page.getByRole('button', { name: '주 3-4회' }).getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.getByRole('button', { name: /^오픈카드/ }).getAttribute('aria-pressed'), 'false');
+      await page.getByRole('button', { name: /^오픈카드/ }).click();
+      assert.equal(await instagram.getAttribute('aria-invalid'), 'true');
+      await onlyOne.click();
+      await page.getByRole('button', { name: '이전', exact: true }).click();
+      assert.equal(await page.locator('#onboarding-field-introText').inputValue(), makeDraft().fields.introText);
+      assert.equal(await page.locator('#onboarding-field-strengthsText').inputValue(), '약속을 잘 지키고 상대 이야기를 들어요.');
+      await page.locator('[data-onboarding-next]').click();
+      await page.locator('[data-onboarding-next]').click();
+      await page.getByRole('heading', { name: '사진 두 장', exact: true }).waitFor();
+      assert.equal(await page.getByText('오픈카드 사진 공개').count(), 0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       assert.deepEqual(errors, []); passed++;
       await context.close();
     }

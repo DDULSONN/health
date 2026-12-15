@@ -25,6 +25,10 @@ const freshPath = '/onboarding/dating?target=one_on_one';
       assert.equal(url.origin, origin, 'production/external traffic is prohibited');
       requests.push({ method: req.method(), path: url.pathname });
       if (url.pathname === '/api/analytics/onboarding') { await route.fulfill({ status: 204 }); return; }
+      // This fixture is a new 1:1 applicant, not the preview host's existing edit profile.
+      if (req.method() === 'GET' && url.pathname === '/api/dating/1on1/my') {
+        await route.fulfill({ json: { items: [] } }); return;
+      }
       if (req.method() !== 'GET') {
         if (url.pathname === '/api/dating/1on1/upload') {
           posts.push({ path: url.pathname, file: req.postDataBuffer().toString('latin1') });
@@ -76,7 +80,7 @@ const freshPath = '/onboarding/dating?target=one_on_one';
       const start = page.getByRole('link', { name: '기존 프로필로 시작하기', exact: true });
       await start.waitFor(); assert.equal(await start.getAttribute('href'), freshPath);
       await start.click(); await importButton(page).waitFor();
-      assert.equal(await page.getByRole('button', { name: /^1:1 매칭\s*추천/ }).getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.getByRole('button', { name: /^1:1 매칭\s*다른 회원에게 추천/ }).getAttribute('aria-pressed'), 'true');
       await field(page, 'region').fill('부산 수영구');
       const readsBefore = f.reads;
       await importButton(page).evaluate(button => { button.click(); button.click(); });
@@ -127,7 +131,7 @@ const freshPath = '/onboarding/dating?target=one_on_one';
         assert.equal(await page.locator('[data-onboarding-next]').count(), 0);
       } else if (scenario === 'none') {
         await page.getByRole('heading', { name: '기본 정보', exact: true }).waitFor();
-        const open = page.getByRole('button', { name: /^오픈카드\s*내 카드/ });
+        const open = page.getByRole('button', { name: /^오픈카드\s*공개 순서/ });
         assert.equal(await open.getAttribute('aria-pressed'), 'false');
         await open.click(); assert.equal(await open.getAttribute('aria-pressed'), 'true');
         assert.equal(await importButton(page).count(), 0);
@@ -198,8 +202,8 @@ const freshPath = '/onboarding/dating?target=one_on_one';
       })));
       await page.goto(origin + '/onboarding/dating' + search);
       await page.getByRole('button', { name: '이어서 작성', exact: true }).click();
-      assert.equal(await page.getByRole('button', { name: /^오픈카드\s*내 카드/ }).getAttribute('aria-pressed'), search === '?target=one_on_one' ? 'false' : 'true');
-      const one = page.getByRole('button', { name: /^1:1 매칭\s*추천/ });
+      assert.equal(await page.getByRole('button', { name: /^오픈카드\s*공개 순서/ }).getAttribute('aria-pressed'), search === '?target=one_on_one' ? 'false' : 'true');
+      const one = page.getByRole('button', { name: /^1:1 매칭\s*다른 회원에게 추천/ });
       assert.equal(await one.getAttribute('aria-pressed'), search.includes('instant_open_card') ? 'false' : 'true');
       assert.equal(f.posts.length, 0); assert.deepEqual(f.errors, []); passed++; await f.context.close();
     }

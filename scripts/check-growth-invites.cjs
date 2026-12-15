@@ -16,11 +16,13 @@ const baselines = {
  // First-use presentation reviewed against 550ef281. Existing handlers are pinned
  // by check-onboarding-polish. The registration choices now explain visibility inline;
  // check-signup-profile-journey-browser covers the same selections and entry paths.
- 'app/onboarding/dating/page.tsx': '174b77835b73c16af2c3c548ca71816467c68a2e3d692ba4f7853b005cf6874a',
+ // Explicit 1:1-only choice during lifestyle. Existing POSTs pinned separately.
+ 'app/onboarding/dating/page.tsx': 'f4d1fb7824cd48b8b0450f1a4b201410acb2ed5150275a69664ed3774baccc24',
  // Explicit confirmation, deferred native-file reset, and both full and
  // per-slot uploads are covered by check-dating-1on1-photo-recovery-browser.
  // Edit mode skips the new-application intro; its save handler is pinned below.
- 'app/dating/1on1/page.tsx': '3298f27e50e7191ef618ba0346a10723dd2d3156dd2415208ba324127c809c4b',
+ // Only confirmed new member saves continue to the candidate tab. Admin/edit flows tested separately.
+ 'app/dating/1on1/page.tsx': '9112040bc54c09cde4af248dbe77e0260a1e7e08c7d4ae561889b68e348d4dbf',
  // Bounded raw/lite/blur upload and error text; save-after-all-upload contract
  // and unchanged-photo preservation exercised by check-dating-trust-ux-browser.cjs.
  'app/community/dating/cards/new/page.tsx': '578f51961a523fcc40bb18e4a48e01be7a0f733c3b253611a1a5695c19e40530',
@@ -137,5 +139,5 @@ test('reviewed save/upload/edit/analytics handler stays pinned', () => {
  const start = source.indexOf('  const handleSubmit =');
  const end = source.indexOf('\n  const returnTo =', start);
  assert.ok(start > 0 && end > start);
- assert.equal(hash(source.slice(start, end)), '4da564e745c3ccdefd7deb2a34427baf7552f826c36c45cfff81d672ab1a0683');
+ assert.equal(hash(source.slice(start, end)), '08b9790c9af9de68899f76a54b0c90db74d4942e6537d593a8c75eb8de2857b3');
 });

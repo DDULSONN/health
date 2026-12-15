@@ -17,11 +17,102 @@ const larger = Buffer.alloc(5 * 1024 * 1024);
 smaller.copy(larger);
 const serverPath = slot => `cards/fixture-member/${slot}.webp`;
 
+async function checkRegistration(browser, origin, width, scenario) {
+  const context = await browser.newContext({ viewport: { width, height: 780 } });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    const errors = [], saves = [], uploads = [], unexpected = [];
+    const home = '/community/dating/cards?tab=one_on_one';
+    const active = scenario === 'active', paused = scenario === 'paused', verified = scenario !== 'unverified';
+    page.on('pageerror', error => errors.push(error.message));
+    if (scenario === 'guest') await context.addInitScript(() => { window.fixtureAuthMode = 'guest'; });
+    await context.route('**/*', async route => {
+      const req = route.request(), url = new URL(req.url());
+      if (url.origin !== origin) { unexpected.push(url.origin); return route.abort(); }
+      if (req.method() === 'GET') {
+        if (url.pathname === '/api/dating/1on1/write-status') return route.fulfill({ json: {
+          loggedIn: true, isAdmin: scenario === 'admin', phoneVerified: verified, canWrite: !active && !paused && verified,
+          activeRequestStatus: active ? 'submitted' : null, writeStatus: paused ? 'paused' : 'approved',
+        } });
+        return route.continue();
+      }
+      if (req.method() === 'POST' && url.pathname === '/api/dating/1on1/upload') {
+        const slot = uploads.length === 0 ? 'first' : 'second';
+        uploads.push(serverPath(slot));
+        return route.fulfill({ status: 201, json: { path: serverPath(slot) } });
+      }
+      if (req.method() === 'POST' && url.pathname === '/api/dating/1on1/cards') {
+        saves.push(req.postDataJSON());
+        return route.fulfill({ status: 201, json: scenario === 'unconfirmed' ? {} : { id: card.id } });
+      }
+      unexpected.push(req.method() + ' ' + url.pathname);
+      return route.abort();
+    });
+    await page.goto(origin + '/dating/1on1');
+    if (scenario === 'guest') {
+      await page.locator('a[href="/signup?target=one_on_one"]').waitFor();
+    } else if (active || paused || !verified) {
+      await page.getByRole('heading', { name: '1:1 프로필 확인' }).waitFor();
+      assert.equal(await page.locator('a[href="' + home + '"]').count(), active ? 1 : 0);
+      assert.equal(await page.locator('a[href="/phone-verification?next=%2Fdating%2F1on1"]').count(), verified ? 0 : 1);
+      assert.equal(await page.getByText('신청 가능', { exact: true }).count(), 0);
+    } else {
+      const next = () => page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('#one-on-one-name').waitFor();
+      assert.ok(await page.locator('#one-on-one-name').evaluate(node => node.getBoundingClientRect().bottom < innerHeight));
+      await page.locator('#one-on-one-name').fill(card.name);
+      await next();
+      for (const [id, value] of [['birth-year', card.birth_year], ['height', card.height_cm], ['job', card.job], ['region', card.region]]) {
+        await page.locator('#one-on-one-' + id).fill(String(value));
+      }
+      await next();
+      await page.locator('#one-on-one-intro').fill(card.intro_text);
+      await page.locator('#one-on-one-strengths').fill(card.strengths_text);
+      await page.locator('#one-on-one-preferred').fill(card.preferred_partner_text);
+      await next();
+      for (const [i, name] of ['first.png', 'second.png'].entries()) {
+        await page.locator('input[type="file"]').nth(i).setInputFiles({ name, mimeType: 'image/png', buffer: smaller });
+        await page.getByText(name, { exact: true }).waitFor();
+      }
+      await next();
+      assert.equal(await page.locator('button[type="submit"]').isDisabled(), true);
+      await page.getByLabel('전체 확인').check();
+      assert.equal(uploads.length, 0);
+      await page.locator('form').evaluate(form => { form.requestSubmit(); form.requestSubmit(); });
+      if (scenario === 'unconfirmed') {
+        await page.getByRole('alert').filter({ hasText: '저장 결과를 확인하지 못했어요' }).waitFor();
+        assert.equal(await page.locator('a[href*="from=onboarding"]').count(), 0);
+      } else {
+        await page.getByRole('heading', { name: '1:1 프로필 등록 완료' }).waitFor();
+        assert.equal(await page.getByRole('link', { name: '추천 후보 보기' }).getAttribute('href'), home + '&from=onboarding');
+        assert.equal(await page.locator('form').count(), 0);
+      }
+      assert.equal(saves.length, 1);
+      assert.deepEqual(saves[0].photo_paths, [serverPath('first'), serverPath('second')]);
+      assert.equal(saves[0].name, card.name);
+    }
+    if (active || paused || !verified || scenario === 'guest') {
+      assert.equal(await page.locator('form').count(), 0);
+      assert.deepEqual(uploads, []); assert.deepEqual(saves, []);
+    }
+    assert.equal(await page.evaluate(() => window.fixtureRedirect), scenario === 'create' ? home + '&from=onboarding' : undefined);
+    assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  } finally { await context.close(); }
+}
+
 async function main() {
   const { server, origin, output } = await startPreview(0, 'profile-edit-browser.tsx');
   let browser, passed = 0;
   try {
     browser = await chromium.launch({ headless: true });
+    if (!process.argv.includes('--one-slot')) {
+      for (const scenario of ['guest', 'active', 'paused', 'unverified', 'create', 'admin', 'unconfirmed']) {
+        await checkRegistration(browser, origin, 360, scenario);
+        passed += 1;
+      }
+    }
     const scenarios = process.argv.includes('--one-slot') ? ['one-slot'] : ['network', 'too-large', 'one-slot'];
     for (const width of [360, 1280]) for (const scenario of scenarios) {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
