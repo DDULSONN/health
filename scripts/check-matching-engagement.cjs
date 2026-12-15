@@ -46,7 +46,9 @@ test('home adds no mount-time favorite endpoint; inbox and starter links are dis
   assert.doesNotMatch(home,/fetch\(["']\/api\/dating\/1on1\/favorites/);
   assert.match(home,/focusIncomingRequests=\{searchParams\.get\("focus"\) === "incoming"\}/);
   assert.match(panel,/id="one-on-one-incoming"/);assert.match(panel,/현재 응답할 요청이 없어요/);
-  assert.match(panel,/onClick=\{\(\) => setAllCandidatesVisible\(true\)\}/);
+  assert.match(panel,/const expandStarter = \(\) => setAllCandidatesVisible\(true\);/);
+  assert.equal(panel.match(/<button type="button" onClick=\{expandStarter\}/g)?.length,2,
+    'both starter controls must only expand the existing candidate list');
   assert.match(home,/favorite_candidates: group\.favorite_candidates\?\.filter/);
   assert.match(panel,/arrivedFromOnboarding && viewerLoggedIn && hasOneOnOneCard && !loading && !sessionError && !error/);
 });
