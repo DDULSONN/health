@@ -87,6 +87,8 @@ type CreateBody = {
   resumedFromOrderId?: unknown;
   returnTo?: unknown;
   requireNewCandidates?: unknown;
+  expectedNewCount?: unknown;
+  expectedLocalCount?: unknown;
   recoveryOrderId?: unknown;
   allPassOfferId?: unknown;
   contactIntroOfferId?: unknown;
@@ -614,14 +616,17 @@ export async function POST(req: Request) {
 
       const duplicateOrders = duplicateOrderRes.data ?? [];
 
-      if (body.requireNewCandidates === true) {
-        if (normalizeDatingCityViewSex(body.targetSex) !== targetSex) {
-          return json(409, { ok: false, code: "TARGET_SEX_CHANGED", requestId, message: "프로필의 성별 정보가 변경되었습니다. 새로고침 후 후보를 다시 확인해주세요." });
-        }
-        const preview = await getCityViewPurchasePreview(admin, user.id, province, targetSex);
-        if (preview.newCount === 0) {
-          return json(409, { ok: false, code: "NO_NEW_CANDIDATES", requestId, message: "현재 새로 열람할 후보가 없습니다. 나중에 다시 확인해주세요." });
-        }
+      // Both first and additional orders must still have new cards at checkout.
+      if ((body.requireNewCandidates === true || body.targetSex != null) && normalizeDatingCityViewSex(body.targetSex) !== targetSex) {
+        return json(409, { ok: false, code: "TARGET_SEX_CHANGED", requestId, message: "프로필의 성별 정보가 변경되었습니다. 새로고침 후 후보를 다시 확인해주세요." });
+      }
+      const preview = await getCityViewPurchasePreview(admin, user.id, province, targetSex);
+      if (!Number.isSafeInteger(preview.newCount) || preview.newCount <= 0) {
+        return json(409, { ok: false, code: "NO_NEW_CANDIDATES", requestId, message: "현재 새로 열람할 후보가 없습니다. 나중에 다시 확인해주세요." });
+      }
+      if ((body.expectedNewCount !== undefined && body.expectedNewCount !== preview.newCount) ||
+          (body.expectedLocalCount !== undefined && body.expectedLocalCount !== preview.localCount)) {
+        return json(409, { ok: false, code: "CITY_PREVIEW_CHANGED", requestId, message: "열람 가능한 카드 수가 바뀌었어요. 다시 확인해 주세요." });
       }
 
       const readyOrderIds = duplicateOrders.filter((row) => row.status === "ready").map((row) => row.id);
@@ -705,6 +710,9 @@ export async function POST(req: Request) {
         });
       }
 
+      if (!["none", "awaiting_applicant_payment"].includes(match.contact_exchange_status)) {
+        return json(409, { ok: false, code: "CONTACT_CHECKOUT_CHANGED", requestId, message: "교환 내역을 확인해 주세요. 추가 결제는 하지 마세요." });
+      }
       if (!await isOneOnOnePairAgeEligible(admin, match)) {
         return json(409, { ok: false, code: "DATING_AGE_INELIGIBLE", requestId, message: DATING_AGE_INELIGIBLE_MESSAGE });
       }

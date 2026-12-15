@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { fulfillPrivateContact, preflightPrivateContact } from "@/lib/dating-private-contact-server";
 import { parsePayerContact } from "@/lib/dating-private-contact";
 import { isOneOnOnePairAgeEligible } from "@/lib/dating-1on1-age";
+import { contactOrderMatchId } from "@/lib/contact-payment-order-state";
+import { getContactExchangeBlockedPeers } from "@/lib/contact-care-targets";
 import { normalizeOneOnOneMatchId } from "@/lib/dating-1on1-match-navigation";
 import { DATING_AGE_INELIGIBLE_MESSAGE } from "@/lib/dating-age";
 import {
@@ -931,7 +933,7 @@ export async function POST(req: Request) {
       });
     }
 
-    if (order.status === "paid") {
+    const alreadyPaid = async () => {
       if (order.product_type === "dating_love_pass_30d") {
         return await finalizeLovePassConfirmation(admin, order, paymentKey, requestId);
       }
@@ -950,8 +952,9 @@ export async function POST(req: Request) {
         addedCredits: fulfillment.addedCredits,
         creditsAfter: fulfillment.creditsAfter,
       });
-    }
+    };
 
+    if (order.status === "paid") return await alreadyPaid();
     if (order.status !== "ready") {
       return json(409, {
         ok: false,
@@ -963,16 +966,46 @@ export async function POST(req: Request) {
 
     // Revalidate old ready orders before asking the payment provider to charge.
     if (order.product_type === "one_on_one_contact_exchange") {
-      const matchId = (typeof order.product_meta?.matchId === "string" ? order.product_meta.matchId.trim() : "") || order.product_ref_id?.trim();
+      const matchId = contactOrderMatchId(order);
+      const unavailable = () => json(409, { ok: false, code: "CONTACT_CHECKOUT_CHANGED", requestId,
+        message: "매칭 또는 교환 상태가 변경됐어요. 다시 결제하지 말고 마이페이지에서 내역을 확인해 주세요." });
+      if (!matchId) return unavailable();
       const storedContact = order.product_meta?.payerContact == null ? null : parsePayerContact(order.product_meta.payerContact);
-      if (storedContact) await preflightPrivateContact(admin, matchId ?? "", user.id, storedContact.instagram);
+      if (order.product_meta?.payerContact != null && !storedContact) return unavailable();
       const pairRes = await admin.from("dating_1on1_match_proposals")
-        .select("source_card_id,candidate_card_id,source_user_id,candidate_user_id").eq("id", matchId ?? "").maybeSingle();
+        .select("source_card_id,candidate_card_id,source_user_id,candidate_user_id").eq("id", matchId).maybeSingle();
       if (pairRes.error) throw pairRes.error;
-      if (!pairRes.data || ![pairRes.data.source_user_id, pairRes.data.candidate_user_id].includes(user.id) ||
-        !await isOneOnOnePairAgeEligible(admin, pairRes.data)) {
+      const pair = pairRes.data;
+      if (!pair || ![pair.source_user_id, pair.candidate_user_id].includes(user.id)) return unavailable();
+      const peer = pair.source_user_id === user.id ? pair.candidate_user_id : pair.source_user_id;
+      if (!peer || peer === user.id) return unavailable();
+      const [eligible, blocked] = await Promise.all([
+        isOneOnOnePairAgeEligible(admin, pair),
+        getContactExchangeBlockedPeers(admin, user.id, [peer]),
+      ]);
+      if (!eligible) {
         return json(409, { ok: false, code: "DATING_AGE_INELIGIBLE", requestId, message: DATING_AGE_INELIGIBLE_MESSAGE });
       }
+      if (blocked.has(peer)) return unavailable();
+      if (storedContact) await preflightPrivateContact(admin, matchId, user.id, storedContact.instagram);
+      // A READY checkout can outlive a cancellation, another checkout or a voucher.
+      // Re-read both sides after the eligibility checks, before any provider call.
+      const [current, orders] = await Promise.all([
+        admin.from("dating_1on1_match_proposals").select("id").eq("id", matchId)
+          .eq("source_user_id", pair.source_user_id).eq("candidate_user_id", pair.candidate_user_id)
+          .eq("source_card_id", pair.source_card_id).eq("candidate_card_id", pair.candidate_card_id)
+          .in("state", ["mutual_accepted", "candidate_accepted"])
+          .in("contact_exchange_status", ["none", "awaiting_applicant_payment"])
+          .is("contact_exchange_paid_at", null).is("contact_exchange_paid_by_user_id", null)
+          .is("contact_exchange_approved_at", null).maybeSingle(),
+        admin.from("toss_test_payment_orders").select("id,status").eq("product_type", order.product_type)
+          .eq("product_ref_id", matchId).in("status", ["ready", "paid"]).limit(2),
+      ]);
+      if (current.error) throw current.error;
+      if (orders.error) throw orders.error;
+      const latest = orders.data?.find(row => row.id === order.id);
+      if (latest?.status === "paid") return await alreadyPaid();
+      if (!current.data || latest?.status !== "ready" || orders.data?.length !== 1) return unavailable();
     }
     const recoveredOfferPayment = order.product_type === "dating_all_pass_30d" && (order.product_meta?.profileAllPassOfferKey || order.amount === ALL_PASS_PROFILE_DISCOUNT_PRICE)
       ? await checkAllPassProfileOfferPayment(admin, order, paymentKey) : null;

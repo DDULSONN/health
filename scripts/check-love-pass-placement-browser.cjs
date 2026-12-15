@@ -11,6 +11,10 @@ const HOME = '/community/dating/cards?tab=open_cards';
 const PENDING_HOME = HOME + '&fixture_open_card=pending';
 const QUICK = '/community/dating/cards?tab=quick_match';
 const QUICK_LOGIN = '/login?redirect=' + encodeURIComponent(QUICK);
+const PASS = '/dating/love-pass';
+const PASS_LOGIN = '/login?redirect=' + encodeURIComponent(PASS);
+const NEARBY = '/dating/nearby-view';
+const NEARBY_STATUS = '/api/dating/cards/city-view/status';
 const GUEST = '&fixture_auth=guest';
 const MATCH = '2f7bde57-2a5f-44f5-aa34-77eacc62c00c';
 const subscriptions = '/api/dating/cards/swipe/subscription';
@@ -32,6 +36,7 @@ function swipePayload(guest = false, active = false) {
 }
 const subscriptionPayload = (active = false) => ({ status: 'none', lovePassActive: active, baseLimit: 5, premiumLimit: 30 });
 const passStatus = (guest = false) => ({ loggedIn: !guest, verified: !guest, purchaseEligible: !guest, saleAvailable: true, pass: null });
+const nearbyStatus = (guest = false) => ({ loggedIn: !guest, activeCities: [], provinceStats: [] });
 const guestOpenCards = { items: [], hasMore: false, audience: {
   status: 'guest', viewerSex: null, targetSex: 'male', canSwitchSex: true, requiresSexSelection: false,
 } };
@@ -41,6 +46,8 @@ const memberOpenCards = { items: [], hasMore: false, audience: {
 const pendingOpenCard = { id: '00000000-0000-4000-8000-000000000018', status: 'pending', sex: 'female',
   display_nickname: '미리보기 회원', queue_position: 4, can_first_queue_boost: false };
 const pendingCardResponse = { items: [pendingOpenCard] };
+const expiredOpenCard = { ...pendingOpenCard, owner_user_id: 'fixture-member', status: 'expired',
+  published_at: '2026-01-01T00:00:00Z', expires_at: '2026-01-02T00:00:00Z' };
 
 async function main() {
   const { chromium } = require('./test-browser-runtime.cjs');
@@ -56,30 +63,54 @@ async function main() {
         const page = await context.newPage();
         page.setDefaultTimeout(10_000);
         const problems = [];
+        const relistRequests = [];
+        let releaseCheckout;
         let mode = 'live', reads = 0, activePass = false, swipeOutcome = 'candidate', failNextSwipe = false;
+        let plusStatus = 'none', memberEligible = true;
         page.on('pageerror', error => problems.push(error.message));
         await context.route('**/*', async route => {
           const req = route.request();
           const url = new URL(req.url());
+          const entry = new URL(req.headers().referer || fixture.origin);
+          const relist = entry.searchParams.get('fixture_open_card');
+          if (url.origin === fixture.origin && relist === 'expired') {
+            if (url.pathname === '/api/payments/toss/create' && req.method() === 'POST') {
+              relistRequests.push(req.postDataJSON());
+              await new Promise(resolve => { releaseCheckout = resolve; });
+              return route.fulfill({ status: 409, json: { message: '카드 상태를 다시 확인해 주세요.' } });
+            }
+            if (url.pathname === myOpenCards + '/' + expiredOpenCard.id && req.method() === 'PATCH') {
+              relistRequests.push(req.postDataJSON());
+              return route.fulfill({ json: { message: '대기열 등록 완료' } });
+            }
+          }
           if (url.origin !== fixture.origin || url.pathname.startsWith('/api/payments/') ||
               (url.pathname.startsWith('/api/') && req.method() !== 'GET' && !url.pathname.startsWith('/api/analytics/'))) {
             problems.push(req.method() + ' ' + url.pathname);
             return route.abort();
           }
           if (url.pathname === API) {
-            if (!url.search && new URL(req.headers().referer || fixture.origin).pathname === '/dating/love-pass') {
-              return route.fulfill({ json: passStatus() });
+            if (!url.search) {
+              return route.fulfill({ status: mode === 'error' ? 503 : 200, json: {
+                ...passStatus(), saleAvailable: mode === 'live', purchaseEligible: memberEligible,
+                ownCard: null, pass: activePass ? { id: 'fixture-pass' } : null,
+              } });
             }
             reads++;
             assert.equal(url.search, '?availability=1');
             return route.fulfill({ status: mode === 'error' ? 503 : 200, json: { saleAvailable: mode === 'live' } });
           }
           if (url.pathname === '/api/dating/1on1/contact-home-notice') return route.fulfill({ json: { matchId: MATCH } });
-          if (url.pathname === subscriptions) return route.fulfill({ json: subscriptionPayload(activePass) });
+          if (url.pathname === subscriptions) return route.fulfill({ json: { ...subscriptionPayload(activePass), status: plusStatus } });
+          if (url.pathname === NEARBY_STATUS) return route.fulfill({ json: nearbyStatus() });
           if (url.pathname === openCards) return route.fulfill({ json: memberOpenCards });
-          const entry = new URL(req.headers().referer || fixture.origin);
-          if (entry.searchParams.get('fixture_open_card') === 'pending') {
-            if (url.pathname === myOpenCards) return route.fulfill({ json: pendingCardResponse });
+          if (relist) {
+            if (url.pathname === myOpenCards) {
+              if (relist === 'pending') return route.fulfill({ json: pendingCardResponse });
+              const expired = relist === 'hidden' ? { ...expiredOpenCard, status: 'hidden' } :
+                relist === 'unpublished' ? { ...expiredOpenCard, published_at: null, expires_at: null } : expiredOpenCard;
+              return route.fulfill({ json: { items: [expired] } });
+            }
             if (url.pathname === myPaidCard && entry.searchParams.get('fixture_paid_card') === 'active') {
               return route.fulfill({ json: { checked_at: new Date().toISOString(), card: {
                 id: '00000000-0000-4000-8000-000000000019', status: 'approved', display_mode: 'instant_public',
@@ -183,9 +214,38 @@ async function main() {
         await loadQuickScenario('quota');
         await quickMatch.getByText('오늘 이용 횟수를 모두 썼어요.', { exact: true }).waitFor();
         const exhaustedOffer = quickMatch.getByRole('button', { name: '빠른매칭 플러스 보기', exact: true });
+        const quotaPass = quickMatch.getByRole('link', { name: /짐툴 패스 보기.*30일.*30,000원/ });
+        await quotaPass.waitFor();
+        assert.equal(await quotaPass.getAttribute('href'), PASS);
+        assert.equal(await quickLink.count(), 0);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         await exhaustedOffer.waitFor();
         assert.equal(await exhaustedOffer.count(), 1);
+        assert.ok((await quotaPass.boundingBox()).y < (await exhaustedOffer.boundingBox()).y);
+        assert.ok((await quotaPass.boundingBox()).height >= 44);
         assert.equal(await register.count(), 0);
+        if (width === 390) await page.screenshot({ path: path.join(screenshots, 'member-quota.png') });
+        await quotaPass.click();
+        await page.waitForURL(fixture.origin + PASS);
+        await page.getByRole('button', { name: '짐툴 패스 구매하기' }).waitFor();
+        for (const unavailable of ['paused', 'error', 'ineligible']) {
+          mode = unavailable === 'ineligible' ? 'live' : unavailable;
+          memberEligible = unavailable !== 'ineligible';
+          await loadQuickScenario('quota');
+          await exhaustedOffer.waitFor();
+          await page.waitForLoadState('networkidle');
+          assert.equal(await quotaPass.count(), 0, unavailable + ' should not display the pass');
+        }
+        memberEligible = true;
+        for (const status of ['active', 'pending']) {
+          plusStatus = status;
+          await loadQuickScenario('quota');
+          await quickMatch.getByText(status === 'active' ? /플러스 이용 중/ : /플러스 승인 대기/).waitFor();
+          assert.equal(await quotaPass.count(), 0);
+          assert.equal(await exhaustedOffer.count(), 0);
+          assert.equal(await quickLink.count(), 0);
+        }
+        plusStatus = 'none';
 
         failNextSwipe = true;
         await loadQuickScenario('candidate');
@@ -210,7 +270,46 @@ async function main() {
         const instantRegistration = page.getByRole('link', { name: /^대기 없이 등록/ });
         assert.equal(await instantRegistration.count(), 0, 'only a pending card qualifies for immediate registration');
         await nearby.click();
-        await page.waitForURL(fixture.origin + '/dating/nearby-view');
+        await page.waitForURL(fixture.origin + NEARBY);
+        const nearbyPass = page.getByRole('link', { name: '패스 혜택 보기', exact: true });
+        await nearbyPass.waitFor();
+        assert.equal(await nearbyPass.getAttribute('href'), PASS);
+
+        const free = page.getByRole('button', { name: '무료 대기 등록', exact: true });
+        const paid = page.getByRole('button', { name: '지금 24시간 공개 · 5,000원', exact: true });
+        for (const state of ['hidden', 'unpublished', 'expired&fixture_paid_card=active', 'expired&pass=active']) {
+          activePass = state.endsWith('pass=active');
+          await page.goto(fixture.origin + HOME + '&fixture_open_card=' + state);
+          await free.waitFor();
+          await page.waitForLoadState('networkidle');
+          assert.equal(await paid.count(), 0, 'no paid offer: ' + state);
+        }
+        activePass = false;
+        await page.goto(fixture.origin + HOME + '&fixture_open_card=expired');
+        await paid.waitFor();
+        assert.ok((await paid.boundingBox()).height >= 44 && (await free.boundingBox()).height >= 44);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        if (width === 390) await page.screenshot({ path: path.join(screenshots, 'member-relist.png') });
+        page.once('dialog', dialog => dialog.dismiss());
+        await paid.click();
+        assert.equal(relistRequests.length, 0, 'dismissing a confirmed purchase makes no order');
+        page.once('dialog', dialog => dialog.accept());
+        const checkingOut = page.waitForRequest(request => new URL(request.url()).pathname === '/api/payments/toss/create');
+        await paid.click();
+        await checkingOut;
+        assert.ok(await free.isDisabled());
+        assert.ok(await page.getByRole('button', { name: '결제 준비 중...' }).isDisabled());
+        releaseCheckout();
+        await page.getByRole('alert').filter({ hasText: '카드 상태를 다시 확인해 주세요.' }).waitFor();
+        assert.ok(await free.isEnabled() && await paid.isEnabled());
+        assert.deepEqual(relistRequests, [{ productType: 'paid_card', openCardId: expiredOpenCard.id }]);
+        page.once('dialog', dialog => dialog.accept());
+        const queued = page.waitForRequest(request => request.method() === 'PATCH');
+        await free.click();
+        await queued;
+        await page.waitForLoadState('networkidle');
+        assert.deepEqual(relistRequests[1], { action: 'reactivate' });
+        assert.equal(relistRequests.length, 2);
 
         await page.goto(fixture.origin + PENDING_HOME + '&fixture_paid_card=active');
         await page.getByRole('heading', { name: '일반 오픈카드', exact: true }).waitFor();
@@ -220,6 +319,7 @@ async function main() {
         const waitingStatus = page.getByRole('region', { name: '내 오픈카드', exact: true });
         await waitingStatus.getByText('대기 중', { exact: true }).waitFor();
         await instantRegistration.waitFor();
+        assert.equal(await paid.count(), 0);
         assert.equal(await instantRegistration.count(), 1);
         assert.match(await instantRegistration.innerText(), /10,000원/);
         assert.equal(await instantRegistration.getAttribute('href'), INSTANT_REGISTRATION_HREF);
@@ -238,6 +338,8 @@ async function main() {
         page.setDefaultTimeout(10_000);
         const forbidden = [], errors = [];
         let guestHasPreview = true;
+        let directPassGate = null, directPassStatus = 200;
+        let nearbyGate = null;
         page.on('pageerror', error => errors.push(error.message));
         await guest.route('**/*', async route => {
           const req = route.request(), url = new URL(req.url());
@@ -245,14 +347,24 @@ async function main() {
             (url.pathname.startsWith('/api/') && req.method() !== 'GET' && !url.pathname.startsWith('/api/analytics/'))) {
             forbidden.push(req.method() + ' ' + url.pathname); return route.abort();
           }
+          if (url.pathname === API && !url.search && new URL(req.headers().referer || fixture.origin).pathname === PASS) {
+            if (directPassGate) await directPassGate;
+            return route.fulfill({ status: directPassStatus, json: directPassStatus === 200
+              ? passStatus(true)
+              : { error: directPassStatus === 401 ? '로그인이 필요해요.' : '패스 상태를 확인하지 못했어요.' } });
+          }
           if (url.pathname === API || url.pathname === subscriptions) {
             forbidden.push(req.method() + ' ' + url.pathname); return route.fulfill({ json: { saleAvailable: true } });
+          }
+          if (url.pathname === NEARBY_STATUS) {
+            if (nearbyGate) await nearbyGate;
+            return route.fulfill({ json: nearbyStatus(true) });
           }
           if (url.pathname === swipe) return route.fulfill({ json: { ...swipePayload(true), candidate: guestHasPreview ? candidate : null } });
           if (url.pathname === openCards) return route.fulfill({ json: guestOpenCards });
           return route.continue();
         });
-        const offer = page.getByRole('link', { name: /대기 카드 먼저 보기|패스 혜택 보기|패스 이용 중/ });
+        const offer = page.getByRole('link', { name: /대기 카드 먼저 보기|패스 혜택 보기|패스 이용 중|짐툴 패스 보기/ });
         const plus = page.getByRole('button', { name: /빠른매칭 플러스/ });
         await page.goto(fixture.origin + HOME + GUEST);
         await page.getByRole('link', { name: '가입하고 내 소개 쓰기', exact: true }).waitFor();
@@ -282,13 +394,68 @@ async function main() {
         if (width === 390) await page.screenshot({ path: path.join(screenshots, 'guest-quick-match.png') });
         await page.getByRole('link', { name: '로그인하고 보기', exact: true }).click();
         await page.waitForURL(fixture.origin + QUICK_LOGIN);
+
+        const guestPass = page.getByRole('main');
+        const assertNoPassMarketing = async () => {
+          assert.equal(await guestPass.getByRole('heading', { name: '짐툴 패스', exact: true }).count(), 0);
+          assert.equal(await guestPass.getByText('30,000원', { exact: true }).count(), 0);
+          assert.equal(await guestPass.getByText('대기 카드 먼저 보기', { exact: true }).count(), 0);
+          assert.equal(await guestPass.getByRole('button', { name: '짐툴 패스 구매하기' }).count(), 0);
+        };
+        let releaseDirectPass;
+        directPassGate = new Promise(resolve => { releaseDirectPass = resolve; });
+        try {
+          await page.goto(fixture.origin + PASS + '?fixture_auth=guest');
+          await guestPass.getByText('로그인 상태를 확인하는 중…', { exact: true }).waitFor();
+          await assertNoPassMarketing();
+        } finally {
+          releaseDirectPass();
+          directPassGate = null;
+        }
+        const directLogin = guestPass.getByRole('link', { name: '로그인하기', exact: true });
+        await directLogin.waitFor();
+        await assertNoPassMarketing();
+        assert.equal(await directLogin.getAttribute('href'), PASS_LOGIN, 'saved link preserves its target after login');
+
+        directPassStatus = 503;
+        await page.goto(fixture.origin + PASS + '?fixture_auth=guest');
+        const alert = guestPass.getByRole('alert');
+        await alert.waitFor();
+        assert.match(await alert.innerText(), /로그인 상태를 확인하지 못했어요\./);
+        await assertNoPassMarketing();
+        directPassStatus = 401;
+        await alert.getByRole('button', { name: '상태 다시 확인', exact: true }).click();
+        await directLogin.waitFor();
+        await assertNoPassMarketing();
+
+        // A previous member visit can survive sign-out in the tab's snapshot.
+        await page.addInitScript(({ route, status }) => {
+          if (location.pathname !== route) return;
+          sessionStorage.setItem('dating-nearby-view:v2', JSON.stringify({
+            status, cardLimit: 30, selectedProvince: '', activeSex: 'male',
+            selectedTargetSex: null, items: [], scrollY: 0,
+          }));
+        }, { route: NEARBY, status: nearbyStatus() });
+        let releaseNearby;
+        nearbyGate = new Promise(resolve => { releaseNearby = resolve; });
+        try {
+          await page.goto(fixture.origin + NEARBY + '?fixture_auth=guest');
+          await page.getByRole('heading', { name: '가까운 이상형 보기', exact: true }).waitFor();
+          assert.equal(await offer.count(), 0, 'cached member snapshot does not authorize a pass link');
+        } finally {
+          releaseNearby();
+          nearbyGate = null;
+        }
+        await page.getByRole('link', { name: '로그인하고 등록 상태 확인하기', exact: true }).waitFor();
+        assert.equal(await offer.count(), 0, 'guest cannot see Love Pass on nearby view');
+
         assert.deepEqual(forbidden, [], 'guest makes no offer availability, subscription, or checkout requests');
         assert.deepEqual(errors, []);
         checks.push({ width, session: 'guest' });
       } finally { await guest.close(); }
     }
     assert.equal(fixture.writes.filter(write => !write.path.startsWith('/api/analytics/')).length, 0);
-    console.log(JSON.stringify({ checks, screenshots, paymentRequests: 0, externalRequests: 0 }));
+    console.log(JSON.stringify({ checks, screenshots, mockReopenCheckoutRequests: checks.filter(x => x.session === 'member').length, livePaymentRequests: 0, externalRequests: 0 }));
   } finally {
     await browser?.close();
     await fixture.close();
@@ -320,6 +487,7 @@ async function preview() {
       const audience = guest ? guestOpenCards.audience : memberOpenCards.audience;
       const body = url.pathname === API ? (url.search === '?availability=1' ? { saleAvailable: true } : passStatus(guest))
         : url.pathname === subscriptions ? subscriptionPayload()
+        : url.pathname === NEARBY_STATUS ? nearbyStatus(guest)
         : url.pathname === swipe ? { ...swipePayload(guest), candidate: { ...candidate, image_url: '/fixture-photo.svg' } }
         : url.pathname === openCards ? { items: [card], hasMore: false, audience }
         : url.pathname === myOpenCards && pending ? pendingCardResponse
@@ -336,7 +504,8 @@ async function preview() {
   });
   console.log(JSON.stringify({ guestOpenCard: fixture.origin + HOME + GUEST, guestQuickMatch: fixture.origin + QUICK + GUEST,
     memberOpenCard: fixture.origin + HOME, memberPendingOpenCard: fixture.origin + PENDING_HOME,
-    memberQuickMatch: fixture.origin + QUICK, pass: fixture.origin + '/dating/love-pass' }));
+    memberQuickMatch: fixture.origin + QUICK, pass: fixture.origin + PASS,
+    memberNearby: fixture.origin + NEARBY, guestNearby: fixture.origin + NEARBY + '?fixture_auth=guest' }));
 }
 
 (process.argv.includes('--preview') ? preview : main)().catch(error => { console.error(error); process.exitCode = 1; });

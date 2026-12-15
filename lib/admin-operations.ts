@@ -1,5 +1,5 @@
 export const ADMIN_OPERATION_ROWS = [
-  { key: "paymentReview", label: "승인 후 교환 확인", unit: "건", hint: "최근 7일 · 현재 유효한 연결에서 번호 교환 완료가 확인되지 않은 매칭", href: "/mypage?section=admin&adminTab=payment_center" },
+  { key: "paymentReview", label: "승인 후 교환 확인", unit: "건", hint: "결제 후 교환 대기 중인 매칭(7일)과 교환 기록 없이 종료된 매칭(14일)", href: "/mypage?section=admin&adminTab=payment_center" },
   { key: "agedCheckout", label: "오래된 결제 대기", unit: "건", hint: "최근 14일 내 생성 · 24시간 경과. 실제 청구 여부와는 별개예요.", href: "/mypage?section=admin&adminTab=payment_center" },
   { key: "checkoutHelp", label: "교환권 사용 문의", unit: "건", hint: "아직 처리하지 않은 결제창 관련 문의", href: "/mypage?section=admin&adminTab=one_on_one_contact" },
   { key: "vouchers", label: "교환권 보상 신청", unit: "건", hint: "검토 대기 및 추가 자료 요청 중", href: "/mypage?section=admin&adminTab=one_on_one_contact" },

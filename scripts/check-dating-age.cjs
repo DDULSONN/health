@@ -21,7 +21,8 @@ function loader(overrides = {}) {
 }
 // Execute the actual function body when isolating payment-provider boundaries.
 function actualFunction(file, name, bindings) {
-  bindings = { ...loader()('@/lib/contact-intro-offer'), ContactIntroError: class extends Error {}, ...bindings };
+  bindings = { ...loader()('@/lib/contact-intro-offer'), ContactIntroError: class extends Error {},
+    contactOrderMatchId: order=>order.product_ref_id, getContactExchangeBlockedPeers: async()=>new Set(), ...bindings };
   const text = read(file), ast = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const declaration = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === name);
   assert.ok(declaration, name);
@@ -68,7 +69,7 @@ function database(tables, fail = () => false) {
 const pair = { id:'match', source_card_id:'source', candidate_card_id:'candidate', source_user_id:'self', candidate_user_id:'other', state:'mutual_accepted', contact_exchange_status:'none' };
 function fixture(year = 1996) { return {
   dating_1on1_cards: [{ id:'source',user_id:'self',birth_year:year,status:'submitted',admin_tags:[],photo_paths:['cards/self/a','cards/self/b'] }, {id:'candidate',user_id:'other',birth_year:1998,status:'submitted'}],
-  dating_1on1_match_proposals:[{...pair}], profiles:[{user_id:'self',phone_verified:true,phone_e164:'+821000000001'}],
+  dating_1on1_match_proposals:[{...pair,contact_exchange_paid_at:null,contact_exchange_approved_at:null,contact_exchange_paid_by_user_id:null}], profiles:[{user_id:'self',phone_verified:true,phone_e164:'+821000000001'}],
 }; }
 const writes = db => db.calls.filter(c => c.op !== 'read');
 function apiLoader(db, userId = 'self') {

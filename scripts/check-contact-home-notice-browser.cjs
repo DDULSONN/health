@@ -48,6 +48,7 @@ async function main() {
           const result = { matchId: ['eligible', 'incoming'].includes(mode) ? currentMatch
             : mode === 'invalid' ? 'https://example.invalid/invalid' : null,
             hasIncoming: ['incoming','incoming-unknown'].includes(mode),
+            hasReply: mode === 'incoming',
             incomingCount: mode === 'incoming' ? 2 : null,
             suggestion: ['nearby','profile'].includes(mode) ? mode : null };
           return route.fulfill({ json: result, status: mode === 'error' ? 503 : 200 });
@@ -107,11 +108,12 @@ async function main() {
       assert.equal(noticeReads, 6, 'one light read per eligible-home visit, none at checkout destination');
       const incoming = page.getByRole('region', { name: '받은 1:1 요청 안내', exact: true });
       const suggestion = page.getByRole('region', { name: '1:1 둘러보기 안내', exact: true });
-      await inspectHome('incoming');
+      await inspectHome('incoming', NEW_MATCH);
       await incoming.getByText('받은 1:1 요청 2건', { exact: true }).waitFor();
       assert.equal(await incoming.getByRole('link', { name: '요청 보기' }).getAttribute('href'),
         '/community/dating/cards?tab=one_on_one&focus=incoming#one-on-one-incoming');
-      assert.equal(await notice.count(), 0, 'incoming is higher priority than an already accepted match');
+      await notice.getByText('보낸 인사에 답장이 왔어요').waitFor();
+      assert.equal(await notice.getByRole('link').getAttribute('href'), href);
       await inspectHome('incoming-unknown');
       await incoming.getByText('받은 1:1 요청', { exact: true }).waitFor();
       await inspectHome('nearby');

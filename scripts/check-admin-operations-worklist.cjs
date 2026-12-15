@@ -39,6 +39,7 @@ function getRoute(auth) {
   return load('app/api/admin/operations/route.ts', {
     'next/server':{NextResponse:{json:(body, init={})=>Response.json(body,init)}},
     '@/lib/admin-route':{requireAdminRoute:async()=>auth},
+    '@/lib/admin-contact-payment-review':load('lib/admin-contact-payment-review.ts',{}),
   }).GET;
 }
 test('worklist rejects guest and non-admin before any query and never caches', async () => {
@@ -50,7 +51,7 @@ test('worklist rejects guest and non-admin before any query and never caches', a
     assert.match(r.headers.get('cache-control'),/private, no-store/);
   }
 });
-test('worklist counts only accepted participant payment reviews; does not expose record details or treat an unavailable count as zero', async () => {
+test('worklist counts pending and closed undelivered matches only; never exposes orders, identities or unavailable counts as zero', async () => {
   const {admin,calls}=database({
     toss_test_payment_orders:[
       {data:[
@@ -60,7 +61,12 @@ test('worklist counts only accepted participant payment reviews; does not expose
         {match_hint:ref(3),user_id:ref(10)},
         {match_hint:ref(4),user_id:ref(7)},
         {match_hint:ref(5),user_id:ref(7)},
-      ]},
+        {match_hint:ref(6),user_id:ref(7)},
+        {match_hint:ref(6),user_id:ref(8)},
+        {match_hint:ref(7),user_id:ref(7)},
+        {match_hint:ref(8),user_id:ref(7)},
+        {match_hint:ref(9),user_id:ref(7)},
+      ].map((row,i)=>({...row,toss_order_id:'secret-order-'+i,approved_at:new Date(Date.now()-3600000).toISOString(),amount:18000}))},
       {count:6,error:null},
     ],
     dating_1on1_match_proposals:{data:[
@@ -69,22 +75,26 @@ test('worklist counts only accepted participant payment reviews; does not expose
       {id:ref(3),source_user_id:ref(10),candidate_user_id:ref(8),state:'mutual_accepted',contact_exchange_status:'approved'},
       {id:ref(4),source_user_id:ref(7),candidate_user_id:ref(8),state:'canceled',contact_exchange_status:'none'},
       {id:ref(5),source_user_id:ref(7),candidate_user_id:ref(8),state:'mutual_accepted',contact_exchange_status:'canceled'},
+      ...[6,7,8,9].map(n=>({id:ref(n),source_user_id:ref(7),candidate_user_id:ref(8),state:'admin_canceled',contact_exchange_status:'canceled',
+        contact_exchange_paid_at:n===7?'2026-09-03':null,contact_exchange_approved_at:n===8?'2026-09-03':n===9?undefined:null})),
     ]},
     dating_profile_review_jobs:{count:null,error:{message:'fixture private error'}},
     contact_care_claims:{count:2,error:null},
   });
   const r=await getRoute({ok:true,admin})();
   const body=await r.text();
-  assert.ok(!body.includes(ref(1)) && !body.includes('fixture private error'));
+  assert.ok(!body.includes(ref(1)) && !body.includes('fixture private error') && !body.includes('secret-order'));
   assert.deepEqual(JSON.parse(body).counts,{
-    paymentReview:1,agedCheckout:6,checkoutHelp:0,vouchers:2,profileReview:null,datingReports:0,support:0,
+    paymentReview:2,agedCheckout:6,checkoutHelp:0,vouchers:2,profileReview:null,datingReports:0,support:0,
   });
   assert.ok(calls.every(({ops})=>ops.every(([op])=>op!=='update')));
   const aged=calls.find(({table,ops})=>table==='toss_test_payment_orders'&&ops.some(([,key,v])=>key==='status'&&v==='ready'));
   assert.ok(aged.ops.some(([op,key])=>op==='lt'&&key==='created_at'));
 });
 test('bounded payment review refuses to turn a partial page into a complete count', async () => {
-  const {admin,calls}=database({toss_test_payment_orders:[{data:Array(201).fill({})},{count:0}]});
+  const {admin,calls}=database({toss_test_payment_orders:[{data:Array(401).fill({
+    product_ref_id:ref(6),user_id:ref(7),approved_at:new Date().toISOString(),
+  })},{count:0}]});
   const r=await getRoute({ok:true,admin})(); assert.equal((await r.json()).counts.paymentReview,null);
   assert.ok(!calls.some(x=>x.table==='dating_1on1_match_proposals'));
 });

@@ -82,10 +82,10 @@ test('full and compact offers associate the visible price below the button for s
   const ids = [...html.matchAll(/<button[^>]*aria-describedby="([^"]+)"/g)].map(match => match[1]);
   assert.equal(ids.length, 2); assert.equal(new Set(ids).size, 2, 'multiple offers must not share a price description ID');
 });
-test('optional received greeting appears exactly once below checkout; no received message is invented', () => {
+test('optional received greeting appears exactly once before checkout; no received message is invented', () => {
   const html = offer({ nudge: summary });
   assert.equal(html.split(received.message_text).length - 1, 1);
-  assert.ok(html.indexOf(received.message_text) > html.indexOf('연락처 교환하기'));
+  assert.ok(html.indexOf(received.message_text) < html.indexOf('연락처 교환하기'));
   assert.ok(html.includes('테스트상대님이 보낸 1:1 한마디'));
   assert.ok(!offer().includes(received.message_text));
   assert.ok(!offer({ nudge: { ...summary, available: false } }).includes(received.message_text));

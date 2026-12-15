@@ -59,6 +59,7 @@ import { pickLoveFortuneFaceAsset } from "@/lib/love-fortune-face-assets";
 import { PROVINCE_ORDER } from "@/lib/region-city";
 import { trackCheckoutStarted } from "@/lib/payment-analytics";
 import type { AdminTodayPaymentData } from "@/components/admin/AdminTodayPaymentSummary";
+import type { ContactPaymentReviewRow } from "@/lib/admin-contact-payment-review";
 import { isRegistrationFeatureKey, type RegistrationSexBreakdown } from "@/lib/admin-registration-counts";
 import type {
   OneOnOneContactNudgePresetKey,
@@ -1608,6 +1609,7 @@ type AdminPaymentCenterOverview = {
     previousStartAt: string;
   };
   today: AdminTodayPaymentData | null;
+  contactReviews: ContactPaymentReviewRow[] | null;
   summary: {
     applyCreditsPending: number;
     paidCardsPending: number;
@@ -2665,6 +2667,7 @@ export default function MyPage() {
             ok?: boolean;
             period?: AdminPaymentCenterOverview["period"];
             today?: AdminPaymentCenterOverview["today"];
+            contactReviews?: AdminPaymentCenterOverview["contactReviews"];
             summary?: AdminPaymentCenterOverview["summary"];
             overview?: AdminPaymentCenterOverview["overview"];
             trackingAvailable?: boolean;
@@ -2682,6 +2685,7 @@ export default function MyPage() {
           setAdminPaymentCenter({
             period: body.period,
             today: body.today ?? null,
+            contactReviews: body.contactReviews ?? null,
             summary: body.summary,
             overview: body.overview,
             trackingAvailable: body.trackingAvailable === true,
@@ -12342,6 +12346,25 @@ export default function MyPage() {
             {adminPaymentCenter ? (
               <>
                 <AdminTodayPaymentSummary data={adminPaymentCenter.today} />
+                {adminPaymentCenter.contactReviews === null ? (
+                  <p className="text-xs text-amber-800">1:1 교환 확인 목록을 불러오지 못했습니다. 새로고침해 주세요.</p>
+                ) : adminPaymentCenter.contactReviews.length > 0 ? (
+                  <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-neutral-900">
+                    <h3 className="font-semibold">1:1 결제 승인 후 교환 확인 · 주문 {adminPaymentCenter.contactReviews.length}건</h3>
+                    <p className="mt-1 text-xs leading-5 text-neutral-700">
+                      교환 대기(최근 7일)와 교환 기록 없이 종료된 매칭(최근 14일)입니다. 주문번호로 토스에서 승인·환불 내역을 확인해 주세요.
+                    </p>
+                    <ul className="mt-2 max-h-72 divide-y divide-amber-200 overflow-y-auto">
+                      {adminPaymentCenter.contactReviews.map(order => (
+                        <li key={order.orderNumber} className="py-2">
+                          <p className="font-medium">{order.reason === "closed" ? "매칭 종료 · 교환 기록 없음" : "교환 대기"} · {order.amount.toLocaleString("ko-KR")}원</p>
+                          <p className="mt-1 text-xs">주문번호 <span className="select-all break-all">{order.orderNumber}</span></p>
+                          <p className="mt-1 text-xs text-neutral-600">승인 {new Date(order.approvedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} (한국 시간)</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
                 <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                   {[
                     {

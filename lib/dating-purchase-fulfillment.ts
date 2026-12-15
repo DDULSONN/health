@@ -407,22 +407,25 @@ export async function getPreviousCityViewSnapshotIds(admin: AdminClient, userId:
   return ids;
 }
 
-async function buildCityViewSnapshotCardIds(
+async function buildCityViewAllocation(
   admin: AdminClient,
   userId: string,
   city: string,
-  requestedTargetSex?: DatingCityViewSex | null
+  requestedTargetSex?: DatingCityViewSex | null,
+  strictHistory = false
 ) {
   const province = normalizeCityProvince(city);
-  if (!province) return [];
+  if (!province || (strictHistory && extractProvinceFromRegion(city) !== city)) {
+    return { ids: [], newCount: 0, localCount: 0 };
+  }
 
-  const usedIds = await getPreviousCityViewSnapshotIds(admin, userId, province);
   const targetSex =
     normalizeDatingCityViewSex(requestedTargetSex) ??
     (await getCityViewTargetSex(admin, userId, requestedTargetSex));
-  const [rows, blockedUserIds] = await Promise.all([
+  const [rows, blockedUserIds, usedIds] = await Promise.all([
     fetchCityViewCandidateRows(admin),
     getDatingBlockedUserIds(admin, userId),
+    getPreviousCityViewSnapshotIds(admin, userId, province, strictHistory),
   ]);
 
   const now = Date.now();
@@ -446,12 +449,25 @@ async function buildCityViewSnapshotCardIds(
   // Region takes precedence over novelty: a previously viewed local candidate
   // must not lose every slot to unseen candidates from another province.
   // Fresh candidates still come first within the local/fallback groups.
-  return buildRegionFirstCityViewCardIds(
+  const ids = buildRegionFirstCityViewCardIds(
     [...freshRows, ...fallbackRows],
     province,
     [],
     CITY_VIEW_CARD_LIMIT
   );
+  // Count only new cards that would actually fit in this region-first purchase.
+  const selected = new Set(ids);
+  const fresh = freshRows.filter((row) => selected.has(row.id));
+  return { ids, newCount: fresh.length, localCount: fresh.filter((row) => extractProvinceFromRegion(row.region) === province).length };
+}
+
+async function buildCityViewSnapshotCardIds(
+  admin: AdminClient,
+  userId: string,
+  city: string,
+  requestedTargetSex?: DatingCityViewSex | null
+) {
+  return (await buildCityViewAllocation(admin, userId, city, requestedTargetSex)).ids;
 }
 
 async function safeBuildCityViewSnapshotCardIds(
@@ -473,9 +489,8 @@ async function safeBuildCityViewSnapshotCardIds(
 }
 
 export async function getCityViewPurchasePreview(admin: AdminClient, userId: string, city: string, targetSex: DatingCityViewSex) {
-  const ids = await buildCityViewSnapshotCardIds(admin, userId, city, targetSex);
-  const usedIds = await getPreviousCityViewSnapshotIds(admin, userId, normalizeCityProvince(city), true);
-  return { newCount: ids.filter((id) => !usedIds.has(id)).length };
+  const { newCount, localCount } = await buildCityViewAllocation(admin, userId, city, targetSex, true);
+  return { newCount, localCount };
 }
 
 export async function approveCityViewRequest(admin: AdminClient, options: ApproveCityViewRequestOptions) {

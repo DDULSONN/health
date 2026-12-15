@@ -14,6 +14,7 @@ type Status = { loggedIn: boolean; saleAvailable: boolean; purchaseEligible?: bo
 type NearbyState = { items: LovePassNearbyItem[]; error: string; loading: boolean };
 const emptyNearby: NearbyState = { items: [], error: "", loading: true };
 const nearbyFailure = "근처 오픈카드를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.";
+const signInCheckFailure = "로그인 상태를 확인하지 못했어요. 잠시 후 다시 확인해 주세요.";
 const outline = "inline-flex min-h-11 items-center justify-center rounded-xl border border-neutral-300 bg-white px-3 text-sm font-semibold text-neutral-800 disabled:opacity-50";
 const cardBox = "rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5";
 
@@ -36,7 +37,11 @@ export default function DatingLovePassPage() {
     try {
       const { response, body } = await fetchClientJson<Status>("/api/dating/love-pass", { cache: "no-store", signal: controller.signal }, 15_000);
       if (controller.signal.aborted) return;
-      if (!response.ok || !body) throw new Error(body?.error || "패스 상태를 불러오지 못했어요.");
+      if (response.status === 401) {
+        setStatus({ loggedIn: false, saleAvailable: false, pass: null });
+        return;
+      }
+      if (!response.ok || typeof body?.loggedIn !== "boolean") throw new Error(body?.error || "패스 상태를 불러오지 못했어요.");
       setStatus(body);
     } catch (cause) {
       if (!controller.signal.aborted) {
@@ -79,8 +84,9 @@ export default function DatingLovePassPage() {
     return () => activeRequest.current?.abort();
   }, [load]);
 
-  const pass = status?.pass;
-  const verified = status?.verified;
+  const memberStatus = status?.loggedIn === true ? status : null;
+  const pass = memberStatus?.pass;
+  const verified = memberStatus?.verified;
   useEffect(() => {
     if (verified && pass && pass.areas.length > 0) void loadNearby(pass);
     return () => nearbyRequest.current?.abort();
@@ -117,16 +123,18 @@ export default function DatingLovePassPage() {
   });
 
   const saved = pass?.areas ?? [];
-  const ownCard = status?.ownCard;
-  const publicationReady = status?.canPublish === true;
+  const ownCard = memberStatus?.ownCard;
+  const publicationReady = memberStatus?.canPublish === true;
 
   return (
     <main className="mx-auto w-full max-w-lg px-4 py-6">
       <Link href="/community/dating/cards?tab=open_cards" className="inline-flex min-h-11 items-center text-sm text-neutral-600 hover:text-neutral-950">‹ 오픈카드</Link>
-      {!status ? (
-        <section className={cardBox} aria-labelledby="love-pass-loading-title">
-          <h1 id="love-pass-loading-title" className="text-xl font-bold text-neutral-950">짐툴 패스</h1>
-          {!error ? <p className="mt-2 text-sm text-neutral-600" role="status">이용 가능 여부 확인 중…</p> : null}
+      {!memberStatus ? (
+        <section className={cardBox} aria-labelledby="member-access-title">
+          <h1 id="member-access-title" className="text-xl font-bold text-neutral-950">{status?.loggedIn === false ? "로그인이 필요해요" : "로그인 상태 확인"}</h1>
+          {status?.loggedIn === false ? (
+            <Link href={`/login?redirect=${encodeURIComponent(passPath)}`} className={`${outline} mt-3 w-full`}>로그인하기</Link>
+          ) : !error ? <p className="mt-2 text-sm text-neutral-600" role="status">로그인 상태를 확인하는 중…</p> : null}
         </section>
       ) : pass ? (
         <>
@@ -134,7 +142,7 @@ export default function DatingLovePassPage() {
             <h1 className="text-xl font-bold text-neutral-950">짐툴 패스</h1>
             <p className="text-xs font-semibold text-emerald-800">{dateLabel.format(new Date(pass.expiresAt))}까지</p>
           </div>
-          {!status?.verified ? <p className="rounded-xl border border-neutral-200 p-3 text-sm">휴대폰 인증을 확인해 주세요. <Link href="/mypage" className="underline">마이페이지</Link></p> : <div className="space-y-3">
+          {!memberStatus.verified ? <p className="rounded-xl border border-neutral-200 p-3 text-sm">휴대폰 인증을 확인해 주세요. <Link href="/mypage" className="underline">마이페이지</Link></p> : <div className="space-y-3">
             <section className={cardBox} aria-labelledby="love-nearby-title">
               <div className="flex flex-wrap items-center justify-between gap-1"><h2 id="love-nearby-title" className="font-bold">근처 오픈카드</h2><p className="text-xs text-neutral-600">추가 지원권 {pass.creditsRemaining}장</p></div>
               <p className="mt-1 text-xs text-neutral-600">관심 지역을 두 곳까지 고르면, 대기 중인 카드부터 보여드려요.</p>
@@ -181,15 +189,14 @@ export default function DatingLovePassPage() {
             <li className="py-2"><strong>빠른매칭은 횟수 제한 없이 보기</strong><p className="text-xs leading-5 text-neutral-600">좋아요는 하루 {dailyLikes}번까지. 내 프로필도 더 자주 보여줘요.</p></li>
           </ul>
           <p className="my-2 flex items-center justify-between gap-2 text-sm font-semibold"><span>{durationDays}일 이용권</span><strong className="text-xl">{priceKrw.toLocaleString("ko-KR")}원</strong></p>
-          {!status.loggedIn ? <Link href={`/login?redirect=${encodeURIComponent(passPath)}`} className={`${outline} w-full`}>로그인하고 확인하기</Link>
-            : !status.saleAvailable ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-600">지금은 판매를 준비 중이에요. 이미 결제했다면 <Link href="/mypage?section=payment" className="font-semibold underline">내 결제 내역</Link>에서 확인해 주세요.</p>
-            : !status.purchaseEligible ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-700">휴대폰 인증과 오픈카드 등록을 마치면 구매할 수 있어요. <Link href={status.verified ? "/dating/card/new" : "/mypage"} className="font-semibold underline">{status.verified ? "오픈카드 등록" : "인증 확인"}</Link></p>
+          {!memberStatus.saleAvailable ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-600">지금은 판매를 준비 중이에요. 이미 결제했다면 <Link href="/mypage?section=payment" className="font-semibold underline">내 결제 내역</Link>에서 확인해 주세요.</p>
+            : !memberStatus.purchaseEligible ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-700">휴대폰 인증과 오픈카드 등록을 마치면 구매할 수 있어요. <Link href={memberStatus.verified ? "/dating/card/new" : "/mypage"} className="font-semibold underline">{memberStatus.verified ? "오픈카드 등록" : "인증 확인"}</Link></p>
             : <button type="button" disabled={pending} onClick={purchase} className="min-h-[46px] w-full rounded-xl bg-neutral-950 px-4 text-sm font-bold text-white hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-50">{pending ? "결제창 준비 중…" : "짐툴 패스 구매하기"}</button>}
           <p className="mt-2 text-center text-xs text-neutral-500">자동결제 없음 · 1:1 연락처 교환 별도</p>
         </section>
       )}
       {notice ? <p className="mt-3 text-sm text-emerald-800" role="status">{notice}</p> : null}
-      {error ? <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">{error}<button type="button" className="ml-2 min-h-11 font-semibold underline" disabled={pending} onClick={() => { setError(""); void load(); }}>상태 다시 확인</button></div> : null}
+      {error ? <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">{memberStatus ? error : signInCheckFailure}<button type="button" className="ml-2 min-h-11 font-semibold underline" disabled={pending} onClick={() => { setError(""); void load(); }}>상태 다시 확인</button></div> : null}
     </main>
   );
 }

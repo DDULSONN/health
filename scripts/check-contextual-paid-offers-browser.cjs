@@ -37,6 +37,10 @@ async function main(){
     return route.fulfill({status:state.creditStatus||200,json:state.creditBody??{loggedIn:true,baseRemaining:2,creditsRemaining:0}});
    }
    if(url.pathname==='/api/dating/cards/city-view/status')return route.fulfill({json:state.status||defaultStatus});
+   if(url.pathname==='/api/dating/cards/city-view/preview'){
+    assert.equal(req.method(),'GET');
+    return route.fulfill({json:{ok:true,province:url.searchParams.get('province'),targetSex:url.searchParams.get('targetSex'),...state.region}});
+   }
    if(url.pathname==='/api/dating/love-pass'&&url.search==="?availability=1")return route.fulfill({json:{saleAvailable:false}});
    if(url.pathname==='/api/mypage/dating-adult-confirmation')return route.fulfill({json:{authenticated:true,confirmed:true}});
    if(url.pathname==='/api/dating/cards/city-view/list'){
@@ -90,6 +94,32 @@ async function main(){
    assert.equal(t.state.events.filter(e=>e.placement==='fixture_offscreen'&&e.eventName==='view_item').length,1);
    await offer.getByRole('button').dispatchEvent('click');assert.equal(t.state.events.filter(e=>e.placement==='fixture_offscreen'&&e.eventName==='select_item').length,0);await t.done();
   }
+  const firstStatus={...defaultStatus,activeCities:[],activeCityDetails:[],weeklyBenefit:{eligible:true,canClaim:true}};
+  for(const width of [320,390]){
+   const t=await setup(width,{status:firstStatus,region:{newCount:18,localCount:11},checkoutFail:true});
+   await t.page.goto(origin+'/dating/nearby-view');
+   const paid=t.page.getByRole('button',{name:'24시간 열기 · 5,000원'});
+   await t.page.getByRole('button',{name:'새 카드 수 확인'}).first().click();
+   await t.page.getByText('서울 11장 · 다른 지역 7장').waitFor();
+   assert.equal(t.state.checkoutCount,0);
+   assert.equal(await t.page.getByRole('button',{name:'무료 최대 10명 열기'}).count(),2);
+   assert.ok(await t.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'first region preview fits on mobile');
+   t.state.region={newCount:0,localCount:0};
+   await paid.evaluate(el=>{el.click();el.click();});
+   await t.page.getByText('지금은 새로 열람할 카드가 없어요.').waitFor();
+   assert.equal(await paid.count(),0);
+   assert.equal(t.state.checkoutCount,1);
+   assert.deepEqual(t.state.checkoutBody,{productType:'city_view',province:'서울',targetSex:'female',requireNewCandidates:true,expectedNewCount:18,expectedLocalCount:11});
+   t.state.region={newCount:3,localCount:4};
+   await t.page.getByRole('button',{name:'다시 확인'}).first().click();
+   await t.page.getByText('카드 수를 확인하지 못했어요.').waitFor();
+   assert.equal(await paid.count(),0);
+   t.state.region={newCount:5,localCount:2};t.state.checkoutFail=false;
+   await t.page.getByRole('button',{name:'새 카드 수 확인'}).first().click();
+   await t.page.getByText('경기 2장 · 다른 지역 3장').waitFor();
+   await paid.click();await t.page.waitForURL('**/fixture-checkout');
+   assert.equal(t.state.checkoutBody.province,'경기');assert.equal(t.state.checkoutCount,2);await t.done();
+  }
   for(const preview of [{newCount:0},null,{newCount:'7'},{newCount:31}]){
    const t=await setup(390,{preview});await t.page.goto(origin+'/dating/nearby-view');await t.page.getByText('가상 후보 30세').waitFor();
    assert.equal(await t.page.getByRole('button',{name:'가까운 후보 더 보기 · 5,000원'}).count(),0);assert.equal(await t.page.getByRole('button',{name:'최대 30명 열기 · 5,000원'}).count(),0);await t.done();
@@ -101,7 +131,7 @@ async function main(){
    const button=offer.getByRole('button');await button.evaluate(el=>{el.click();el.click();});
    assert.equal(await button.evaluate(el=>getComputedStyle(el).fontSize),'12px','compact action inherits intended size despite global form style');
    await t.page.waitForFunction(()=>!document.querySelector('button[disabled]'));
-   assert.equal(t.state.checkoutCount,1);assert.deepEqual(t.state.checkoutBody,{productType:'city_view',province:'서울',targetSex:'female',requireNewCandidates:true});
+   assert.equal(t.state.checkoutCount,1);assert.deepEqual(t.state.checkoutBody,{productType:'city_view',province:'서울',targetSex:'female',requireNewCandidates:true,expectedNewCount:7});
    assert.equal(await t.page.getByText('가상 후보 30세').count(),1);assert.ok(t.state.dialogs[0].includes('새 후보가 없어'));
    t.state.checkoutFail=false;await button.click();await t.page.waitForURL('**/fixture-checkout');assert.equal(t.state.checkoutCount,2);await t.done();
   }

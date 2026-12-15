@@ -144,6 +144,7 @@ async function runtime({provider = providerFixture(), privateContact = false} = 
     '@/lib/open-card-repost':unavailable('repost'),
     '@/lib/dating-blocks':{hasDatingBlockBetween:async()=>flags.blocked,getDatingBlockedUserIds:async()=>new Set(flags.blocked?[id(1),id(2)]:[])},
     '@/lib/dating-contact-blocks':contactBlocks,
+    '@/lib/contact-care-targets':{getContactExchangeBlockedPeers:async(_db,_me,peers)=>new Set(flags.blocked?peers:[])},
     '@/lib/dating-1on1-contact-nudge-policy':{loadOneOnOneContactNudgeDelayHours:async()=>24,loadOneOnOneContactGreetingsAvailable:async()=>false},
     '@/lib/dating-1on1':{
       getDatingOneOnOneCardPhonesByIds:cardPhoneReader,

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRequestAuthContext } from "@/lib/supabase/request";
 import { createAdminClient } from "@/lib/supabase/server";
-import { getContactHomeNoticeMatchId } from "@/lib/dating-1on1-contact-home-notice";
+import { getContactHomeNotice, getContactHomeNoticeMatchId } from "@/lib/dating-1on1-contact-home-notice";
 
 const headers = { "Cache-Control": "private, no-store" };
 const entryHeaders = { ...headers, Vary: "Cookie, Authorization" };
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
       } });
       const admin = createAdminClient();
       return NextResponse.json(await readOpenCardOneOnOneEntry(admin, user.id, now,
-        () => getContactHomeNoticeMatchId(admin, user.id)), { headers: entryHeaders });
+        () => getContactHomeNotice(admin, user.id, now)), { headers: entryHeaders });
     } catch {
       // Do not advertise matches if current viewer eligibility is unknown.
       return NextResponse.json(empty, { status: 503, headers: entryHeaders });

@@ -80,6 +80,43 @@ test('new candidate offer counts the actual region-first paid allocation', async
   const outside = Array.from({ length: 40 }, (_, i) => row(`outside-${i}`, '경기'));
   const result = await builder([...locals, ...outside]).getCityViewPurchasePreview(historyDb(locals.map(r => r.id)), 'viewer', '강원', 'female');
   assert.equal(result.newCount, 20);
+  assert.equal(result.localCount, 0);
+});
+test('first purchase counts show only new available cards without leaking any card ID', async () => {
+  const rows = [row('seen', '강원'), row('new', '강원 원주'), row('outside', '경기'), row('blocked', '강원'), row('contact', '강원')];
+  const service = builder(rows, { blocks: ['blocked'], contacts: ['contact'] });
+  assert.deepEqual(await service.getCityViewPurchasePreview(historyDb(['seen']), 'viewer', '강원', 'female'),
+    { newCount: 2, localCount: 1 });
+  assert.deepEqual(await service.getCityViewPurchasePreview(historyDb([]), 'viewer', '알수없음', 'female'),
+    { newCount: 0, localCount: 0 });
+});
+test('preview is authenticated, no-store, counts only and fails closed on stale or invalid input', async () => {
+  let user = null, calls = 0, fail = false;
+  const route = load('app/api/dating/cards/city-view/preview/route.ts', id => {
+    if (id.endsWith('supabase/request')) return { getRequestAuthContext: async () => ({ user }) };
+    if (id.endsWith('supabase/server')) return { createAdminClient: () => ({}) };
+    if (id.endsWith('dating-city-view')) return { ...city, getCityViewTargetSex: async () => 'female' };
+    if (id.endsWith('region-city')) return regions;
+    if (id.endsWith('dating-purchase-fulfillment')) return { getCityViewPurchasePreview: async (_, uid) => {
+      calls++;
+      assert.equal(uid, 'viewer');
+      if (fail) throw Error('fixture error');
+      return { newCount: 3, localCount: 1, ids: ['private'] };
+    } };
+    return require(id);
+  });
+  const get = (province = '서울', targetSex = 'female') => route.GET(new Request('https://local.test/?' + new URLSearchParams({ province, targetSex })));
+  assert.equal((await get()).status, 401);
+  user = { id: 'viewer' };
+  assert.equal((await get('없는지역')).status, 400);
+  assert.equal((await get('서울', 'invalid')).status, 400);
+  assert.equal((await get('서울', 'male')).status, 409);
+  assert.equal(calls, 0);
+  const response = await get();
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(await response.json(), { ok: true, province: '서울', targetSex: 'female', newCount: 3, localCount: 1 });
+  fail = true;
+  assert.equal((await get()).status, 503);
 });
 test('paid/weekly limits are unchanged and weekly access keeps its fixed snapshot', () => {
   assert.equal(city.CITY_VIEW_CARD_LIMIT, 30);

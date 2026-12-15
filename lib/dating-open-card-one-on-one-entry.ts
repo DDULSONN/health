@@ -181,8 +181,9 @@ async function hasSameRegionUnseenStock(db: SupabaseClient, viewer: string, sour
 }
 
 export async function readOpenCardOneOnOneEntry(
-  db: SupabaseClient, viewer: string, now = Date.now(), pickMutual: () => Promise<string | null> = async () => null,
-): Promise<OpenCardOneOnOneEntry & { matchId: string | null }> {
+  db: SupabaseClient, viewer: string, now = Date.now(),
+  pickMutual: () => Promise<{ matchId: string; hasReply?: boolean } | null> = async () => null,
+): Promise<OpenCardOneOnOneEntry & { matchId: string | null; hasReply?: boolean }> {
   if (!isId(viewer)) return { ...EMPTY_OPEN_CARD_ONE_ON_ONE_ENTRY, matchId: null };
   const account = requireData(await db.from("profiles").select("phone_verified,is_banned").eq("user_id", viewer).maybeSingle());
   if (!account || account.is_banned !== false || account.phone_verified !== true) {
@@ -194,11 +195,17 @@ export async function readOpenCardOneOnOneEntry(
       .eq("user_id", viewer).in("status", ACTIVE_STATUSES)
       .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle(),
   ]);
-  const entry: OpenCardOneOnOneEntry & { matchId: string | null } = { ...incoming, suggestion: null, matchId: null };
-  if (incoming.hasIncoming || latest.error) return entry;
+  const entry: OpenCardOneOnOneEntry & { matchId: string | null; hasReply?: boolean } = { ...incoming, suggestion: null, matchId: null };
+  if (latest.error) return entry;
   const card = latest.data as ProfileCard | null;
-  if (card) entry.matchId = await pickMutual().catch(() => null);
-  if (entry.matchId || incoming.incomingCount === null) return entry;
+  if (card) {
+    const notice = await pickMutual().catch(() => null);
+    if (notice) {
+      entry.matchId = notice.matchId;
+      if (notice.hasReply) entry.hasReply = true;
+    }
+  }
+  if (incoming.hasIncoming || entry.matchId || incoming.incomingCount === null) return entry;
   try {
     if (await hasRecentOpenConnection(db, viewer, now)) return entry;
     if (card) {

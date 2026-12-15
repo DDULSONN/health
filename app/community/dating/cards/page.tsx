@@ -10,6 +10,8 @@ import dynamic from "next/dynamic";
 import type { OneOnOneHomeState } from "@/components/dating/OneOnOneHomePanel";
 import PaidRegistrationStatus from "@/components/dating/PaidRegistrationStatus";
 import InstantOpenCardHint from "@/components/dating/InstantOpenCardHint";
+import OpenCardRelistActions from "@/components/dating/OpenCardRelistActions";
+import QuickMatchQuotaOffer from "@/components/dating/QuickMatchQuotaOffer";
 import { openCardWaitDescription } from "@/lib/open-card-wait-description";
 import OpenCardExtras from "@/components/dating/OpenCardExtras";
 import OpenCardImage from "@/components/dating/OpenCardImage";
@@ -168,6 +170,9 @@ type PaidCard = {
 
 type MyOpenCard = {
   id: string;
+  owner_user_id?: string;
+  published_at?: string | null;
+  expires_at?: string | null;
   status: "pending" | "public" | "expired" | "hidden";
   display_nickname?: string | null;
   created_at?: string | null;
@@ -1681,7 +1686,7 @@ function OpenCardsContent() {
   const [homeFeatureTab, setHomeFeatureTab] = useState<HomeFeatureTab>(
     () => parseHomeFeatureTab(searchParams.get("tab")) ?? "open_cards"
   );
-  const [contactHomeNotice, setContactHomeNotice] = useState<{ viewerId: string; matchId: string } | null>(null);
+  const [contactHomeNotice, setContactHomeNotice] = useState<{ viewerId: string; matchId: string; hasReply: boolean } | null>(null);
   const [openCardOneOnOneEntry, setOpenCardOneOnOneEntry] = useState<(OpenCardOneOnOneEntry & { viewerId: string }) | null>(null);
   const contactNoticeViewer = homeFeatureTab === "open_cards" && viewerSessionReady && viewerLoggedIn &&
     viewerPhoneVerified && !viewerSessionError ? draftUserId : null;
@@ -1690,7 +1695,7 @@ function OpenCardsContent() {
     setOpenCardOneOnOneEntry(null);
     if (!contactNoticeViewer) return;
     const controller = new AbortController();
-    void fetchClientJson<Partial<OpenCardOneOnOneEntry> & { matchId?: unknown }>("/api/dating/1on1/contact-home-notice?entry=1", {
+    void fetchClientJson<Partial<OpenCardOneOnOneEntry> & { matchId?: unknown; hasReply?: boolean }>("/api/dating/1on1/contact-home-notice?entry=1", {
       cache: "no-store",
       signal: controller.signal,
       headers: { "X-Jimtul-Viewer": contactNoticeViewer },
@@ -1708,11 +1713,11 @@ function OpenCardsContent() {
         incomingCount: typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : null,
       });
       const matchId = normalizeOneOnOneMatchId(body.matchId);
-      if (hasIncoming || !matchId) return;
+      if (!matchId) return;
       try {
         if (sessionStorage.getItem(contactHomeDismissKey(contactNoticeViewer, matchId))) return;
       } catch { /* Privacy mode may disable storage. */ }
-      setContactHomeNotice({ viewerId: contactNoticeViewer, matchId });
+      setContactHomeNotice({ viewerId: contactNoticeViewer, matchId, hasReply: body.hasReply === true });
     }).catch(() => { /* This optional notice cannot hold up the home feed. */ });
     return () => controller.abort();
   }, [contactNoticeViewer]);
@@ -3241,7 +3246,9 @@ function OpenCardsContent() {
       ) : null}
       {contactHomeNotice && showOneOnOneContact ? (
         <section aria-label="서로 수락한 1:1 매칭 안내" className="mb-3 flex flex-wrap items-center gap-x-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-1.5">
-          <p className="min-w-0 flex-1 basis-32 break-keep py-1.5 text-sm font-semibold leading-5 text-neutral-900">서로 수락한 매칭이 있어요</p>
+          <p className="min-w-0 flex-1 basis-28 break-keep py-1.5 text-sm font-semibold leading-5 text-neutral-900">
+            {contactHomeNotice.hasReply ? "보낸 인사에 답장이 왔어요" : "연락처 교환 전인 매칭이 있어요"}
+          </p>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <Link href={oneOnOneMatchHref(contactHomeNotice.matchId)} prefetch={false}
               className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg bg-white px-3 text-sm font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
@@ -3281,7 +3288,7 @@ function OpenCardsContent() {
         </section>
       ) : null}
       {showDraftResumeCard && profileDraft ? <DatingDraftResumeCard draft={profileDraft} href="/onboarding/dating" /> : null}
-      <AllPassProfileOfferBanner placement="matching_home_profile_complete" />
+      {showMemberOffers ? <AllPassProfileOfferBanner placement="matching_home_profile_complete" /> : null}
       {!showQuickMatchSection ? profileStartCard : null}
       {showOpenCardSection && viewerLoggedIn ? <PaidRegistrationStatus state={paidRegistration} /> : null}
       {showOpenCardSection && openCardPresenceError ? (
@@ -3328,7 +3335,7 @@ function OpenCardsContent() {
                 {pendingOpenCard ? openCardWaitDescription(pendingOpenCard.queue_position) : "새로 작성하지 않고 다시 공개할 수 있어요."}
               </p> : null}
             </div>
-            <div className="ml-auto flex shrink-0 flex-wrap gap-2">
+            <div className="ml-auto flex min-w-0 max-w-full flex-wrap gap-2">
               {viewerLoggedIn && !openCardPresenceReady ? (
                 <span className="inline-flex min-h-[42px] items-center rounded-lg bg-neutral-100 px-4 text-xs font-bold text-neutral-400">
                   {openCardPresenceError ? "내 카드 확인 필요" : "내 카드 확인 중..."}
@@ -3341,14 +3348,16 @@ function OpenCardsContent() {
                   {publicOpenCard ? "받은 지원 보기" : "카드 관리"}
                 </Link>
               ) : reactivatableOpenCard ? (
-                <button
-                  type="button"
-                  disabled={reactivatingHomeOpenCardId === reactivatableOpenCard.id}
-                  onClick={() => void handleReactivateHomeOpenCard(reactivatableOpenCard.id)}
-                  className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#f0003d] px-3 text-xs font-semibold text-white transition hover:bg-[#d90037] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
-                >
-                  {reactivatingHomeOpenCardId === reactivatableOpenCard.id ? "등록 중..." : "기존 카드 다시 공개"}
-                </button>
+                <OpenCardRelistActions
+                  key={draftUserId + ":" + reactivatableOpenCard.id}
+                  cardId={reactivatableOpenCard.id}
+                  offerPaid={showMemberOffers && viewerPhoneVerified && Boolean(draftUserId) &&
+                    reactivatableOpenCard.owner_user_id === draftUserId && reactivatableOpenCard.status === "expired" &&
+                    Boolean(reactivatableOpenCard.published_at || reactivatableOpenCard.expires_at) &&
+                    canOfferInstantOpenCard(true, paidRegistration)}
+                  reactivating={reactivatingHomeOpenCardId === reactivatableOpenCard.id}
+                  reactivate={handleReactivateHomeOpenCard}
+                />
               ) : null}
             </div>
           </div>
@@ -3602,25 +3611,26 @@ function OpenCardsContent() {
         {showMemberOffers ? <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-neutral-100 pt-3">
           {hasLovePassQuickMatch ? (
             <Link href="/dating/love-pass" prefetch={false} className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900">패스 이용 중 <span aria-hidden="true">›</span></Link>
-          ) : <>
-            {showSwipePlusOffer ? (
+          ) : swipeSubscriptionStatus?.status === "active" ? (
+            <p className="text-xs text-neutral-600">플러스 이용 중 · 노출 강화 적용</p>
+          ) : swipeSubscriptionStatus?.status === "pending" ? (
+            <p className="text-xs text-neutral-600">빠른매칭 플러스 승인 대기 중</p>
+          ) : showSwipePlusOffer && viewerPhoneVerified && !swipeRegistrationRequired && swipeReady && !swipeState.loadError ? (
+            swipeQuotaExhausted ? (
+              <QuickMatchQuotaOffer key={draftUserId} openPlus={() => setSwipePremiumGuideOpen(true)} />
+            ) : <>
               <button type="button" onClick={() => setSwipePremiumGuideOpen(true)} className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900">
-                {swipeQuotaExhausted ? "빠른매칭 플러스 보기" : "빠른매칭 플러스"}
+                빠른매칭 플러스
               </button>
-            ) : null}
-            <LovePassLink />
-            {showSwipePlusOffer && swipeQuotaExhausted ? (
-              <p className="w-full text-xs leading-5 text-neutral-600">플러스 {SWIPE_PREMIUM_PRICE_KRW.toLocaleString("ko-KR")}원 · {SWIPE_PREMIUM_DURATION_DAYS}일 · 하루 {SWIPE_PREMIUM_DAILY_LIMIT}회</p>
-            ) : showSwipePlusOffer && swipeSubscriptionStatus?.status === "active" ? (
-              <p className="text-xs text-neutral-600">플러스 이용 중 · 노출 강화 적용</p>
-            ) : null}
-          </>}
+              <LovePassLink />
+            </>
+          ) : null}
         </div> : null}
       </section>
       ) : null}
       {showQuickMatchSection ? profileStartCard : null}
 
-      {showQuickMatchSection && swipePremiumGuideOpen && showSwipePlusOffer ? (
+      {showQuickMatchSection && swipePremiumGuideOpen && showSwipePlusOffer && swipeSubscriptionStatus?.status === "none" ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4" role="dialog" aria-modal="true">
           <div className="w-full max-w-md rounded-[28px] bg-white p-5 shadow-[0_24px_80px_rgba(15,23,42,0.24)]">
             <div className="flex items-start justify-between gap-3">

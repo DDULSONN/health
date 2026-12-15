@@ -269,6 +269,6 @@ test('prior payment route source, excluding only these reviewed additions, is pi
 
 test('reviewed MyPage order status and admin links remain pinned outside the Love Pass additions', () => {
   const source = withoutLovePassMypageAdditions(require('./check-site-button-tone.cjs').withoutInstagramSpotlightAdmin(read('app/mypage/page.tsx')));
-  // The reviewed member workspace moves existing views without changing checkout or fulfillment.
-  assert.equal(createHash('sha256').update(source).digest('hex'), 'b2d0a1aa3809248b4656531fe4f0f3f0db185e61725502b876fb2205d4c20a56');
+  // The payment center now includes the read-only list of unmatched paid orders.
+  assert.equal(createHash('sha256').update(source).digest('hex'), '7d2f220b5f6df3c33b2fd05c3569038be617657aa7a1dcbea2de05a5726d02f8');
 });

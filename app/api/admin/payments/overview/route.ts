@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { isAdminEmail } from "@/lib/admin";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
+import { reviewContactPayments } from "@/lib/admin-contact-payment-review";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ALLOWED_PERIODS = new Set([7, 30, 90]);
 
 function json(status: number, payload: Record<string, unknown>) {
-  return NextResponse.json(payload, { status });
+  return NextResponse.json(payload, { status, headers: { "Cache-Control": "private, no-store", Vary: "Cookie, Authorization" } });
 }
 
 function parseAdminUserIds() {
@@ -35,6 +36,7 @@ type TossOrderRow = {
   id: string;
   user_id: string;
   product_type: string;
+  product_ref_id: string | null;
   product_meta: Record<string, unknown> | null;
   toss_order_id: string;
   order_name: string | null;
@@ -127,7 +129,7 @@ async function fetchFunnelOrders(admin: ReturnType<typeof createAdminClient>, si
   const rows = new Map<string, TossOrderRow>();
   const pageSize = 1000;
   const select =
-    "id,user_id,product_type,product_meta,toss_order_id,order_name,amount,status,payment_key,approved_at,created_at,raw_response";
+    "id,user_id,product_type,product_ref_id,product_meta,toss_order_id,order_name,amount,status,payment_key,approved_at,created_at,raw_response";
 
   for (const column of ["created_at", "approved_at"] as const) {
     for (let offset = 0; offset < 100000; offset += pageSize) {
@@ -415,11 +417,20 @@ export async function GET(request: Request) {
     const recentOrders = (recentOrdersRes.data ?? []) as TossOrderRow[];
     const userIds = [...new Set(recentOrders.map((row) => row.user_id).filter(Boolean))];
     const nicknameMap = new Map<string, string | null>();
-    if (userIds.length > 0) {
-      const profilesRes = await admin.from("profiles").select("user_id,nickname").in("user_id", userIds);
-      if (!profilesRes.error) {
-        for (const row of (profilesRes.data ?? []) as ProfileRow[]) nicknameMap.set(row.user_id, row.nickname);
-      }
+    // Even the 7-day chart includes the preceding week. Reuse its orders so
+    // older incidents aren't hidden by the separate 30-most-recent list.
+    const paidContacts = orders.flatMap(row =>
+      row.product_type === "one_on_one_contact_exchange" && row.status === "paid" && row.approved_at &&
+      inWindow(row.approved_at, endMs - 14 * DAY_MS, endMs)
+        ? [{ product_ref_id: row.product_ref_id, match_hint: row.product_meta?.matchId, user_id: row.user_id,
+          toss_order_id: row.toss_order_id, approved_at: row.approved_at, amount: row.amount }]
+        : []);
+    const [review, profilesRes] = await Promise.all([
+      reviewContactPayments(admin, paidContacts, endMs),
+      userIds.length ? admin.from("profiles").select("user_id,nickname").in("user_id", userIds) : null,
+    ]);
+    if (profilesRes && !profilesRes.error) {
+      for (const row of (profilesRes.data ?? []) as ProfileRow[]) nicknameMap.set(row.user_id, row.nickname);
     }
 
     const current = buildPeriodSummary(orders, startMs, endMs);
@@ -437,6 +448,7 @@ export async function GET(request: Request) {
       // The existing period query already covers today, including older orders
       // approved today. No extra DB query or dependence on the selected period.
       today: buildTodaySummary(orders, endMs),
+      contactReviews: review?.items ?? null,
       summary: {
         applyCreditsPending: applyCreditsPendingRes.count ?? 0,
         paidCardsPending: paidCardsPendingRes.count ?? 0,

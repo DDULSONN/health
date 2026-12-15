@@ -212,17 +212,19 @@ const list = load("app/api/dating/cards/city-view/list/route.ts", (id) => {
   const nearbyPage = load("app/dating/nearby-view/page.tsx", (id) => {
     if (id === "react") return {
       ...React, useMemo: (fn) => fn(), useEffect: () => {}, useLayoutEffect: () => {}, useCallback: (fn) => fn, useRef: (value) => ({ current: value }),
-      useState: () => [["", "", { province: "서울", newCount: offerCount }, { loggedIn: true, activeCities: ["서울"], activeCityDetails: [], provinceStats: [], targetSex: "female" }, "서울", "female", "female", [], 10, false, ""][stateIndex++], () => {}],
+      useState: () => [["", "", { province: "서울", newCount: offerCount }, { loggedIn: true, activeCities: ["서울"], activeCityDetails: [], provinceStats: [], targetSex: "female" }, false, "서울", "female", "female", [], 10, false, ""][stateIndex++], () => {}],
     };
     if (id === "react/jsx-runtime") return require(id);
     if (id === "next/link") return ({ href, children }) => React.createElement("a", { href }, children);
     if (id.endsWith("CompactPaidOffer")) return compactOffer;
+    if (id.endsWith("LovePassLink")) return () => React.createElement("a", { href: "/dating/love-pass" }, "패스 혜택 보기");
     return () => null;
   }).default;
   let html = renderToStaticMarkup(React.createElement(nearbyPage));
   assert.match(html, /아직 안 본 후보 25명 더 보기/);
   assert.match(html, /가까운 후보 더 보기 · 5,000원/);
   assert.match(html, /다른 지역 포함/);
+  assert.ok(!html.includes("/dating/love-pass"), "cached member status cannot render the pass link before a fresh check");
   offerCount = 0; stateIndex = 0;
   html = renderToStaticMarkup(React.createElement(nearbyPage));
   assert.match(html, /현재 새로 열람할 후보가 없어요/);

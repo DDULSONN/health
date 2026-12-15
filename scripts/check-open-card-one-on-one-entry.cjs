@@ -99,7 +99,7 @@ function fixture(options = {}) {
     '@/lib/dating-1on1-match-navigation': { normalizeOneOnOneMatchId: x => /^[a-f0-9-]{36}$/i.test(x ?? '') ? x : null },
   };
   const helper = load('lib/dating-open-card-one-on-one-entry.ts', helpers);
-  const picker = async () => { providerReads.push('contactNotice'); return options.mutual ?? null; };
+  const picker = async () => { providerReads.push('contactNotice'); return options.mutual ? {matchId:options.mutual,hasReply:options.hasReply} : null; };
   const route = load('app/api/dating/1on1/contact-home-notice/route.ts', {
     'next/server': { NextResponse: { json: (data, init) => Response.json(data, init) }},
     '@/lib/supabase/request': { getRequestAuthContext: async () => ({ user: options.guest ? null : {
@@ -107,7 +107,7 @@ function fixture(options = {}) {
       banned_until: options.viewerBanned ? '2099-01-01T00:00:00Z' : null,
     } }) },
     '@/lib/supabase/server': { createAdminClient: () => db },
-    '@/lib/dating-1on1-contact-home-notice': { getContactHomeNoticeMatchId: picker },
+    '@/lib/dating-1on1-contact-home-notice': { getContactHomeNotice: picker, getContactHomeNoticeMatchId: async()=>options.mutual??null },
     '@/lib/dating-open-card-one-on-one-entry': helper,
     '@/lib/request-rate-limit': {
       checkRouteRateLimit: async params => { rateReads.push(params); return { allowed: !options.limited, retryAfterSec: 17 }; },
@@ -134,11 +134,11 @@ test('preview is private, read-only, uses session, never infers an account from 
   assert(!Object.keys(verified.route).some(verb => ['POST','PUT','PATCH','DELETE'].includes(verb)));
 });
 
-test('canonical received rows outrank promotions, active chats and mutual flow, with a true bounded count', async () => {
+test('canonical received rows coexist with a mutual match and outrank promotions', async () => {
   const f = fixture({ rows: [received(), received({ id: uuid(99), source_card_id: foreignCard }), received({ candidate_user_id: other })],
-    recentChat: true, mutual: uuid(8) });
-  assert.deepEqual(await f.pick(), { hasIncoming: true, incomingCount: 1, matchId: null, suggestion: null });
-  assert.deepEqual(f.providerReads, []);
+    recentChat: true, mutual: uuid(8), hasReply: true });
+  assert.deepEqual(await f.pick(), { hasIncoming: true, incomingCount: 1, matchId: uuid(8), hasReply:true, suggestion: null });
+  assert.deepEqual(f.providerReads, ['contactNotice']);
   assert(!f.reads.some(r => r.table === 'dating_chat_threads'));
   const dense = fixture({ rows: Array.from({ length: 41 }, (_, i) => received({ id: uuid(100+i) })) });
   assert.deepEqual(await dense.pick(), { hasIncoming: true, incomingCount: null, matchId: null, suggestion: null });

@@ -70,7 +70,7 @@ if (require.main === module) {
     // Payment setup/dispatch is pinned independently below; conversion tests
     // also assert prices, disabled states, included benefits and lazy guide reads.
     const expected = name === 'OneOnOneContactOffer'
-      ? 'b601dee20d65f24b51777d6d8493958cb9403e877208fdfa7cef93cdb90888c9'
+      ? 'c83a8ff362b170b6992754dba4628cd259dfdfe830a37e291035f513774eccbe'
       // Same article/children/buttons, with a visibility-only observation hook.
       // Same thumbnail URLs and action children; full photos now open in an in-page dialog.
       : name === 'OneOnOneCandidateCard' ? '92d9e722b16622dad11fe9e6c792a14ddab332b43cb4fc7c5a4c14e26d6ecdd9'

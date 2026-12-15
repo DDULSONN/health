@@ -147,7 +147,7 @@ async function mount(page = Page) { states = []; refs = []; render(page); for (c
     if (id.endsWith("contact-intro-offer-server")) return { ContactIntroError: class extends Error {} };
     if (id.endsWith("payment-guidance")) return { normalizeFailureOrderId: () => null };
     if (id.endsWith("dating-city-view")) return { getCityViewTargetSex: async () => "female", normalizeDatingCityViewSex: (value) => value === "female" || value === "male" ? value : null };
-    if (id.endsWith("dating-purchase-fulfillment")) return { getCityViewPurchasePreview: async () => { if (previewFails) throw new Error("lookup failed"); return { newCount }; } };
+    if (id.endsWith("dating-purchase-fulfillment")) return { getCityViewPurchasePreview: async () => { if (previewFails) throw new Error("lookup failed"); return { newCount, localCount: Math.min(9, newCount) }; } };
     if (id.endsWith("dating-apply-return")) return load("lib/dating-apply-return.ts");
     if (id.endsWith("toss-payments")) return { isTossConfigured: () => true, getTossCheckoutMode: () => "test", getTossCheckoutOptions: () => ({}), createTossPayment: async (options) => { paymentCalls.push(options); return { checkout: { url: "https://checkout.test/order" } }; } };
     return {};
@@ -155,14 +155,27 @@ async function mount(page = Page) { states = []; refs = []; render(page); for (c
   const request = (body) => paymentRoute.POST(new Request("https://local.test/api/payments/toss/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   const cityRequest = { productType: "city_view", province: "서울", targetSex: "female", requireNewCandidates: true };
   assert.equal((await request(cityRequest)).status, 409);
+  for (const requireNewCandidates of [false, undefined]) {
+    const zero = await request({ ...cityRequest, requireNewCandidates });
+    assert.equal(zero.status, 409);
+    assert.equal((await zero.json()).code, "NO_NEW_CANDIDATES");
+  }
   assert.equal(writes, 0); assert.equal(paymentCalls.length, 0);
   newCount = 20;
+  for (const changes of [{ expectedNewCount: 21 }, { expectedLocalCount: 10 }]) {
+    const changed = await request({ ...cityRequest, ...changes });
+    assert.equal(changed.status, 409);
+    assert.equal((await changed.json()).code, "CITY_PREVIEW_CHANGED");
+  }
+  assert.equal(writes, 0); assert.equal(paymentCalls.length, 0);
   assert.equal((await request({ ...cityRequest, targetSex: "male" })).status, 409);
   assert.equal(writes, 0);
   previewFails = true;
   assert.equal((await request(cityRequest)).status, 500);
   assert.equal(writes, 0); previewFails = false;
   assert.equal((await request(cityRequest)).status, 200);
+  assert.equal(paymentCalls.at(-1).amount, 5000);
+  assert.equal((await request({ ...cityRequest, expectedNewCount: 20, expectedLocalCount: 9 })).status, 200);
   assert.equal(paymentCalls.at(-1).amount, 5000);
   const applyReturn = `/community/dating/cards/${cardId}/apply?from=nearby`;
   assert.equal((await request({ productType: "apply_credits", returnTo: applyReturn })).status, 200);

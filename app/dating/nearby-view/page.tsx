@@ -56,6 +56,14 @@ type CityViewListResponse = {
   targetSex?: "male" | "female" | null;
 };
 
+type RegionPreview = {
+  province: string;
+  targetSex: "male" | "female";
+} & (
+  | { state: "loading" | "error" }
+  | { state: "ready"; newCount: number; localCount: number }
+);
+
 const OPEN_KAKAO_URL = "https://open.kakao.com/o/s2gvTdhi";
 const NEARBY_VIEW_CACHE_KEY = "dating-nearby-view:v2";
 const PAYMENT_CARD_UNAVAILABLE_MESSAGE =
@@ -127,6 +135,7 @@ export default function NearbyViewPage() {
       weeklyBenefit: { eligible: false, canClaim: false, weekId: "", claimedProvince: null, claimedAt: null },
     }
   );
+  const [statusChecked, setStatusChecked] = useState(false);
   const [selectedProvince, setSelectedProvince] = useState<string>(initialSnapshot?.selectedProvince ?? "");
   const [activeSex, setActiveSex] = useState<"male" | "female">(initialSnapshot?.activeSex ?? "male");
   const [selectedTargetSex, setSelectedTargetSex] = useState<"male" | "female" | null>(
@@ -136,6 +145,9 @@ export default function NearbyViewPage() {
   const [cardLimit, setCardLimit] = useState(initialSnapshot?.cardLimit ?? 30);
   const [loading, setLoading] = useState(() => !(initialSnapshot?.items?.length));
   const [listError, setListError] = useState("");
+  const [regionPreview, setRegionPreview] = useState<RegionPreview | null>(null);
+  const previewController = useRef<AbortController | null>(null);
+  useEffect(() => () => previewController.current?.abort(), []);
   const listRequestIdRef = useRef(0);
   const pendingSexTabScrollRef = useRef<number | null>(null);
   const resultsSectionRef = useRef<HTMLElement | null>(null);
@@ -188,8 +200,12 @@ export default function NearbyViewPage() {
   }, [activeSex, items, selectedProvince, selectedTargetSex, status, cardLimit]);
 
   const loadStatus = useCallback(async () => {
-    const res = await fetch("/api/dating/cards/city-view/status", { cache: "no-store" });
-    if (!res.ok) {
+    previewController.current?.abort();
+    setRegionPreview(null);
+    const res = await fetch("/api/dating/cards/city-view/status", { cache: "no-store" }).catch(() => null);
+    if (!res?.ok) {
+      setStatusChecked(false);
+      if (!res) return;
       setStatus({
         loggedIn: false,
         activeCities: [],
@@ -218,6 +234,7 @@ export default function NearbyViewPage() {
       targetSex: body.targetSex ?? null,
       requiresTargetSexChoice: body.requiresTargetSexChoice === true,
     });
+    setStatusChecked(true);
 
     if (body.targetSex === "male" || body.targetSex === "female") {
       setSelectedTargetSex(body.targetSex);
@@ -296,7 +313,7 @@ export default function NearbyViewPage() {
 
   const claimWeeklyBenefit = useCallback(
     async (province: string) => {
-      if (!province || !status.loggedIn || submittingProvince) return;
+      if (!province || !status.loggedIn || submittingProvince || checkoutInFlightRef.current) return;
       const targetSex = resolveTargetSexForProvince(province);
       if (!targetSex) {
         alert("열람할 성별을 먼저 선택해 주세요.");
@@ -326,29 +343,70 @@ export default function NearbyViewPage() {
     [loadStatus, resolveTargetSexForProvince, showProvinceCards, status.loggedIn, submittingProvince]
   );
 
+  const previewRegion = useCallback(async (province: string) => {
+    if (!statusChecked || !status.loggedIn) return;
+    const targetSex = resolveTargetSexForProvince(province);
+    if (!targetSex) {
+      alert("열람할 성별을 먼저 선택해 주세요.");
+      return;
+    }
+    previewController.current?.abort();
+    const controller = new AbortController();
+    previewController.current = controller;
+    setRegionPreview({ province, targetSex, state: "loading" });
+    try {
+      const params = new URLSearchParams({ province, targetSex });
+      const res = await fetch(`/api/dating/cards/city-view/preview?${params}`, { cache: "no-store", signal: controller.signal });
+      const body = await res.json();
+      if (controller.signal.aborted) return;
+      const newCount = readNearbyPurchaseCount(body);
+      const localCount = readNearbyPurchaseCount({ newCount: body?.localCount });
+      if (!res.ok || body?.ok !== true || body.province !== province || body.targetSex !== targetSex ||
+          newCount === null || localCount === null || localCount > newCount) {
+        throw new Error("Invalid region preview");
+      }
+      setRegionPreview({ province, targetSex, state: "ready", newCount, localCount });
+    } catch {
+      if (!controller.signal.aborted) setRegionPreview({ province, targetSex, state: "error" });
+    }
+  }, [resolveTargetSexForProvince, status.loggedIn, statusChecked]);
+
   const requestCheckout = useCallback(
-    async (province: string, requireNewCandidates = false) => {
-      if (!province || !status.loggedIn || checkoutInFlightRef.current) return;
+    async (province: string, additional = false) => {
+      if (!province || !statusChecked || !status.loggedIn || submittingProvince || checkoutInFlightRef.current) return;
       const targetSex = resolveTargetSexForProvince(province);
       if (!targetSex) {
         alert("열람할 성별을 먼저 선택해 주세요.");
         return;
       }
+      const preview = !additional && regionPreview?.province === province &&
+        regionPreview.targetSex === targetSex && regionPreview.state === "ready" ? regionPreview : null;
+      const expectedNewCount = additional
+        ? (purchasePreview?.province === province ? purchasePreview.newCount : null)
+        : preview?.newCount;
+      if (!expectedNewCount) return;
       checkoutInFlightRef.current = true;
       setCheckoutProvince(province);
-      const analytics = { itemId: "city_view", itemName: "가까운 이상형", amount: 5000, placement: requireNewCandidates ? "nearby_more" : "nearby_region" };
-      if (!requireNewCandidates) {
+      const analytics = { itemId: "city_view", itemName: "가까운 이상형", amount: 5000, placement: additional ? "nearby_more" : "nearby_region" };
+      if (!additional) {
         try { trackPaidOfferSelected(analytics); } catch { /* optional analytics */ }
       }
       try {
         const res = await fetch("/api/payments/toss/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productType: "city_view", province, targetSex, requireNewCandidates }),
+          body: JSON.stringify({ productType: "city_view", province, targetSex, requireNewCandidates: true,
+            expectedNewCount, expectedLocalCount: preview?.localCount }),
         });
         const body = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; checkoutUrl?: string };
 
         if (!res.ok) {
+          if (res.status === 409) {
+            if (additional) await loadList(province, targetSex);
+            else await previewRegion(province);
+            alert(body.message ?? "카드 수를 다시 확인해 주세요.");
+            return;
+          }
           alert(withPaymentCardNotice(body.message ?? "결제 요청에 실패했습니다."));
           return;
         }
@@ -367,7 +425,7 @@ export default function NearbyViewPage() {
         setCheckoutProvince("");
       }
     },
-    [resolveTargetSexForProvince, status.loggedIn]
+    [resolveTargetSexForProvince, status.loggedIn, statusChecked, submittingProvince, regionPreview, previewRegion, purchasePreview, loadList]
   );
 
   const maleItems = useMemo(() => items.filter((i) => i.sex === "male"), [items]);
@@ -381,17 +439,16 @@ export default function NearbyViewPage() {
           오픈카드
         </Link>
         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700">가까운 이상형 보기</span>
-        <LovePassLink />
+        {/* A restored nearby-view snapshot must not authorize member offers. */}
+        {statusChecked && status.loggedIn === true ? <LovePassLink /> : null}
       </div>
 
       <section className="rounded-[28px] border border-neutral-200 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.04)]">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-2xl">
             <h1 className="text-[28px] font-black tracking-tight text-neutral-950">가까운 이상형 보기</h1>
-            <p className="mt-2 text-sm text-neutral-600">원하는 지역을 먼저 보여주고, 부족하면 가까운 지역까지 포함해 30명씩 열어볼 수 있어요.</p>
+            <p className="mt-2 text-sm text-neutral-600">선택한 지역부터 최대 30장을 보여드려요. 부족하면 다른 지역의 가까운 카드부터 채워요.</p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <span className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-700">가까운 후보 30명</span>
-              <span className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-700">인접 지역 포함</span>
               <span className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-700">24시간 확인</span>
               <span className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-700">5,000원</span>
               <span className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-700">지원권 1장 추가</span>
@@ -453,7 +510,11 @@ export default function NearbyViewPage() {
                 <button
                   key={sex}
                   type="button"
-                  onClick={() => setSelectedTargetSex(sex)}
+                  onClick={() => {
+                    previewController.current?.abort();
+                    setRegionPreview(null);
+                    setSelectedTargetSex(sex);
+                  }}
                   className={`min-h-[40px] rounded-md px-4 text-sm font-semibold transition-colors ${
                     selectedTargetSex === sex
                       ? "bg-white text-neutral-950 shadow-sm"
@@ -475,6 +536,8 @@ export default function NearbyViewPage() {
           {(status.provinceStats ?? []).map((stat) => {
             const isActive = (status.activeCities ?? []).includes(stat.province);
             const isPending = (status.pendingCities ?? []).includes(stat.province);
+            const preview = statusChecked && status.loggedIn && regionPreview?.province === stat.province &&
+              regionPreview.targetSex === resolveTargetSexForProvince(stat.province) ? regionPreview : null;
 
             return (
               <div key={stat.province} className="flex flex-col gap-3 rounded-[20px] border border-neutral-200 bg-neutral-50 px-4 py-3 md:flex-row md:items-center md:justify-between">
@@ -483,6 +546,17 @@ export default function NearbyViewPage() {
                   <p className="mt-1 text-xs text-neutral-500">
                     총 {stat.total}명 · 남 {stat.male} · 여 {stat.female}
                   </p>
+                  {!isActive && preview ? (
+                    <div role="status" className="mt-2 text-sm leading-5 text-neutral-700">
+                      {preview.state === "error" ? "카드 수를 확인하지 못했어요." : preview.state === "ready" ? (
+                        preview.newCount > 0 ? <>
+                          <p className="font-semibold text-neutral-950">이 지역 열람 내역에 없는 카드 {preview.newCount}장</p>
+                          <p className="text-xs">{stat.province} {preview.localCount}장 · 다른 지역 {preview.newCount - preview.localCount}장</p>
+                          <p className="text-xs">24시간 열람 · 지원권 1장 포함</p>
+                        </> : "지금은 새로 열람할 카드가 없어요."
+                      ) : "새 카드 수를 확인하고 있어요."}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -505,20 +579,31 @@ export default function NearbyViewPage() {
                         <button
                           type="button"
                           onClick={() => void claimWeeklyBenefit(stat.province)}
-                          disabled={!status.loggedIn || Boolean(submittingProvince)}
+                          disabled={!statusChecked || !status.loggedIn || Boolean(submittingProvince || checkoutProvince)}
                           className="inline-flex min-h-[36px] items-center rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {submittingProvince === stat.province ? "처리 중..." : "무료 최대 10명 열기"}
                         </button>
                       ) : null}
-                      <button
-                        type="button"
-                        onClick={() => void requestCheckout(stat.province)}
-                        disabled={!status.loggedIn || Boolean(checkoutProvince)}
-                        className="inline-flex min-h-[36px] items-center rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {checkoutProvince === stat.province ? "결제창 준비 중..." : "최대 30명 열기 · 5,000원"}
-                      </button>
+                      {preview?.state === "ready" && preview.newCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => void requestCheckout(stat.province)}
+                          disabled={Boolean(submittingProvince || checkoutProvince)}
+                          className="inline-flex min-h-[44px] items-center rounded-xl bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          {checkoutProvince === stat.province ? "결제창 준비 중..." : "24시간 열기 · 5,000원"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void previewRegion(stat.province)}
+                          disabled={!statusChecked || !status.loggedIn || Boolean(submittingProvince || checkoutProvince) || preview?.state === "loading"}
+                          className="inline-flex min-h-[44px] items-center rounded-xl border border-neutral-300 px-3 text-sm font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
+                        >
+                          {preview?.state === "loading" ? "확인 중..." : preview ? "다시 확인" : "새 카드 수 확인"}
+                        </button>
+                      )}
                       {isPending ? <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-700">기존 요청 대기</span> : null}
                     </>
                   )}

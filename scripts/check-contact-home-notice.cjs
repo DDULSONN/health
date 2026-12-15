@@ -88,6 +88,7 @@ function applyTerm(row, term) {
 function dbFixture(options = {}) {
   const queries = [];
   const store = {
+    profiles: options.profiles ?? [me, peer, peer2].map(user_id => ({user_id, is_banned: false, phone_verified: true})),
     dating_1on1_match_proposals: options.matches ?? [proposal()],
     dating_1on1_cards: options.cards ?? [card(ownCard, me), card(theirCard, peer), card(nextCard, peer2)],
     toss_test_payment_orders: options.orders ?? [],
@@ -169,6 +170,7 @@ function fixture(options = {}) {
   return {
     read: () => route.GET(new Request('https://fixture.invalid/api/dating/1on1/contact-home-notice?userId=' + stranger)),
     pick: () => helper.getContactHomeNoticeMatchId(db, stubUser?.id ?? me, now),
+    notice: () => helper.getContactHomeNotice(db, stubUser?.id ?? me, now),
     clients: () => clients, queries, route,
   };
 }
@@ -239,6 +241,25 @@ test('blocked peers and unavailable profiles fail quietly without hiding a valid
   assert.equal(await fixture({ matches: [proposal(), secondProposal()], cards: replaced }).pick(), next);
 });
 
+test('only my own prior checkout is prioritized, never a refunded, invalid or banned match',async()=>{
+  const matches=[proposal(),secondProposal()];
+  const started=order({product_ref_id:next, created_at:ago(2)});
+  assert.equal(await fixture({matches,orders:[started]}).pick(),next);
+  assert.equal(await fixture({matches,orders:[{...started,user_id:peer2}]}).pick(),first);
+  assert.equal(await fixture({matches,orders:[{...started,status:'canceled',approved_at:ago(1)}]}).pick(),first);
+  assert.equal(await fixture({matches,orders:[started],profiles:[me,peer,peer2].map(user_id=>({user_id,is_banned:user_id===peer2,phone_verified:true}))}).pick(),first);
+  assert.equal(await fixture({matches,orders:[started],cards:[card(ownCard,me),card(theirCard,peer),card(nextCard,peer2,{birth_year:null})]}).pick(),first);
+});
+test('only a genuine reply to my greeting outranks my own abandoned checkout',async()=>{
+  const base={matches:[proposal(),secondProposal()],orders:[order({created_at:ago(1)})],
+    nudges:[nudge({match_id:next,recipient_user_id:peer2})],
+    replies:[{nudge_id:nudgeId,preset_key:'happy_to_talk',created_at:ago(1)}]};
+  assert.deepEqual(await fixture(base).notice(),{matchId:next,hasReply:true});
+  for(const patch of [{nudges:[nudge({match_id:next,sender_user_id:peer2,recipient_user_id:me})]},
+    {replies:[]},{blocked:[peer2]},{orders:[order({product_ref_id:next})]}]){
+    assert.deepEqual(await fixture({...base,...patch}).notice(),{matchId:first});
+  }
+});
 test('negative replies, successful orders, and very recent ready orders are not promoted', async () => {
   const negative = { nudge_id: nudgeId, preset_key: 'not_right_now', created_at: ago(1) };
   assert.equal(await fixture({ matches: [proposal(), secondProposal()], nudges: [nudge()], replies: [negative] }).pick(), next);

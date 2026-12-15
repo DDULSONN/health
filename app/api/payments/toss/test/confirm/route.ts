@@ -67,6 +67,9 @@ export async function POST(req: Request) {
     if (orderRes.error || !orderRes.data) {
       return json(404, { ok: false, code: "ORDER_NOT_FOUND", requestId, message: "결제 주문을 찾을 수 없습니다." });
     }
+    if (orderRes.data.product_type === "one_on_one_contact_exchange") {
+      return json(409, { ok: false, code: "ORDER_NOT_PAYABLE", requestId, message: "테스트 경로에서는 연락처 교환을 승인할 수 없습니다." });
+    }
     if (orderRes.data.amount !== amount) {
       return json(400, { ok: false, code: "AMOUNT_MISMATCH", requestId, message: "결제 금액이 주문 정보와 다릅니다." });
     }

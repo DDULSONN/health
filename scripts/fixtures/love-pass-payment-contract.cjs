@@ -68,8 +68,58 @@ const confirmOnly = [
 `,
 ];
 
+// Keep every downstream historical hash intact. Pin the two new preflight
+// blocks separately (including their closing braces), then reconstruct only
+// the prior guards. Their behavior is exercised against isolated checkout DBs.
+function withoutCheckoutGuards(source, kind) {
+  function priorBlock(start, end, digest, prior) {
+    const i = source.indexOf(start), j = source.indexOf(end, i);
+    assert.ok(i >= 0 && j > i);
+    assert.equal(require('node:crypto').createHash('sha256').update(source.slice(i,j)).digest('hex'), digest, kind + ' checkout preflight');
+    return source.slice(0,i) + prior + source.slice(j);
+  }
+  if (kind === 'create') {
+    source = source.replace('  expectedNewCount?: unknown;\n  expectedLocalCount?: unknown;\n','')
+      .replace(`      if (!["none", "awaiting_applicant_payment"].includes(match.contact_exchange_status)) {
+        return json(409, { ok: false, code: "CONTACT_CHECKOUT_CHANGED", requestId, message: "교환 내역을 확인해 주세요. 추가 결제는 하지 마세요." });
+      }
+`, '');
+    return priorBlock('      // Both first and additional', '      const readyOrderIds',
+      'fb20cea5df57635e40df0667e4255b8853a1ed62cdda07d194a89574b46235c9',
+      `      if (body.requireNewCandidates === true) {
+        if (normalizeDatingCityViewSex(body.targetSex) !== targetSex) {
+          return json(409, { ok: false, code: "TARGET_SEX_CHANGED", requestId, message: "프로필의 성별 정보가 변경되었습니다. 새로고침 후 후보를 다시 확인해주세요." });
+        }
+        const preview = await getCityViewPurchasePreview(admin, user.id, province, targetSex);
+        if (preview.newCount === 0) {
+          return json(409, { ok: false, code: "NO_NEW_CANDIDATES", requestId, message: "현재 새로 열람할 후보가 없습니다. 나중에 다시 확인해주세요." });
+        }
+      }
+
+`);
+  }
+  source = source.replace('import { contactOrderMatchId } from "@/lib/contact-payment-order-state";\nimport { getContactExchangeBlockedPeers } from "@/lib/contact-care-targets";\n','')
+    .replace('    const alreadyPaid = async () => {','    if (order.status === "paid") {')
+    .replace('    };\n\n    if (order.status === "paid") return await alreadyPaid();\n','    }\n\n');
+  return priorBlock('      const matchId = contactOrderMatchId(order);','    const recoveredOfferPayment =',
+    '413cac98ce974b3c89eca9e7a22d5609227ecbfa296e460ac9c92dc2459f486b',
+    `      const matchId = (typeof order.product_meta?.matchId === "string" ? order.product_meta.matchId.trim() : "") || order.product_ref_id?.trim();
+      const storedContact = order.product_meta?.payerContact == null ? null : parsePayerContact(order.product_meta.payerContact);
+      if (storedContact) await preflightPrivateContact(admin, matchId ?? "", user.id, storedContact.instagram);
+      const pairRes = await admin.from("dating_1on1_match_proposals")
+        .select("source_card_id,candidate_card_id,source_user_id,candidate_user_id").eq("id", matchId ?? "").maybeSingle();
+      if (pairRes.error) throw pairRes.error;
+      if (!pairRes.data || ![pairRes.data.source_user_id, pairRes.data.candidate_user_id].includes(user.id) ||
+        !await isOneOnOnePairAgeEligible(admin, pairRes.data)) {
+        return json(409, { ok: false, code: "DATING_AGE_INELIGIBLE", requestId, message: DATING_AGE_INELIGIBLE_MESSAGE });
+      }
+    }
+`);
+}
+
 function withoutLovePassPaymentAdditions(source, kind) {
   source = source.replace(/\r\n/g, '\n');
+  source = withoutCheckoutGuards(source, kind);
   for (const addition of kind === 'create' ? createOnly : confirmOnly) {
     assert.equal(source.split(addition).length, 2, 'Exact reviewed love-pass checkout addition: ' + kind);
     source = source.replace(addition, '');

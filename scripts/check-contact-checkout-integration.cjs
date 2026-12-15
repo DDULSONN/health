@@ -121,6 +121,24 @@ test('rejected/canceled matches and invalid age cannot start a checkout; cross-o
     assert.equal(f.provider.calls.length,0);
   }finally{await f.db.close();}
 });
+test('checkout opened, then match closed or paid elsewhere: never ask Toss to charge',async()=>{
+  const f=await runtime();try{
+    const c=await create(f);
+    for(const [state,status,stamp]of [
+      ['admin_canceled','canceled',null], ['candidate_rejected','none',null],
+      ['mutual_accepted','approved',null], ['mutual_accepted','payment_pending_admin',null],
+      ['mutual_accepted','awaiting_applicant_payment',new Date().toISOString()],
+    ]){
+      await f.db.query('update dating_1on1_match_proposals set state=$1,contact_exchange_status=$2,contact_exchange_paid_at=$3',[state,status,stamp]);
+      assert.equal((await approve(f,c.body.orderId)).status,409,state+' '+status);
+    }
+    await f.db.query("update dating_1on1_match_proposals set contact_exchange_paid_at=null");
+    f.flags.blocked=true;
+    assert.equal((await approve(f,c.body.orderId)).status,409);
+    assert.equal(f.provider.calls.filter(v=>v.type==='confirm').length,0);
+    assert.equal((await f.db.query("select status from toss_test_payment_orders")).rows[0].status,'ready');
+  }finally{await f.db.close();}
+});
 test('expired legacy 20000 attempt creates a new 18000 order without rewriting the historical amount',async()=>{
   const f=await runtime();try{
     const c=await create(f);await f.db.query('update toss_test_payment_orders set amount=20000 where toss_order_id=$1',[c.body.orderId]);

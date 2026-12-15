@@ -113,6 +113,11 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         </div> : null}
       </div> : null}
       {nudge?.available && nudge.sent_by_me?.reply ? <SentContactNudgeReply item={nudge.sent_by_me} /> : null}
+      {nudge?.available && nudge.received_from_other ? (
+        <div className="mt-3 rounded-lg border-l-2 border-neutral-200 bg-neutral-50 px-3 py-2">
+          <ReceivedContactNudge item={nudge.received_from_other} matchId={matchId} canMarkRead={nudge.read_receipts_available && nudge.can_mark_read} canReply={nudge.replies_available && nudge.can_reply} />
+        </div>
+      ) : null}
       {contactError ? <p role="alert" className="mt-2 text-xs text-red-600">{contactError}</p> : null}
       <button ref={buttonRef} type="button" disabled={processing} aria-describedby={!included ? priceDescriptionId : undefined} onClick={() => {
         if (shareInstagram && (included || !instagramAvailable || discount)) { setContactError("공개수단을 다시 확인해 주세요. 인스타 대신 번호로 자동 변경하지 않아요."); return; }
@@ -141,11 +146,6 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         </details>
       ) : null}
       {!included ? <div className="mt-1"><ContactCarePanel key={matchId} matchId={matchId} guideOnly /></div> : null}
-      {nudge?.available && nudge.received_from_other ? (
-        <div className="mt-3 rounded-lg border-l-2 border-neutral-200 bg-neutral-50 px-3 py-2">
-          <ReceivedContactNudge item={nudge.received_from_other} matchId={matchId} canMarkRead={nudge.read_receipts_available && nudge.can_mark_read} canReply={nudge.replies_available && nudge.can_reply} />
-        </div>
-      ) : null}
       <OneOnOneContactNudge matchId={matchId} nudge={nudge} hideReceived hideReply compact processing={nudgeProcessing} onSend={onNudge} />
     </div>
   );

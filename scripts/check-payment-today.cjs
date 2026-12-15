@@ -14,7 +14,7 @@ const transpile = (source) => ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
 
-function loadApi(orders = [], { userId = "admin-test", queryError = false } = {}) {
+function loadApi(orders = [], { userId = "admin-test", queryError = false, matches = [], reviewError = false } = {}) {
   const calls = [];
   const db = {
     from(table) {
@@ -27,11 +27,13 @@ function loadApi(orders = [], { userId = "admin-test", queryError = false } = {}
         order(key, options) { query.orders.push([key, options.ascending]); return builder; },
         range(from, to) { query.from = from; query.to = to; return builder; },
         limit(limit) { query.to = limit - 1; return builder; },
+        abortSignal() { return builder; },
         then(resolve, reject) {
           return Promise.resolve().then(() => {
             calls.push(query);
             if (queryError) return { data: null, error: { code: "XX000", message: "Test query failure" } };
-            let rows = table === "toss_test_payment_orders" ? [...orders] : [];
+            if (reviewError && table === "dating_1on1_match_proposals" && !query.options.head) return {data:null,error:{code:"XX000"}};
+            let rows = table === "toss_test_payment_orders" ? [...orders] : table === "dating_1on1_match_proposals" ? [...matches] : [];
             for (const [operation, key, value] of query.filters) {
               rows = rows.filter((row) => operation === "eq" ? row[key] === value : operation === "in" ? value.includes(row[key]) : row[key] != null && row[key] >= value);
             }
@@ -52,6 +54,11 @@ function loadApi(orders = [], { userId = "admin-test", queryError = false } = {}
   const loadedModule = { exports: {} };
   const resolve = (name) => {
     if (name === "@/lib/admin") return { isAdminEmail: () => false };
+    if (name === "@/lib/admin-contact-payment-review") {
+      const helper = {};
+      new Function("exports",transpile(fs.readFileSync(path.join(root,"lib/admin-contact-payment-review.ts"),"utf8")))(helper);
+      return helper;
+    }
     if (name === "@/lib/supabase/server") return {
       createAdminClient: () => db,
       createClient: async () => ({ auth: { getUser: async () => ({ data: { user: userId ? { id: userId } : null }, error: null }) } }),
@@ -142,6 +149,36 @@ test("today totals use the full ledger, not just 30 recently displayed orders", 
   assert.equal(body.orders.length, 30);
   assert.equal(body.today.paidCount, 65);
   assert.equal(body.today.revenueKrw, 1300000);
+});
+test("payment center lists older closed orders without exposing member details or labeling normal closures; failed review leaves revenue intact", async () => {
+  const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const daysAgo = days => new Date(nowMs-days*86400000).toISOString();
+  const matches = [1,2,3,4,5,6,7,8,9].map(n=>({
+    id:id(n), source_user_id:id(10), candidate_user_id:id(11),
+    state:n===2||n===3?"mutual_accepted":"admin_canceled",
+    contact_exchange_status:n===2||n===3?"none":"canceled",
+    contact_exchange_paid_at:n===4?daysAgo(2):null, contact_exchange_approved_at:n===5?daysAgo(2):null,
+  }));
+  const rows = matches.map((m,index)=>order(index+1, {
+    user_id:index===6?id(13):id(10), product_ref_id:m.id, product_meta:index===7?{matchId:id(9)}:null,
+    approved_at:daysAgo(index===5?15:index===2?1:8), created_at:daysAgo(9),
+    status:index===8?"canceled":"paid",
+  }));
+  rows.push(...Array.from({length:31},(_,i)=>order("recent-"+i,{product_type:"paid_card"})));
+  for(const reviewError of [false,true]) {
+    const api = loadApi(rows,{matches,reviewError});
+    const response = await api.GET(new Request("http://localhost/api/admin/payments/overview?days=7"));
+    const body = await response.json();
+    assert.match(response.headers.get("cache-control"),/private, no-store/);
+    assert.equal(response.status,200);
+    assert.equal(body.today.paidCount,31);
+    assert.equal(body.orders.some(row=>row.id===1),false);
+    assert.deepEqual(body.contactReviews,reviewError?null:[
+      {orderNumber:"order-3",amount:20000,approvedAt:daysAgo(1),reason:"pending"},
+      {orderNumber:"order-1",amount:20000,approvedAt:daysAgo(8),reason:"closed"},
+    ]);
+    assert.equal(api.calls.filter(q=>q.table==="toss_test_payment_orders").length,3);
+  }
 });
 test("admin-only access is retained and errors never masquerade as zero revenue", async () => {
   for (const [userId, expected] of [[null, 401], ["regular-user", 403]]) {
