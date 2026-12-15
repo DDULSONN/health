@@ -29,6 +29,7 @@ export default function SignupEmailVerification({ pending, callbackUrl, nextPath
   const [notice, setNotice] = useState("");
   const mounted = useRef(false);
   const checkLock = useRef(false);
+  const pendingRecheck = useRef(false);
   const resendLock = useRef(false);
   const navigated = useRef(false);
   const authVersion = useRef(0);
@@ -60,8 +61,13 @@ export default function SignupEmailVerification({ pending, callbackUrl, nextPath
     router.replace(`/login?tab=password&next=${encodeURIComponent(afterLogin)}`);
   }, [pending.email, router, next]);
 
-  const checkVerification = useCallback(async (manual = false) => {
-    if (checkLock.current || navigated.current) return;
+  const checkVerification = useCallback(async function check(manual = false): Promise<void> {
+    if (navigated.current) return;
+    if (checkLock.current) {
+      // Focus and visibility can both fire before an earlier session read resolves.
+      if (!manual) pendingRecheck.current = true;
+      return;
+    }
     checkLock.current = true;
     setChecking(true);
     if (manual) { setError(""); setNotice(""); }
@@ -75,9 +81,8 @@ export default function SignupEmailVerification({ pending, callbackUrl, nextPath
         navigated.current = true;
         clearPendingSignup();
         router.replace(`/phone-verification?next=${encodeURIComponent(next)}`);
-      } else if (manual && !data.user) {
-        login(); // Another browser/device may have verified it; never claim it is unverified.
-      } else if (manual) {
+      } else if (manual && !pendingRecheck.current) {
+        if (!data.user) return login(); // Another browser/device may have verified it.
         setNotice(data.user?.email?.toLowerCase() === pending.email.toLowerCase()
           ? "아직 메일 인증이 확인되지 않았어요. 메일의 인증 링크를 누른 뒤 다시 확인해 주세요."
           : "다른 계정으로 로그인되어 있어요. 가입한 이메일로 로그인해 주세요.");
@@ -88,7 +93,12 @@ export default function SignupEmailVerification({ pending, callbackUrl, nextPath
       }
     } finally {
       checkLock.current = false;
-      if (mounted.current) setChecking(false);
+      const again = pendingRecheck.current && !navigated.current && version === authVersion.current;
+      pendingRecheck.current = false;
+      if (mounted.current) {
+        if (again && document.visibilityState === "visible") void check(manual);
+        else setChecking(false);
+      }
     }
   }, [login, pending.email, router, next]);
 
@@ -96,10 +106,12 @@ export default function SignupEmailVerification({ pending, callbackUrl, nextPath
     const checkOnReturn = () => { if (document.visibilityState === "visible") void checkVerification(); };
     let scheduled: ReturnType<typeof setTimeout> | undefined;
     const { data: { subscription } } = createClient().auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT") { authVersion.current++; return; }
+      if (event === "SIGNED_OUT") { clearTimeout(scheduled); authVersion.current++; return; }
       if (!["SIGNED_IN", "USER_UPDATED", "TOKEN_REFRESHED"].includes(event)) return;
       if (session?.user && session.user.email?.trim().toLowerCase() !== pending.email.trim().toLowerCase()) {
         authVersion.current++; // A late response for the former account must not navigate.
+        clearTimeout(scheduled);
+        return;
       }
       // Calling another Supabase auth method inside its auth callback can deadlock.
       clearTimeout(scheduled);

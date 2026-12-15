@@ -28,6 +28,11 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
         if (url.pathname.startsWith('/__fixture/auth/')) {
           const action = url.pathname.split('/').at(-1), body = req.postData() ? req.postDataJSON() : null;
           calls.push({ action, body });
+          if (action === 'user' && config.firstRead && calls.filter(c => c.action === 'user').length === 1) {
+            const user = config.user;
+            await config.firstRead.promise;
+            return route.fulfill({ json: { data: { user }, error: null } });
+          }
           if (config[action + 'Gate']) await config[action + 'Gate'].promise;
           if (config[action + 'Abort']) return route.abort();
           if (action === 'user') return route.fulfill({ json: { data: { user: config.user }, error: config.userError ?? null } });
@@ -86,6 +91,22 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
     const friendBack = '/s/' + 'z'.repeat(43) + '#candidate-00000000-0000-4000-8000-000000000001';
     const apply = '/community/dating/cards/00000000-0000-4000-8000-000000000071/apply?from=nearby';
     const quick = '/community/dating/cards?tab=quick_match';
+    await run('return during a stale initial check rechecks once and keeps the destination',
+      { entry: '/signup?next=' + encodeURIComponent(quick), pending: true, state: { firstRead: sleepGate() } }, async f => {
+        await f.page.getByRole('button', { name: '인증 확인 중...' }).waitFor();
+        assert.equal(f.count('user'), 1);
+        f.config.user = confirmed;
+        await f.page.evaluate(() => {
+          window.dispatchEvent(new Event('focus'));
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        assert.equal(f.count('user'), 1);
+        f.config.firstRead.release();
+        await f.page.waitForFunction(() => window.fixtureRedirect?.startsWith('/phone-verification?'));
+        assert.equal(new URL(await f.page.evaluate(() => window.fixtureRedirect), origin).searchParams.get('next'), quick);
+        assert.equal(f.count('user'), 2);
+        assert.equal(f.count('resend'), 0);
+      });
     await run('verification on another device keeps the phone gate before applying', { entry: '/signup?next=' + encodeURIComponent(apply), pending: true }, async f => {
       await ready(f.page); await f.page.getByRole('button', { name: '인증했어요 · 계속하기' }).click();
       await f.page.waitForFunction(() => window.fixtureRedirect?.startsWith('/login?'));
@@ -298,6 +319,7 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
     });
     for (const provider of ['Google', 'Apple']) await run(`${provider} signup survives unavailable storage/consent and locks duplicate clicks`, { storage: 'blocked', state: { consentAbort: true } }, async f => {
       f.config.oauthGate = sleepGate();
+      await f.page.getByRole('button', { name: provider + '로 계속하기', exact: true }).waitFor();
       const request = f.page.waitForRequest(r => r.url().endsWith('/__fixture/auth/oauth'));
       await f.page.evaluate(provider => { const b = [...document.querySelectorAll('button')].find(b => b.textContent === provider + '로 계속하기'); b.click(); b.click(); }, provider);
       await request;
