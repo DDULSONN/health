@@ -9,7 +9,7 @@ import { getKstDayRangeUtc } from "@/lib/dating-open";
 import { getDatingBlockedUserIds } from "@/lib/dating-blocks";
 import { filterDatingCardsByContactBlocks } from "@/lib/dating-contact-blocks";
 import { createAdminClient } from "@/lib/supabase/server";
-import { appendEmailUnsubscribeFooter, fetchMarketingUnsubscribedUserIds } from "@/lib/marketing-email";
+import { appendEmailUnsubscribeFooter, fetchMarketingUnsubscribedUserIds, isEmailMarketingAddressUnsubscribed } from "@/lib/marketing-email";
 import { OPEN_QUICK_PASS } from "@/lib/dating-open-quick-pass";
 
 export const SWIPE_BASE_DAILY_LIMIT = 5;
@@ -692,7 +692,10 @@ export async function sendDatingEmailNotification(
     label: "오픈카드·1:1 소개팅 알림 메일을 더 이상 받고 싶지 않다면 아래 링크에서 수신거부할 수 있습니다.",
   });
 
-  return (await sendDatingEmailToAddressDetailed(to, subject, textWithFooter, { beforeSend, idempotencyKey, signal })).ok;
+  return (await sendDatingEmailToAddressDetailed(to, subject, textWithFooter, {
+    beforeSend, idempotencyKey, signal,
+    unsubscribe: { admin: adminClient, campaignKey: "dating_notifications" },
+  })).ok;
 }
 
 export type DatingEmailSendResult = {
@@ -706,6 +709,7 @@ type DatingEmailSendOptions = {
   idempotencyKey?: string;
   beforeSend?: () => Promise<boolean>;
   signal?: AbortSignal;
+  unsubscribe?: { admin: AdminClient; campaignKey: string };
 };
 
 export async function sendDatingEmailToAddress(
@@ -784,6 +788,16 @@ export async function sendDatingEmailToAddressDetailed(
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     if (options.beforeSend && !await options.beforeSend().catch(() => false))
       return { ok: false, error: "MATCH_NO_LONGER_CURRENT", retryable: false };
+    if (options.unsubscribe) {
+      try {
+        if (await isEmailMarketingAddressUnsubscribed(options.unsubscribe.admin, recipient, options.unsubscribe.campaignKey)) {
+          return { ok: false, error: "EMAIL_UNSUBSCRIBED", retryable: false };
+        }
+      } catch (error) {
+        console.error("[dating-email] address unsubscribe check failed", error instanceof Error ? error.name : (error as { code?: string })?.code);
+        return { ok: false, error: "EMAIL_UNSUBSCRIBE_CHECK_FAILED", retryable: true };
+      }
+    }
     let res: Response | null = null;
     try {
       const headers: Record<string, string> = {

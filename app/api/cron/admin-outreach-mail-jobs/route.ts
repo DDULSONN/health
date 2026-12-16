@@ -182,6 +182,7 @@ async function processJob(admin: ReturnType<typeof createAdminClient>, job: Outr
           campaignKey: job.campaign_key,
         });
         const result = await sendDatingEmailToAddressDetailed(item.email, job.subject, mailBody, {
+          unsubscribe: { admin, campaignKey: job.campaign_key },
           idempotencyKey: `outreach-job:${job.id}:${item.user_id}:${processed + start + index}`,
         }).catch(() => ({
           ok: false,

@@ -361,6 +361,7 @@ async function sendInBatches(
           campaignKey: CAMPAIGN_KEY,
         });
         const result = await sendDatingEmailToAddressDetailed(email, subject, mailBody, {
+          unsubscribe: { admin, campaignKey: CAMPAIGN_KEY },
           idempotencyKey: `one-on-one-notice:${userId}:${sentAt.slice(0, 10)}:${subject}`,
         }).catch(() => ({
           ok: false,

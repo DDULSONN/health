@@ -380,6 +380,7 @@ export async function GET(request: Request) {
       campaignKey: CAMPAIGN_KEY,
     });
     const sendResult = await sendDatingEmailToAddressDetailed(user.email, mail.subject, body, {
+      unsubscribe: { admin, campaignKey: CAMPAIGN_KEY },
       idempotencyKey: `open-card-inactivity:${card.id}:${baselineAt}`,
     });
     await logMail(admin, {

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import {
+  isEmailUnsubscribeCampaign,
+  recordEmailMarketingUnsubscribe,
   verifyEmailUnsubscribeToken,
 } from "@/lib/marketing-email";
 import { createAdminClient } from "@/lib/supabase/server";
-
-const VALID_CAMPAIGNS = new Set(["open_card_outreach", "one_on_one_outreach", "dating_notifications", "all"]);
 
 function html(message: string, status = 200) {
   return new NextResponse(
@@ -35,7 +35,11 @@ function html(message: string, status = 200) {
 </html>`,
     {
       status,
-      headers: { "Content-Type": "text/html; charset=utf-8" },
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
     }
   );
 }
@@ -55,7 +59,8 @@ export async function GET(request: Request) {
   const campaignKey = url.searchParams.get("campaign")?.trim() ?? "";
   const token = url.searchParams.get("token")?.trim() ?? "";
 
-  if (!userId || !email || !VALID_CAMPAIGNS.has(campaignKey)) {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(userId) ||
+      email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !isEmailUnsubscribeCampaign(campaignKey)) {
     return html("수신거부 링크가 올바르지 않습니다.", 400);
   }
 
@@ -63,22 +68,17 @@ export async function GET(request: Request) {
     return html("수신거부 링크가 만료되었거나 올바르지 않습니다.", 403);
   }
 
-  const admin = createAdminClient();
-  const res = await admin.from("email_marketing_unsubscribes").upsert(
-    {
-      user_id: userId,
+  try {
+    await recordEmailMarketingUnsubscribe(createAdminClient(), {
+      userId,
       email,
-      campaign_key: campaignKey,
+      campaignKey,
       source: "email_link",
-      user_agent: request.headers.get("user-agent") ?? null,
-      ip_address: getClientIp(request),
-      unsubscribed_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id,campaign_key" }
-  );
-
-  if (res.error) {
-    console.error("[GET /api/email/unsubscribe] failed", res.error);
+      userAgent: request.headers.get("user-agent"),
+      ipAddress: getClientIp(request),
+    });
+  } catch (error) {
+    console.error("[GET /api/email/unsubscribe] persistence failed", error instanceof Error ? error.name : (error as { code?: string })?.code);
     return html("수신거부 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.", 500);
   }
 

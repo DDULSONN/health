@@ -1,23 +1,8 @@
 import { NextResponse } from "next/server";
 
+import { recordEmailMarketingUnsubscribe } from "@/lib/marketing-email";
 import { ensureAllowedMutationOrigin } from "@/lib/request-origin";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
-
-const TABLE = "email_marketing_unsubscribes";
-const CAMPAIGNS_TO_CLEAR = [
-  "all",
-  "dating_registration_reminder",
-  "open_card_outreach",
-  "one_on_one_outreach",
-  "dating_notifications",
-];
-
-function isMissingTableError(error: unknown) {
-  if (!error || typeof error !== "object") return false;
-  const code = "code" in error ? String(error.code ?? "") : "";
-  const message = "message" in error ? String(error.message ?? "").toLowerCase() : "";
-  return code === "42P01" || code === "PGRST205" || message.includes(TABLE) || message.includes("schema cache");
-}
 
 function getClientIp(request: Request) {
   return (
@@ -42,17 +27,9 @@ export async function GET() {
   }
 
   const admin = createAdminClient();
-  const res = await admin
-    .from(TABLE)
-    .select("id,campaign_key,unsubscribed_at")
-    .eq("user_id", user.id)
-    .in("campaign_key", CAMPAIGNS_TO_CLEAR)
-    .order("unsubscribed_at", { ascending: false });
+  const res = await admin.rpc("get_email_marketing_unsubscribe_status", { p_user_id: user.id });
 
   if (res.error) {
-    if (isMissingTableError(res.error)) {
-      return NextResponse.json({ opted_out: false, missing_table: true });
-    }
     console.error("[GET /api/mypage/marketing-consent] failed", res.error);
     return NextResponse.json({ error: "수신 설정을 불러오지 못했습니다." }, { status: 500 });
   }
@@ -74,21 +51,16 @@ export async function POST(request: Request) {
   }
 
   const body = (await request.json().catch(() => ({}))) as { opted_out?: unknown };
-  const optedOut = body.opted_out === true;
+  if (typeof body?.opted_out !== "boolean") {
+    return NextResponse.json({ error: "변경할 수신 설정을 선택해 주세요." }, { status: 400 });
+  }
+  const optedOut = body.opted_out;
   const admin = createAdminClient();
 
   if (!optedOut) {
-    const deleteRes = await admin
-      .from(TABLE)
-      .delete()
-      .eq("user_id", user.id)
-      .in("campaign_key", CAMPAIGNS_TO_CLEAR)
-      .select("id");
+    const deleteRes = await admin.rpc("clear_email_marketing_unsubscribes", { p_user_id: user.id });
 
     if (deleteRes.error) {
-      if (isMissingTableError(deleteRes.error)) {
-        return NextResponse.json({ ok: true, opted_out: false, missing_table: true });
-      }
       console.error("[POST /api/mypage/marketing-consent] opt-in failed", deleteRes.error);
       return NextResponse.json({ error: "수신거부 해제에 실패했습니다." }, { status: 500 });
     }
@@ -96,25 +68,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, opted_out: false });
   }
 
-  const upsertRes = await admin.from(TABLE).upsert(
-    {
-      user_id: user.id,
+  try {
+    await recordEmailMarketingUnsubscribe(admin, {
+      userId: user.id,
       email: user.email ?? null,
-      campaign_key: "all",
+      campaignKey: "all",
       source: "mypage",
       reason: "user_requested",
-      user_agent: request.headers.get("user-agent") ?? null,
-      ip_address: getClientIp(request),
-      unsubscribed_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id,campaign_key" }
-  );
-
-  if (upsertRes.error) {
-    if (isMissingTableError(upsertRes.error)) {
-      return NextResponse.json({ error: "수신거부 테이블이 아직 적용되지 않았습니다." }, { status: 500 });
-    }
-    console.error("[POST /api/mypage/marketing-consent] opt-out failed", upsertRes.error);
+      userAgent: request.headers.get("user-agent"),
+      ipAddress: getClientIp(request),
+    });
+  } catch (error) {
+    console.error("[POST /api/mypage/marketing-consent] opt-out failed", error instanceof Error ? error.name : (error as { code?: string })?.code);
     return NextResponse.json({ error: "수신거부 처리에 실패했습니다." }, { status: 500 });
   }
 

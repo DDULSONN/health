@@ -603,6 +603,7 @@ export async function GET(request: Request) {
         campaignKey: CAMPAIGN_KEY,
       });
       const sendResult = await sendDatingEmailToAddressDetailed(recipient.email, recipient.subject, mailBody, {
+        unsubscribe: { admin, campaignKey: CAMPAIGN_KEY },
         idempotencyKey: `${CAMPAIGN_KEY}:${recipient.reason}:${recipient.userId}:${String(recipient.meta.card_id ?? "signup")}`,
       });
 

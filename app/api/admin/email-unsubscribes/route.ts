@@ -6,7 +6,7 @@ const TABLE = "email_marketing_unsubscribes";
 
 type UnsubscribeRow = {
   id: string;
-  user_id: string;
+  user_id: string | null;
   email: string | null;
   campaign_key: string;
   source: string | null;
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
   }
 
   const rows = (res.data ?? []) as UnsubscribeRow[];
-  const userIds = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+  const userIds = [...new Set(rows.map((row) => row.user_id).filter((id): id is string => Boolean(id)))];
   const nicknameByUserId = new Map<string, string>();
   if (userIds.length > 0) {
     const profileRes = await auth.admin.from("profiles").select("user_id,nickname").in("user_id", userIds);
@@ -74,7 +74,9 @@ export async function GET(request: Request) {
     ok: true,
     items: rows.map((row) => ({
       ...row,
-      nickname: nicknameByUserId.get(row.user_id) ?? null,
+      // The admin UI supports address-only rows through its existing string field.
+      user_id: row.user_id ?? "",
+      nickname: row.user_id ? nicknameByUserId.get(row.user_id) ?? null : null,
     })),
   });
 }

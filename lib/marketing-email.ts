@@ -2,6 +2,19 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 
 const UNSUBSCRIBE_TABLE = "email_marketing_unsubscribes";
+export const EMAIL_UNSUBSCRIBE_CAMPAIGNS = [
+  "all",
+  "open_card_outreach",
+  "one_on_one_outreach",
+  "dating_notifications",
+  "dating_registration_reminder",
+] as const;
+
+export type EmailUnsubscribeCampaign = (typeof EMAIL_UNSUBSCRIBE_CAMPAIGNS)[number];
+
+export function isEmailUnsubscribeCampaign(value: string): value is EmailUnsubscribeCampaign {
+  return EMAIL_UNSUBSCRIBE_CAMPAIGNS.some((campaign) => campaign === value);
+}
 
 type AdminClient = SupabaseClient;
 
@@ -39,6 +52,41 @@ function getTokenSecret() {
 
 function normalizeEmail(email: string | null | undefined) {
   return String(email ?? "").trim().toLowerCase();
+}
+
+export async function recordEmailMarketingUnsubscribe(admin: AdminClient, input: {
+  userId: string | null;
+  email: string | null;
+  campaignKey: EmailUnsubscribeCampaign;
+  source: "email_link" | "mypage" | "admin_request";
+  reason?: string | null;
+  userAgent?: string | null;
+  ipAddress?: string | null;
+}) {
+  const { data, error } = await admin.rpc("record_email_marketing_unsubscribe", {
+    p_user_id: input.userId,
+    p_email: normalizeEmail(input.email) || null,
+    p_campaign_key: input.campaignKey,
+    p_source: input.source,
+    p_reason: input.reason ?? null,
+    p_user_agent: input.userAgent ?? null,
+    p_ip_address: input.ipAddress ?? null,
+  });
+
+  if (error) throw error;
+  if (typeof data !== "string" || !data) throw new Error("Unsubscribe record not returned");
+  return data;
+}
+
+export async function isEmailMarketingAddressUnsubscribed(admin: AdminClient, email: string, campaignKey: string) {
+  const { data, error } = await admin.rpc("is_email_marketing_address_unsubscribed", {
+    p_email: normalizeEmail(email),
+    p_campaign_key: campaignKey,
+  });
+
+  if (error) throw error;
+  if (typeof data !== "boolean") throw new Error("Unsubscribe status not returned");
+  return data;
 }
 
 export function normalizeMarketingSubject(subject: string) {
