@@ -66,17 +66,18 @@ module.exports = { fingerprint, paymentContract, panelContract, files };
 if (require.main === module) {
   const baseline = JSON.parse(read('scripts/fixtures/one-on-one-ui-contract.json'));
   for (const [name, file] of Object.entries(files)) test('reviewed view contract: ' + name, () => {
-    // Reviewed mutual-acceptance-first layout and optional greeting/reply copy.
+    // Show available replies/greetings immediately after mutual acceptance,
+    // before the disclosure choice and its associated exchange button.
     // Payment setup/dispatch is pinned independently below; conversion tests
     // also assert prices, disabled states, included benefits and lazy guide reads.
     const expected = name === 'OneOnOneContactOffer'
-      ? 'c83a8ff362b170b6992754dba4628cd259dfdfe830a37e291035f513774eccbe'
+      ? 'eb7c6af0ac8afdcfbb99249cd9aaf6258f52ef7761a32ea7389537f865473a42'
       // Same article/children/buttons, with a visibility-only observation hook.
       // Same thumbnail URLs and action children; full photos now open in an in-page dialog.
       : name === 'OneOnOneCandidateCard' ? '92d9e722b16622dad11fe9e6c792a14ddab332b43cb4fc7c5a4c14e26d6ecdd9'
-      // Photo summaries, local deferral and one selected action subtree.
-      // Selection and server-confirmed progression run on both actual pages.
-      : name === 'OneOnOneIncomingRequests' ? '06230afe2b7326d6e34db1f1c996df4baaef6c9da9a8305895872bc745c3cfff' : baseline.functions[name];
+      // Local review navigation and deferral still render one action subtree.
+      // The incoming browser cases verify each response ID on both pages.
+      : name === 'OneOnOneIncomingRequests' ? 'b691048e9ebbb33b93d3f9772ca6defa42f92deefd1eb4998d77daa30b34f0bf' : baseline.functions[name];
     let source = read(file);
     if (name === 'OneOnOneCandidateCard') {
       // The small, read-only region notice is tested separately. Keep the

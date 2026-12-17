@@ -77,13 +77,16 @@ test('received requests show three photo summaries but only one profile with act
   assert.ok(html.includes('나중에')); assert.ok(html.includes('요청프로필0'));
   assert.doesNotMatch(html, /회원3|fixture-3|more\.png/);
   assert.ok(html.includes('받은 요청 더보기 · 7건'));
+  assert.match(html, /받은 요청 10건 중 1번째/);
+  assert.match(html, /이전 요청/);
+  assert.match(html, /다음 요청/);
 });
 
 test('inbox with missing profile data keeps the fallback without generating any response controls', () => {
   const html = render(React.createElement(Inbox, { requests: [{ id: 'one', counterparty_card: null }],
     renderRequest: () => React.createElement('p', null, '확인 불가') }));
   assert.match(html, /확인 불가/); assert.match(html, /사진 없음/);
-  assert.doesNotMatch(html, /<img|>수락<|>거절<|undefined|NaN/);
+  assert.doesNotMatch(html, /<img|>수락<|>거절<|이전 요청|다음 요청|undefined|NaN/);
   assert.equal(render(React.createElement(Inbox, { requests: [], renderRequest: () => assert.fail() })), '');
 });
 

@@ -79,6 +79,12 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
       <p className="break-words text-sm font-semibold text-neutral-900">
         {name?.trim() ? `${name.trim()}님도 매칭을 수락했어요` : "서로 매칭을 수락했어요"}
       </p>
+      {nudge?.available && nudge.replies_available !== false && nudge.sent_by_me?.reply ? <SentContactNudgeReply item={nudge.sent_by_me} /> : null}
+      {nudge?.available && nudge.received_from_other ? (
+        <div className="mt-2 rounded-lg border-l-2 border-neutral-200 bg-neutral-50 px-3 py-2">
+          <ReceivedContactNudge item={nudge.received_from_other} matchId={matchId} canMarkRead={nudge.read_receipts_available && nudge.can_mark_read} canReply={nudge.replies_available && nudge.can_reply} />
+        </div>
+      ) : null}
       <p className="mt-1 text-xs leading-5 text-neutral-600">
         {included ? "기존 플러스 혜택으로 추가 결제 없이 연락처를 교환할 수 있어요." : "교환 비용은 두 분 중 한 분만 결제하면 돼요."}
       </p>
@@ -112,12 +118,6 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
           {!showInstagramChoice ? <p className="mt-1 text-[11px] text-red-600">현재 조건에서는 인스타 공개를 사용할 수 없어요. 번호 공개에 동의할 때만 선택을 해제해 주세요.</p> : null}
         </div> : null}
       </div> : null}
-      {nudge?.available && nudge.sent_by_me?.reply ? <SentContactNudgeReply item={nudge.sent_by_me} /> : null}
-      {nudge?.available && nudge.received_from_other ? (
-        <div className="mt-3 rounded-lg border-l-2 border-neutral-200 bg-neutral-50 px-3 py-2">
-          <ReceivedContactNudge item={nudge.received_from_other} matchId={matchId} canMarkRead={nudge.read_receipts_available && nudge.can_mark_read} canReply={nudge.replies_available && nudge.can_reply} />
-        </div>
-      ) : null}
       {contactError ? <p role="alert" className="mt-2 text-xs text-red-600">{contactError}</p> : null}
       <button ref={buttonRef} type="button" disabled={processing} aria-describedby={!included ? priceDescriptionId : undefined} onClick={() => {
         if (shareInstagram && (included || !instagramAvailable || discount)) { setContactError("공개수단을 다시 확인해 주세요. 인스타 대신 번호로 자동 변경하지 않아요."); return; }
@@ -128,7 +128,7 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         trackClick();
         onExchange(matchId, discount?.offerId, useInstagram && normalized ? { mode: "instagram", instagram: normalized } : undefined);
       }}
-        className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#f0003d] px-3 py-2 text-sm font-semibold text-white hover:bg-[#d90037] disabled:opacity-50">
+        className="mt-3 inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center rounded-xl bg-[#e00039] px-3 py-3 text-base font-bold text-white hover:bg-[#c90033] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50">
         {processing ? (included ? "교환 중..." : "결제 준비 중...") : included ? "무료로 번호교환" : "연락처 교환하기"}
       </button>
       {!included ? <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2 text-xs leading-5 text-neutral-600">

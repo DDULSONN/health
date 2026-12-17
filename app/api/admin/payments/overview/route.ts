@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAdminEmail } from "@/lib/admin";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { reviewContactPayments } from "@/lib/admin-contact-payment-review";
+import { readContactCheckoutDays } from "@/lib/admin-contact-checkout";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ALLOWED_PERIODS = new Set([7, 30, 90]);
@@ -425,9 +426,10 @@ export async function GET(request: Request) {
         ? [{ product_ref_id: row.product_ref_id, match_hint: row.product_meta?.matchId, user_id: row.user_id,
           toss_order_id: row.toss_order_id, approved_at: row.approved_at, amount: row.amount }]
         : []);
-    const [review, profilesRes] = await Promise.all([
+    const [review, profilesRes, contactCheckoutDays] = await Promise.all([
       reviewContactPayments(admin, paidContacts, endMs),
       userIds.length ? admin.from("profiles").select("user_id,nickname").in("user_id", userIds) : null,
+      readContactCheckoutDays(admin, orders, endMs),
     ]);
     if (profilesRes && !profilesRes.error) {
       for (const row of (profilesRes.data ?? []) as ProfileRow[]) nicknameMap.set(row.user_id, row.nickname);
@@ -449,6 +451,7 @@ export async function GET(request: Request) {
       // approved today. No extra DB query or dependence on the selected period.
       today: buildTodaySummary(orders, endMs),
       contactReviews: review?.items ?? null,
+      contactCheckoutDays,
       summary: {
         applyCreditsPending: applyCreditsPendingRes.count ?? 0,
         paidCardsPending: paidCardsPendingRes.count ?? 0,

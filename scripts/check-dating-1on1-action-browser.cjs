@@ -73,7 +73,8 @@ async function main() {
       const page = await context.newPage(); page.setDefaultTimeout(12000);
       if (scenario === 'resilience-timeout' || scenario === 'inbox-timeout') await page.clock.install();
       const errors = [], alerts = [];
-      let posts = 0, blocked = 0, release, responseAction = '', matchingReads = 0;
+      let posts = 0, blocked = 0, release, matchingReads = 0;
+      const responses = new Map();
       let recommendationReads = 0;
       let statusReads = 0;
       let allowStatusSuccess = false;
@@ -117,10 +118,14 @@ async function main() {
         }
         if (req.method() !== 'GET') {
           assert.equal(req.method(), 'POST'); posts++;
+          await gate;
           if (incomingCase) {
-            assert.equal(url.pathname, '/api/dating/1on1/matches/incoming');
-            responseAction = scenario === 'incoming-reject' ? 'candidate_reject' : 'candidate_accept';
-            assert.deepEqual(JSON.parse(req.postData()), { action: responseAction });
+            const second = scenario === 'incoming-progress' && posts === 2;
+            const id = second ? 'more-1' : scenario === 'incoming-failure' ? 'more-0' : 'incoming';
+            const reject = second || scenario === 'incoming-reject';
+            assert.equal(url.pathname, '/api/dating/1on1/matches/' + id);
+            assert.deepEqual(JSON.parse(req.postData()), { action: reject ? 'candidate_reject' : 'candidate_accept' });
+            if (scenario !== 'incoming-failure') responses.set(id, reject ? 'candidate_rejected' : 'mutual_accepted');
           } else if (scenario === 'proposed') {
             assert.equal(url.pathname, '/api/dating/1on1/matches/proposal');
             assert.deepEqual(JSON.parse(req.postData()), { action: 'select_candidate' });
@@ -128,7 +133,6 @@ async function main() {
             assert.equal(url.pathname, '/api/dating/1on1/matches/auto');
             assert.deepEqual(JSON.parse(req.postData()), { source_card_id: profile.id, candidate_card_id: candidate.id });
           }
-          await gate;
           if (duplicateCase) {
             await route.fulfill({ status: 409, json: {
               error: '이미 진행 중인 상대예요. 기존 매칭은 그대로 유지돼요.',
@@ -197,8 +201,9 @@ async function main() {
             if (posts && scenario === 'read-failure') { await route.fulfill({ status: 503, json: { error: '로컬 목록 조회 실패' } }); return; }
             body = { items: [
             ...(scenario === 'incoming-none' || (['inbox-revisit', 'inbox-bfcache', 'inbox-tab-return'].includes(scenario) && !incomingArrived) ? [] : [match('incoming', 'candidate',
-              posts && incomingCase && scenario !== 'incoming-failure' ? (responseAction === 'candidate_accept' ? 'mutual_accepted' : 'candidate_rejected') : 'source_selected', '요청한회원')]),
-            ...(['incoming-many', 'incoming-progress'].includes(scenario) ? Array.from({ length: 8 }, (_, i) => match('more-' + i, 'candidate', 'source_selected', '추가요청회원' + i)) : []),
+              responses.get('incoming') ?? 'source_selected', '요청한회원')]),
+            ...(['incoming-many', 'incoming-progress', 'incoming-failure'].includes(scenario) ? Array.from({ length: 8 }, (_, i) =>
+              match('more-' + i, 'candidate', responses.get('more-' + i) ?? 'source_selected', '추가요청회원' + i)) : []),
             match('waiting', 'source', 'source_selected', '기다리는회원'),
             match('complete', 'source', 'mutual_accepted', '교환완료회원', 'approved'),
             ...(scenario === 'proposed' ? [match('proposal', 'source', posts ? 'source_selected' : 'proposed', candidate.name)] : []),
@@ -493,6 +498,8 @@ async function main() {
             const tiles = inbox.locator('button[aria-current]');
             const details = inbox.getByRole('group', { name: /상세 프로필/ });
             const later = inbox.getByRole('button', { name: '나중에', exact: true });
+            const previous = inbox.getByRole('button', { name: '이전 요청', exact: true });
+            const next = inbox.getByRole('button', { name: '다음 요청', exact: true });
             if (scenario === 'incoming-many') {
               assert.equal(await tiles.count(), 3);
               assert.equal(await tiles.locator('img').count(), 3);
@@ -504,6 +511,17 @@ async function main() {
                 await page.evaluate(() => window.scrollBy(0, -120));
                 await page.screenshot({ path: path.join(output, `${surface}-incoming-mobile.png`) });
               }
+              assert.equal(await previous.isDisabled(), true);
+              assert.ok((await next.boundingBox()).height >= 44);
+              await tiles.nth(2).click();
+              const anchor = (await details.boundingBox()).y;
+              await next.click();
+              assert.match(await details.innerText(), /추가요청회원2/);
+              assert.ok(await details.evaluate(el => el === document.activeElement));
+              assert.ok(Math.abs((await details.boundingBox()).y - anchor) <= 1, 'opening a new thumbnail row keeps the profile in place');
+              assert.equal(await tiles.nth(3).getAttribute('aria-current'), 'true');
+              await previous.click();
+              assert.match(await details.innerText(), /추가요청회원1/);
               await inbox.getByRole('button', { name: /받은 요청 더보기/ }).click();
               assert.equal(await tiles.count(), 6);
               await inbox.getByRole('button', { name: /받은 요청 더보기/ }).click();
@@ -511,11 +529,15 @@ async function main() {
               assert.equal(await inbox.getByRole('button', { name: /받은 요청 더보기/ }).count(), 0);
               await tiles.last().press('Enter');
               assert.match(await details.innerText(), /추가요청회원7/);
+              assert.equal(await next.isDisabled(), true);
+              await inbox.getByRole('button', { name: '목록으로' }).click();
+              assert.ok(await tiles.last().evaluate(el => el === document.activeElement), 'return to the selected tile, not the first row');
+              await tiles.last().press('Enter');
               assert.ok(await details.evaluate(el => el === document.activeElement));
               await later.click();
               assert.equal(await tiles.count(), 9);
               assert.match(await details.innerText(), /요청한회원/);
-              await tiles.last().click();
+              await inbox.getByRole('button', { name: '나중에 볼 요청 1건 보기' }).click();
               assert.match(await details.innerText(), /추가요청회원7/);
               assert.equal(await inbox.getByRole('button', { name: '수락', exact: true }).count(), 1);
             } else if (!['incoming-missing-profile', 'incoming-other-error'].includes(scenario)) {
@@ -523,9 +545,17 @@ async function main() {
                 await tiles.nth(1).click(); await later.click();
                 assert.match(await details.innerText(), /추가요청회원1/);
                 await tiles.first().click();
+              } else if (scenario === 'incoming-failure') {
+                await next.click();
+                assert.match(await details.innerText(), /추가요청회원0/);
               } else if (scenario === 'incoming-accept') {
                 await later.click();
                 assert.equal(await details.count(), 0);
+                const resume = inbox.getByRole('button', { name: '미룬 요청 1건 다시 보기' });
+                assert.ok(await resume.evaluate(el => el === document.activeElement));
+                await resume.click();
+                assert.ok(await details.evaluate(el => el === document.activeElement));
+                await later.click();
                 await tiles.first().click();
               }
               assert.equal(posts, 0, 'review and defer never send a response');
@@ -535,6 +565,10 @@ async function main() {
               assert.equal(await busy.isDisabled(), true);
               assert.equal(await later.isDisabled(), true);
               assert.equal(await tiles.first().isDisabled(), true);
+              if (scenario === 'incoming-progress') {
+                assert.equal(await next.isDisabled(), true);
+                assert.equal(await inbox.getByRole('button', { name: '나중에 볼 요청 1건 보기' }).isDisabled(), true);
+              }
               assert.equal(await inbox.getByRole('button', { name: '거절', exact: true }).isDisabled(), true);
               // A synthetic second click must still be ignored while the real request is in flight.
               await busy.evaluate(el => el.click()); assert.equal(posts, 1);
@@ -544,16 +578,23 @@ async function main() {
                 assert.equal(await tiles.count(), 3);
                 assert.match(await shortcut.innerText(), /8건/);
                 assert.equal(await inbox.getByRole('button', { name: '수락', exact: true }).count(), 1);
+                assert.equal(posts, 1, 'advancing after success does not submit another decision');
+                assert.ok(await details.evaluate(el => el === document.activeElement));
+                await inbox.getByRole('button', { name: '거절', exact: true }).click();
+                await inbox.getByRole('group', { name: '추가요청회원2 상세 프로필' }).waitFor();
+                assert.match(await shortcut.innerText(), /7건/);
               } else if (scenario === 'incoming-failure') {
                 await inbox.getByRole('button', { name: '수락', exact: true }).waitFor();
                 assert.equal(alerts.length, 1);
                 assert.equal(await shortcut.getAttribute('aria-expanded'), 'true');
+                assert.match(await details.innerText(), /추가요청회원0/, 'failed action keeps the same profile ready for retry');
+                assert.equal(await next.isEnabled(), true);
               } else {
                 await inbox.waitFor({ state: 'hidden' });
               }
             }
           }
-          assert.equal(posts, ['incoming-accept', 'incoming-reject', 'incoming-failure', 'incoming-progress'].includes(scenario) ? 1 : 0);
+          assert.equal(posts, scenario === 'incoming-progress' ? 2 : ['incoming-accept', 'incoming-reject', 'incoming-failure'].includes(scenario) ? 1 : 0);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'inbox fits mobile width');
           assert.equal(blocked, 0); assert.deepEqual(errors, []);
           console.log(`PASS ${surface} ${width}px ${scenario}`); passed++;

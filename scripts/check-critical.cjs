@@ -107,6 +107,8 @@ const unitFiles = [
   'check-account-recovery.cjs',
   'check-account-recovery-safety.cjs',
   'check-contact-payment-conversion.cjs',
+  'check-contact-checkout-events.cjs',
+  'check-payment-today.cjs',
   'check-contact-checkout-integration.cjs',
   'check-private-contact.cjs',
   'check-private-contact-client.cjs',

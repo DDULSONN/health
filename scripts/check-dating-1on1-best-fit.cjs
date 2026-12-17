@@ -88,6 +88,18 @@ test('individual replacement widens nearby age and regional distance independent
     ['near', 'farther', 'farther-older', 'near-large-gap']);
 });
 
+test('individual reply bonus follows fit, exposure and newcomer priority', () => {
+  const now = Date.parse('2026-12-01T00:00:00Z');
+  const newcomer = candidate('new', { created_at: new Date(now - 3600000).toISOString() });
+  const reply = candidate('reply', { recently_responded: true });
+  const quiet = candidate('quiet', { created_at: '2026-11-20T00:00:00Z' });
+  const prior = candidate('prior', { recently_responded: true });
+  const farther = candidate('farther', { recently_responded: true, region: '부산 해운대구' });
+  const rows = [farther, prior, quiet, reply, newcomer];
+  assert.deepEqual(ids(rankReplacement(source, rows, empty, members([prior]), undefined, now)),
+    ['new', 'reply', 'quiet', 'prior', 'farther']);
+});
+
 test('seen profiles with comparable fit rotate the least recently exposed before exact distance and creation', () => {
   const closestRecent = candidate('closest-recent', { region: '서울 마포구', created_at: '2026-11-23T06:00:00.000Z' });
   const slightlyFartherOld = candidate('slightly-farther-old', { region: '서울 서초구', created_at: '2025-12-01T00:00:00.000Z' });

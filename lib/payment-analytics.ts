@@ -13,8 +13,13 @@ function sendEvent(eventName: string, params: Record<string, unknown>) {
   if (typeof window === "undefined") return false;
   const gtag = (window as GtagWindow).gtag;
   if (typeof gtag !== "function") return false;
-  gtag("event", eventName, params);
-  return true;
+  try {
+    gtag("event", eventName, params);
+    return true;
+  } catch {
+    // Third-party analytics (including a blocked script stub) cannot stop navigation.
+    return false;
+  }
 }
 
 function getAnalyticsSessionId() {

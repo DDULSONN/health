@@ -8,6 +8,7 @@ import { PAID_REGISTRATION_MANAGE_HREF } from "@/lib/paid-registration-status";
 import { useSearchParams } from "next/navigation";
 import { pickLoveFortuneFaceAsset } from "@/lib/love-fortune-face-assets";
 import { trackPurchaseCompleted } from "@/lib/payment-analytics";
+import { observeContactCheckout } from "@/lib/contact-checkout-client";
 import { normalizeDatingApplyReturn } from "@/lib/dating-apply-return";
 import { oneOnOneMatchHref } from "@/lib/dating-1on1-match-navigation";
 
@@ -601,6 +602,9 @@ function PaymentSuccessContent() {
 
     let cancelled = false;
     queueMicrotask(async () => {
+      if (!cancelled && searchParams.get("productType") === "one_on_one_contact_exchange") {
+        void observeContactCheckout(orderId, "auth_return");
+      }
       try {
         for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
           try {

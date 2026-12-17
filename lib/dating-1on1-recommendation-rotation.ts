@@ -1,7 +1,7 @@
 import { getRegionDistanceMeta } from "@/lib/region-distance";
 import { inRefreshAgeRange, type CandidateAgeRange } from "@/lib/dating-1on1-candidate-view";
 import {
-  isCandidateInSourceAgeRange, isRecentlyHandledCandidate, sortCandidatesForSource,
+  isCandidateInSourceAgeRange, isRecentlyHandledCandidate, isRecentRecommendationProfile, sortCandidatesForSource,
   type ObservedCandidate, type RecommendationCandidate,
 } from "@/lib/dating-1on1-recommendations";
 
@@ -56,6 +56,7 @@ export function rotateRecommendationPage<T extends RecommendationCandidate>(
       near: km != null && km <= 90 && gap <= 6,
       suitable: km != null && ((km <= 180 && ageMatch) || (km <= 90 && gap <= 6)),
       regionalComparable: km != null && km <= 180 && (ageMatch || gap <= 3 || (km <= 90 && gap <= 6)),
+      newcomer: isRecentRecommendationProfile(c, at),
       fresh: !lastSeen.has(c.id) && !context.handled.has(c.id) && !isRecentlyHandledCandidate(c, at),
     }] as const;
   }));
@@ -68,7 +69,8 @@ export function rotateRecommendationPage<T extends RecommendationCandidate>(
   const ranks = (c: T) => {
     const m = meta(c);
     return [m.km == null ? 1 : 0, m.ageMatch ? 0 : Math.max(1, Math.ceil(m.gap / 3)), m.band,
-      lastSeen.get(c.id) ?? 0, m.fresh ? m.km ?? Infinity : 0, tieOrder.get(c.id)!];
+      lastSeen.get(c.id) ?? 0, m.fresh ? m.km ?? Infinity : 0,
+      m.fresh && m.newcomer ? 0 : 1, tieOrder.get(c.id)!];
   };
   const fair = (rows: T[]) => rows.sort((a, b) => {
     const x = ranks(a), y = ranks(b);

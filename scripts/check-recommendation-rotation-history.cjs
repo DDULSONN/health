@@ -78,6 +78,27 @@ function run(source, pool, rounds = 30) {
   }
   return output;
 }
+test('unseen local arrivals lead equal-distance responders, while earlier deliveries stay behind even inactive peers', () => {
+  const source = card('source', { sex: 'male' });
+  const active = { recently_responded: true, last_active_at: new Date(now - 5000).toISOString() };
+  const responders = Array.from({ length: 11 }, (_, i) => card('active-' + i, active));
+  const inactive = card('quiet');
+  const newcomer = card('new', { created_at: new Date(now - 1000).toISOString() });
+  const repeat = card('repeat', { ...active, created_at: new Date(now - 9000).toISOString() });
+  const prior = { recommendations: [card('prior')], extraRecommendations: [] };
+  const ctx = context([]);
+  ctx.recentPages = [{ at: now - 4000, ids: [repeat.id] }];
+  const pool = [repeat, inactive, ...responders, newcomer, ...all(prior)];
+  const next = pages.nextRecommendationPage(source, pool, prior, new Date(now).toISOString(), now, ctx);
+  assert.equal(next.recommendations[0].id, newcomer.id);
+  assert.ok(ids(next).includes(inactive.id));
+  assert.ok(!ids(next).includes(repeat.id));
+  const saved = { refreshed_at: new Date(now).toISOString(), main_candidate_ids: next.recommendations.map(c => c.id),
+    extra_candidate_ids: next.extraRecommendations.map(c => c.id) };
+  const changed = pool.map(c => ({ ...c, recently_responded: !c.recently_responded }));
+  assert.deepEqual(ids(pages.restoreRecommendationPage(source, changed, saved, now + 1, ctx)), ids(next));
+});
+
 for (const sex of ['male', 'female']) for (const size of [13, 20, 26, 40, 60, 130]) {
   test(`30 consecutive persisted refreshes cover all compatible locals (${sex}/${size})`, () => {
     const source = card('source', { sex });

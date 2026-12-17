@@ -1,5 +1,5 @@
 import {
-  canFeatureOneOnOneExchange, groupContactPresentation, ONE_ON_ONE_NEXT_STEPS_PREVIEW_COUNT,
+  canFeatureOneOnOneExchange, contactPresentation, groupContactPresentation, ONE_ON_ONE_NEXT_STEPS_PREVIEW_COUNT,
   prioritizeFeaturedContact, type ContactPresentationMatch,
 } from "./dating-1on1-contact-presentation";
 import { oneOnOneNextStep } from "./dating-1on1-match-navigation";
@@ -21,15 +21,19 @@ export function getOneOnOneMobileAction(
   const { current } = groupContactPresentation(matches, now);
   // Match the initial NextSteps view, including its featured row. Never advertise
   // a final-accept action buried behind the "more" control.
-  const { ordered } = prioritizeFeaturedContact(
+  const { featured, ordered } = prioritizeFeaturedContact(
     current.filter(match => match.counterparty_card && oneOnOneNextStep(match)),
     contactOfferAvailable ? canFeatureOneOnOneExchange : undefined,
   );
+  const received = featured && contactPresentation(featured).received;
+  if (received) {
+    return { kind: "next", label: received === "reply" ? "답장이 왔어요" : "인사가 왔어요", cta: "연락처 교환 안내" } as const;
+  }
   const nextStepsPreview = ordered.slice(0, ONE_ON_ONE_NEXT_STEPS_PREVIEW_COUNT);
   if (nextStepsPreview.some(match => match.role === "source" && match.state === "candidate_accepted")) {
     return { kind: "next", label: "상대가 수락했어요", cta: "수락 여부 확인" } as const;
   }
-  if (contactOfferAvailable && nextStepsPreview.some(canFeatureOneOnOneExchange)) {
+  if (featured) {
     return { kind: "next", label: "서로 수락했어요", cta: "교환 안내 보기" } as const;
   }
   const exchangedMatch = current.slice(0, ONE_ON_ONE_HOME_VISIBLE_MATCHES).find(match =>

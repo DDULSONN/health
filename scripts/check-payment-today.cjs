@@ -54,9 +54,9 @@ function loadApi(orders = [], { userId = "admin-test", queryError = false, match
   const loadedModule = { exports: {} };
   const resolve = (name) => {
     if (name === "@/lib/admin") return { isAdminEmail: () => false };
-    if (name === "@/lib/admin-contact-payment-review") {
+    if (name === "@/lib/admin-contact-payment-review" || name === "@/lib/admin-contact-checkout") {
       const helper = {};
-      new Function("exports",transpile(fs.readFileSync(path.join(root,"lib/admin-contact-payment-review.ts"),"utf8")))(helper);
+      new Function("exports",transpile(fs.readFileSync(path.join(root,name.slice(2)+".ts"),"utf8")))(helper);
       return helper;
     }
     if (name === "@/lib/supabase/server") return {

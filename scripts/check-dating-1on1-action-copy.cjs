@@ -33,6 +33,25 @@ test('mobile next action prefers incoming, then final accept, then ordinary mutu
   assert.equal(getOneOnOneMobileAction(0, [mutual, final], true, mobileNow).cta, '수락 여부 확인');
   assert.equal(getOneOnOneMobileAction(0, [mutual], true, mobileNow).cta, '교환 안내 보기');
 });
+test('mobile exchange shortcut identifies only real partner activity on the featured match', () => {
+  const final = { ...mutual, role: 'source', state: 'candidate_accepted', id: 'final' };
+  const created_at = '2026-11-22T09:00:00Z';
+  const reply = { created_at, preset_key: 'available_this_week' };
+  const make = fields => ({ ...mutual, id: 'older', source_final_responded_at: '2026-11-21T09:00:00Z',
+    contact_nudge: { available: true, replies_available: true, ...fields } });
+  const greeting = make({ received_from_other: { created_at } });
+  const replied = make({ sent_by_me: { reply } });
+  for (const [item, label] of [[greeting, '인사가 왔어요'], [replied, '답장이 왔어요']]) {
+    assert.deepEqual(getOneOnOneMobileAction(0, [final, mutual, item], true, mobileNow),
+      { kind: 'next', label, cta: '연락처 교환 안내' });
+    assert.equal(getOneOnOneMobileAction(1, [item], true, mobileNow).kind, 'incoming');
+    assert.equal(getOneOnOneMobileAction(0, [item], false, mobileNow), null);
+  }
+  for (const item of [make({ sent_by_me: { created_at, read_at: created_at } }),
+    make({ replies_available: false, sent_by_me: { reply } }), make({ available: false, received_from_other: { created_at } })]) {
+    assert.equal(getOneOnOneMobileAction(0, [final, item], true, mobileNow).cta, '수락 여부 확인');
+  }
+});
 test('mobile next action describes a visible preview row, not a final-accept item behind more', () => {
   const final = { ...mutual, id: 'final', role: 'source', state: 'candidate_accepted', contact_exchange_status: 'none' };
   const exchanges = [1, 2, 3].map(index => ({ ...mutual, id: 'exchange-' + index }));

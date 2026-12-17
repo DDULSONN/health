@@ -32,7 +32,7 @@ async function main() {
       page.setDefaultTimeout(8000);
       const stamp = new Date().toISOString();
       const previous = new Date(Date.now() - 60000).toISOString();
-      const writes = [], remote = [], errors = [];
+      const writes = [], remote = [], errors = [], observed = [];
       let stage = 'recommendation';
       let authoritativeAccept = false;
       let incomingReads = 0;
@@ -73,6 +73,10 @@ async function main() {
       await context.route('**/*', async route => {
         const req = route.request(), url = new URL(req.url());
         if (url.origin !== fixture.origin) { remote.push(url.origin); return route.abort(); }
+        if (url.pathname === '/api/analytics/contact-checkout') {
+          observed.push(req.postDataJSON());
+          return route.fulfill({ status: 503 });
+        }
         if (url.pathname === checkout) return route.fulfill({ contentType: 'text/html; charset=utf-8',
           body: '<!doctype html><html lang="ko"><meta charset="utf-8"><main><h1>테스트 주문 확인</h1><p>18,000원</p></main></html>' });
         if (req.method() !== 'GET' && !url.pathname.startsWith('/api/analytics/')) {
@@ -84,7 +88,7 @@ async function main() {
           }
           if (url.pathname === '/api/payments/toss/create' && stage === 'mutual') {
             stage = 'payment_pending';
-            return route.fulfill({ json: { ok: true, amount: 18000, checkoutUrl: checkout } });
+            return route.fulfill({ json: { ok: true, amount: 18000, orderId: 'fixture_order', checkoutUrl: checkout } });
           }
           if (url.pathname === `/api/dating/1on1/matches/${incomingId}` && body.action === 'candidate_accept' && stage === 'receiving') {
             if (!authoritativeAccept) return route.fulfill({ json: { ok: true } });
@@ -181,6 +185,8 @@ async function main() {
         await pay.click();
         await reviewRequested;
         await page.waitForURL(fixture.origin + checkout);
+        assert.ok(observed.some(o => o.stage === 'redirect_requested' && o.orderId === 'fixture_order'));
+        assert.ok(observed.every(o => ['redirect_requested', 'page_left'].includes(o.stage)));
         assert.deepEqual(writes[1], { method: 'POST', path: '/api/payments/toss/create',
           body: { productType: 'one_on_one_contact_exchange', matchId } });
         assert.equal(await page.getByText(phone, { exact: true }).count(), 0);

@@ -2018,6 +2018,95 @@ test('meaningful site activity uses the existing profile query and cannot overri
   assert.ok(allCandidates(body).every(c => !Object.hasOwn(c, 'last_meaningful_activity_at')));
 });
 
+test('response bonus: an acceptance and a refusal help equally; passive requests and outgoing volume do not', async () => {
+  const tables = activeFixture(20);
+  const baseline = await runApi(tables, { atTime: now });
+  const order = result => ids(allCandidates(result.body));
+  const recent = new Date(now - day).toISOString();
+  const reply = pair({ source_user_id: 'another', source_card_id: 'other', source_selected_at: recent,
+    candidate_user_id: 'user-c11', candidate_card_id: 'c11', state: 'mutual_accepted', candidate_responded_at: recent });
+  tables.dating_1on1_match_proposals = [reply];
+  const accepted = await runApi(tables, { atTime: now });
+  assert.ok(order(accepted).indexOf('c11') < order(baseline).indexOf('c11'), 'same active tier and fixed daily draw');
+  assert.equal(accepted.calls.length, baseline.calls.length);
+  assert.doesNotMatch(JSON.stringify(accepted.body), /recently_responded|candidate_responded_at|last_active_at|mutual_accepted/);
+  reply.state = 'candidate_rejected';
+  tables.dating_1on1_match_proposals.push({ ...reply, id: 'second-reply' });
+  assert.deepEqual(order(await runApi(tables, { atTime: now })), order(accepted));
+  tables.dating_1on1_match_proposals = Array.from({ length: 20 }, (_, i) => pair({
+    id: 'request-' + i, source_user_id: 'user-c11', source_card_id: 'c11', source_selected_at: recent,
+    candidate_user_id: 'user-c10', candidate_card_id: 'c10',
+  }));
+  for (const at of [now - 7 * day - 1, now + 1]) tables.dating_1on1_match_proposals.push({
+    ...reply, id: 'ignored-' + at, candidate_responded_at: new Date(at).toISOString(),
+  });
+  assert.deepEqual(order(await runApi(tables, { atTime: now })), order(baseline));
+});
+
+test('response bonus: a failed later batch discards the earlier hint without removing eligible people', async () => {
+  const tables = activeFixture(201), recent = new Date(now - day).toISOString();
+  const baseline = await runApi(tables, { atTime: now });
+  const target = allCandidates(baseline.body)[1];
+  tables.dating_1on1_match_proposals.push(pair({ source_user_id: 'another', source_card_id: 'other',
+    candidate_user_id: target.user_id, candidate_card_id: target.id, state: 'candidate_rejected', candidate_responded_at: recent }));
+  let reads = 0;
+  const degraded = await runApi(tables, { atTime: now, intercept: q =>
+    q.fields.includes('candidate_responded_at') && ++reads === 2 ? { data: null, error: { code: '57014' } } : null });
+  assert.equal(reads, 2);
+  assert.equal(degraded.response.status, 200);
+  assert.deepEqual(degraded.body, baseline.body);
+});
+
+test('response bonus: paid status does not gate the draw, and equal-fit peers still rotate', () => {
+  for (const plus of [false, true]) {
+    const active = { last_active_at: new Date(now - day).toISOString(),
+      plus_expires_at: plus ? new Date(now + day).toISOString() : null };
+    const peer = card('sender', active), responder = card('responder', active);
+    const draw = (seed, replied) => rules.sortCandidatesForSource(source,
+      [peer, { ...responder, recently_responded: replied }], String(seed), now)[0].id === responder.id;
+    let gained = 0, otherWins = 0;
+    for (let i = 0; i < 128; i++) {
+      if (!draw(i, false) && draw(i, true)) gained++;
+      if (!draw(i, true)) otherWins++;
+    }
+    assert.ok(gained > 0 && otherWins > 0);
+  }
+});
+
+test('daily ranking uses earlier page and swap receipts across main and extras without inventing actual views', async () => {
+  const tables = fixture(30);
+  const before = await runApi(tables, { atTime: now });
+  const previous = allCandidates(before.body);
+  const prior = new Date(now - day).toISOString();
+  tables.dating_1on1_recommendation_pages = [];
+  tables.dating_1on1_recommendation_page_history = [{ user_id: 'user-source', refreshed_at: prior,
+    main_candidate_ids: ids(previous.slice(0, 10)), extra_candidate_ids: [previous[10].id] }];
+  tables[SWAPS] = [{ user_id: 'user-source', generation_key: 'old', created_at: prior,
+    from_candidate_card_id: previous[11].id, to_candidate_card_id: 'old-revision', to_candidate_user_id: previous[12].user_id }];
+  const after = await runApi(tables, { atTime: now });
+  const next = allCandidates(after.body);
+  assert.equal(next.length, 13);
+  assert.ok(next.every(c => !ids(previous).includes(c.id)));
+  assert.equal(after.body.items[0].single_refresh_candidate_ids, undefined);
+  assert.equal(after.body.items[0].new_candidate_notice, null);
+  assert.equal(after.body.items[0].refresh_remaining, before.body.items[0].refresh_remaining);
+  assert.ok(noWrites(after.calls));
+  tables.dating_1on1_recommendation_page_history.push({ user_id: 'user-source', refreshed_at: new Date(now - 1).toISOString(),
+    main_candidate_ids: ids(next.slice(0, 10)), extra_candidate_ids: ids(next.slice(10)) });
+  assert.deepEqual(ids(allCandidates((await runApi(tables, { atTime: now })).body)), ids(next), 'same generation is stable');
+});
+
+test('daily ranking leaves equally suitable unseen people ahead of active repeats even on a sparse regional page', () => {
+  const local = card('local');
+  const regulars = Array.from({ length: 20 }, (_, i) => card('old-' + i, { region: '부산',
+    recently_responded: true, last_active_at: new Date(now - day).toISOString() }));
+  const quiet = card('quiet', { region: '부산' });
+  const sorted = rules.sortCandidatesForSource(source, [local, ...regulars, quiet], 'day', now);
+  const selected = rules.takeObservedRecommendations(source, sorted, 10, new Set(ids(regulars)), new Set(), new Set(), now);
+  assert.equal(selected.length, 10);
+  assert.deepEqual(ids(selected.slice(0, 2)), ['local', 'quiet']);
+});
+
 test('missing optional activity column falls back without dropping ban protection', async () => {
   const tables = fixture(10); tables.profiles[1].is_banned = true;
   const res = await runApi(tables, { intercept: q => q.fields.includes('last_meaningful_activity_at')

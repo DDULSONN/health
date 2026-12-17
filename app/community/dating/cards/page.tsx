@@ -48,6 +48,7 @@ import { createClient } from "@/lib/supabase/client";
 import { createLatestRequest } from "@/lib/latest-request";
 import { createViewerSessionRecovery, VIEWER_SESSION_ERROR } from "@/lib/viewer-session-recovery";
 import { trackCheckoutStarted } from "@/lib/payment-analytics";
+import { observeContactRedirect } from "@/lib/contact-checkout-client";
 import { readDatingJson } from "@/lib/dating-read-json";
 import { canOfferOneOnOneContact, normalizeOneOnOneMatchId, oneOnOneMatchHref } from "@/lib/dating-1on1-match-navigation";
 import DatingPlusOffers from "@/components/dating/DatingPlusOffers";
@@ -2816,6 +2817,7 @@ function OpenCardsContent() {
           error?: string;
           message?: string;
           checkoutUrl?: string;
+          orderId?: string;
           fulfilledWithoutPayment?: boolean;
           amount?: number;
         };
@@ -2838,6 +2840,7 @@ function OpenCardsContent() {
           itemName: "1:1 번호 교환",
           amount: body.amount ?? ONE_ON_ONE_CONTACT_PRICE_KRW,
         });
+        if (body.orderId) observeContactRedirect(body.orderId);
         window.location.href = body.checkoutUrl;
       } catch (error) {
         alert(error instanceof Error ? error.message : withPaymentCardNotice("번호 교환 결제를 시작하지 못했습니다."));

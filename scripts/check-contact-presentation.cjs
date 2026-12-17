@@ -20,6 +20,11 @@ function load(file, deps = {}) {
 }
 const { groupContactPresentation: group, contactPresentationTime: time } = load('lib/dating-1on1-contact-presentation.ts');
 const List = load('components/dating/OneOnOneContactList.tsx').default;
+const Steps = load('components/dating/OneOnOneNextSteps.tsx', { 'next/link': { default: 'a' } }).default;
+const Offer = load('components/dating/OneOnOneContactOffer.tsx', {
+  '@/components/dating/ContactCarePanel': { default: () => null },
+  '@/lib/use-contact-payment-tracking': { useContactPaymentTracking: () => ({ buttonRef: null, trackClick: assert.fail }) },
+}).default;
 const NOW = Date.parse('2026-10-20T12:00:00Z'), DAY = 86400000;
 const date = age => new Date(NOW - age * DAY).toISOString();
 const match = (id, age, patch = {}) => ({ id, role: 'source', state: 'mutual_accepted', contact_exchange_status: 'none',
@@ -44,6 +49,60 @@ test('only genuine received available messages bring an old unpaid match forward
   const { current, older } = group(input, NOW);
   assert.deepEqual(current.map(x => x.id), ['new-message', 'recent-accept']);
   assert.deepEqual(new Set(older.map(x => x.id)), new Set(['own-message', 'unavailable-message', 'stale-message']));
+});
+
+test('received activity beats newer plain matches before pagination on home and My Page, without duplicating focused checkout', () => {
+  const make = (index, age, contact_nudge) => match(`00000000-0000-4000-8000-00000000000${index}`, age,
+    { counterparty_card: { name: `회원${index}` }, contact_nudge });
+  const greeting = { created_at: date(3), message_text: '안녕하세요!' };
+  const reply = { created_at: date(2), preset_key: 'happy_to_talk', message_text: '좋아요, 연락 나눠봐요.' };
+  const replied = make(4, 10, { available: true, replies_available: true, sent_by_me: { ...greeting, reply } });
+  const greeted = make(5, 5, { available: true, received_from_other: greeting });
+  const matches = Object.freeze([make(1, 0), make(2, 1), make(3, 1), greeted, replied]);
+  const renderContact = item => React.createElement(Offer, { matchId: item.id, name: item.counterparty_card.name,
+    nudge: item.contact_nudge, included: false, processing: false, onExchange: assert.fail, onNudge: assert.fail });
+  const view = props => render(React.createElement(Steps, { matches, renderContact, presentationNow: NOW, ...props }));
+  for (const homePreview of [true, false]) {
+    const html = view({ homePreview });
+    assert.match(html, /회원4.*받은 답장.*회원5.*받은 인사.*회원1/);
+    assert.doesNotMatch(html, /회원2|회원3/);
+    assert.equal(html.split(reply.message_text).length - 1, 1);
+    assert.ok(html.indexOf(reply.message_text) < html.indexOf('공개 방식:'));
+    assert.ok(html.indexOf('공개 방식:') < html.indexOf('연락처 교환하기'));
+    assert.equal(html.split('연락처 교환하기').length - 1, homePreview ? 1 : 3);
+    assert.equal(html.split(greeting.message_text).length - 1, homePreview ? 1 : 2);
+  }
+  const focused = view({ homePreview: true, focusedMatchId: greeted.id });
+  assert.doesNotMatch(focused, /연락처 교환하기|[\d,]+원/);
+  assert.ok(focused.includes(`matchId=${greeted.id}#selected-one-on-one-match`));
+});
+
+test('a decline in either direction stays readable without exchange promotion, even alongside a greeting', () => {
+  const reply = { created_at: date(0), preset_key: 'not_right_now' };
+  const received = { created_at: date(1) };
+  for (const contact_nudge of [
+    { received_from_other: received, sent_by_me: { reply } },
+    { received_from_other: { ...received, reply } },
+  ]) {
+    const paused = match('paused', 14, { counterparty_card: { name: '상대' },
+      contact_nudge: { available: true, replies_available: true, ...contact_nudge } });
+    assert.deepEqual(group([paused, match('plain', 2)], NOW).current.map(m => m.id), ['plain', 'paused']);
+    for (const homePreview of [true, false]) {
+      const html = render(React.createElement(Steps, { matches: [paused], presentationNow: NOW, renderContact: assert.fail, homePreview }));
+      assert.match(html, /답장 확인/);
+      assert.doesNotMatch(html, /받은 인사|받은 답장|교환 대기/);
+    }
+  }
+});
+
+test('unavailable replies neither advertise interest nor leak into the exchange form', () => {
+  const reply = { created_at: date(0), preset_key: 'happy_to_talk', message_text: '숨긴 답장' };
+  const nudge = { available: true, replies_available: false, sent_by_me: { message_text: '내 인사', reply } };
+  const hidden = match('hidden', 3, { contact_nudge: nudge });
+  assert.deepEqual(group([hidden, match('plain', 1)], NOW).current.map(m => m.id), ['plain', 'hidden']);
+  const html = render(React.createElement(Offer, { matchId: hidden.id, nudge, included: true, processing: false }));
+  assert.doesNotMatch(html, /숨긴 답장|상대의 답장/);
+  assert.match(html, /무료로 번호교환/);
 });
 
 test('seven-day boundary is exact and no item is lost or duplicated', () => {

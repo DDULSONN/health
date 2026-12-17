@@ -24,10 +24,15 @@ const root=path.resolve(__dirname,'..');
   try{
     for(const mode of ['failed','success','recover','missing']){
       const context=await browser.newContext({viewport:{width:360,height:800}}),page=await context.newPage();
-      const calls=[],errors=[];page.on('pageerror',e=>errors.push(e.message));
+      const calls=[],errors=[],observed=[];page.on('pageerror',e=>errors.push(e.message));
       await context.route('**/*',async route=>{
         const request=route.request(),url=new URL(request.url());
         if(url.origin!==origin){await route.abort();throw Error('External request blocked: '+url.origin);}
+        if(url.pathname==='/api/analytics/contact-checkout'){
+          observed.push(request.postDataJSON());
+          assert.ok(!request.headers().referer?.includes('paymentKey'));
+          return route.fulfill({status:503});
+        }
         if(url.pathname==='/api/payments/toss/confirm'){
           const body=request.postDataJSON();calls.push(body);
           await new Promise(resolve=>setTimeout(resolve,180));
@@ -37,7 +42,7 @@ const root=path.resolve(__dirname,'..');
         if(url.pathname.startsWith('/api/'))throw Error('Unexpected API '+url.pathname);
         await route.continue();
       });
-      await page.goto(origin+(mode==='missing'?'/':'/?paymentKey=synthetic&orderId=synthetic_order&amount=18000'));
+      await page.goto(origin+(mode==='missing'?'/':'/?paymentKey=synthetic&orderId=synthetic_order&amount=18000&productType=one_on_one_contact_exchange'));
       if(mode!=='missing'){
         await page.getByRole('heading',{name:'결제 확인 중이에요'}).waitFor();
         assert.equal(await page.getByRole('heading',{name:'결제가 완료됐어요',exact:true}).count(),0);
@@ -45,6 +50,7 @@ const root=path.resolve(__dirname,'..');
       await page.getByRole('heading',{name:['failed','missing'].includes(mode)?'결제 확인이 필요해요':'결제가 완료됐어요',exact:true}).waitFor();
       if(['failed','missing'].includes(mode))assert.equal(await page.getByRole('link',{name:'결제센터에서 확인'}).getAttribute('href'),'/mypage?section=payment');
       assert.equal(calls.length,{failed:3,success:1,recover:2,missing:0}[mode]);
+      assert.deepEqual(observed,mode==='missing'?[]:[{orderId:'synthetic_order',stage:'auth_return'}]);
       assert.ok(calls.every(c=>c.orderId==='synthetic_order'&&c.amount==='18000'&&c.paymentKey==='synthetic'));
       assert.deepEqual(errors,[]);assert.ok(!(await page.locator('body').innerText()).includes('\uFFFD'));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal overflow');

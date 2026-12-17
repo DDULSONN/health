@@ -139,7 +139,8 @@ export async function fetchRecommendationActivity(
   admin: AdminClient, userIds: string[], nowMs = Date.now(), recentResponders?: Set<string>,
 ) {
   const uniqueIds = [...new Set(userIds)];
-  const since = new Date(nowMs - 7 * 86400000).toISOString();
+  const sinceMs = nowMs - 7 * 86400000;
+  const since = new Date(sinceMs).toISOString();
   const activity = new Map<string, string>();
   // Do not count receiving an unsolicited proposal or admin updated_at as activity.
   // These timestamps record the participant who actually selected/responded.
@@ -161,7 +162,7 @@ export async function fetchRecommendationActivity(
         const userId = row[userColumn];
         const value = row[timeColumn];
         const timestamp = Date.parse(value);
-        if (!userId || !Number.isFinite(timestamp) || timestamp > nowMs) continue;
+        if (!userId || !Number.isFinite(timestamp) || timestamp < sinceMs || timestamp > nowMs) continue;
         // One actual reply in the existing seven-day window is enough. Never
         // score acceptance, number of requests, or how often a member replies.
         if (timeColumn === "candidate_responded_at") recentResponders?.add(userId);

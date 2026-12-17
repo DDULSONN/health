@@ -300,6 +300,18 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
   }
   const observations = (impressionResult?.rows ?? []).flatMap(row =>
     (candidateIdsByUser.get(row.candidate_user_id) ?? []).map(id => ({ id, at: Date.parse(row.first_seen_at) })));
+  // A delivery can precede (or never get) a browser acknowledgement. Use the
+  // already loaded receipts for ranking only, never as proof of an actual view.
+  // Each generation still ignores deliveries at or after its own cutoff.
+  const rankingObservations = [...observations];
+  for (const page of recentPages ?? []) {
+    for (const id of page.ids) rankingObservations.push({ id, at: page.at });
+  }
+  for (const swap of singleSwaps ?? []) {
+    const at = Date.parse(swap.created_at);
+    rankingObservations.push({ id: swap.from_candidate_card_id, at });
+    for (const id of candidateIdsByUser.get(swap.to_candidate_user_id) ?? []) rankingObservations.push({ id, at });
+  }
   // Rolling deployment: before the additive SQL is installed there are no refunds.
   // Only a confirmed missing-column error may fall back; other read failures fail closed.
   const missingRefundColumn = initialRefreshEventsRes.error?.code === "42703" &&
@@ -354,8 +366,9 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
   const profilePhoneMap = new Map([...profiles].flatMap(([userId, profile]) => profile.phone ? [[userId, profile.phone] as const] : []));
   let plusByUserId: Awaited<ReturnType<typeof getActiveOneOnOnePlusByUserIds>>;
   let activityByUserId: Map<string, string>;
-  const starter = !refreshPlan && !singleRefresh && !expansion && isRecentStarterDate(mySourceCards[0].created_at, nowMs)
-    ? { activeUsers: new Set<string>(), recentResponders: new Set<string>() } : null;
+  let recentResponders = new Set<string>();
+  const starterActiveUsers = !refreshPlan && !singleRefresh && !expansion && isRecentStarterDate(mySourceCards[0].created_at, nowMs)
+    ? new Set<string>() : null;
   let pairRows: OneOnOnePairHistory[];
   let phoneBlockMap: Awaited<ReturnType<typeof getOneOnOnePhoneBlockMapForUsers>>;
   let adminUserBlockPairSet: Awaited<ReturnType<typeof getOneOnOneAdminUserBlockPairSetForUsers>>;
@@ -379,14 +392,14 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       getDatingContactBlockMapForUsers(admin, allCandidateUserIds),
       getDatingBlockedUserIds(admin, user.id),
       getActiveOneOnOnePlusByUserIds(admin, allCandidateUserIds),
-      fetchRecommendationActivity(admin, candidateUniverse.map((card) => card.user_id), nowMs, starter?.recentResponders).catch((error) => {
+      fetchRecommendationActivity(admin, candidateUniverse.map((card) => card.user_id), nowMs, recentResponders).catch((error) => {
         // GET can degrade gracefully, but a quota write needs the full ranking
         // context. Otherwise recovering optional reads could undo the predicted change.
         if (refreshPlan || expansion) throw error;
         // Activity is a ranking hint, not an eligibility check. Keep recommendations
         // available if this optional signal is unavailable; safety queries still fail closed.
         console.warn("[GET /api/dating/1on1/recommendations/my] activity unavailable", error);
-        if (starter) starter.recentResponders = new Set(); // Discard partial activity batches.
+        recentResponders = new Set(); // Also discard partial batches still finishing in parallel.
         return new Map<string, string>();
       }),
       readCandidateHides(admin, user.id),
@@ -399,7 +412,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
   for (const card of [...mySourceCards, ...candidateUniverse]) {
     card.plus_expires_at = plusByUserId.get(card.user_id)?.expires_at ?? null;
     card.last_active_at = latestRecommendationActivity(nowMs, card.last_active_at, activityByUserId.get(card.user_id));
-    if (starter && isRecentStarterDate(card.last_active_at, nowMs)) starter.activeUsers.add(card.user_id);
+    if (starterActiveUsers && isRecentStarterDate(card.last_active_at, nowMs)) starterActiveUsers.add(card.user_id);
   }
 
   const activeUserIds = new Set<string>();
@@ -544,6 +557,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       .flatMap((row) => candidates.find((candidate) => candidate.id === row.candidate_card_id) ?? []);
     const unsavedCandidates = candidates.filter((candidate) => !favoriteIds.has(candidate.id)).map((candidate) => ({
       ...candidate,
+      recently_responded: recentResponders.has(candidate.user_id),
       last_handled_at: candidateRevisitTimes.get(candidate.id) != null
         ? new Date(candidateRevisitTimes.get(candidate.id)!).toISOString() : null,
     }));
@@ -594,7 +608,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       return !Number.isFinite(created) || created <= defaultPageAt;
     });
     const defaultSortedCandidates = sortCandidatesForSource(sourceCard, defaultPool, `${adminRecommendationDate}:default`, nowMs);
-    const dailyObservedIds = observedCandidateIdsAt(observations, defaultPageAt);
+    const dailyObservedIds = observedCandidateIdsAt(rankingObservations, defaultPageAt);
     let defaultRecommendations = dailyObservedIds.size ? takeObservedRecommendations(sourceCard, defaultSortedCandidates,
       RECOMMENDATION_LIMIT, dailyObservedIds, new Set(), handledPairIds, nowMs) : takeBalancedRecommendations(
       sourceCard,
@@ -620,10 +634,10 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         shownIds: observedCandidateIdsAt(observations, nowMs) }
       : replayRecommendationRefreshes(sourceCard, replayCandidates,
       defaultRecommendations, hasActiveRefresh ? refreshSeeds : [], handledPairIds, RECOMMENDATION_LIMIT, nowMs,
-      { limit: ONE_ON_ONE_FREE_EXTRA_CANDIDATES, excludeIds: recentHandledIds }, observations);
+      { limit: ONE_ON_ONE_FREE_EXTRA_CANDIDATES, excludeIds: recentHandledIds }, rankingObservations);
     let recommendations: RecommendationCard[] = hasActiveRefresh ? replay.recommendations : defaultRecommendations;
     let adminRecommendations: RecommendationCard[] = replay.extraRecommendations;
-    const pageContext = { handled: handledPairIds, extraExcluded: recentHandledIds, observations,
+    const pageContext = { handled: handledPairIds, extraExcluded: recentHandledIds, observations: rankingObservations,
       limit: RECOMMENDATION_LIMIT, extraLimit: ONE_ON_ONE_FREE_EXTRA_CANDIDATES, recentPages: recentPages ?? undefined };
     if (hasSavedPage) {
       // Retain hidden slots only in this already-saved page; final filtering
@@ -709,7 +723,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       const previous = { recommendations: refreshPlan.partialRepair ? recommendations.filter(notHidden)
         : visibleMainForRefresh.get(sourceCard.id) ?? recommendations.filter(notHidden), extraRecommendations: adminRecommendations.filter(notHidden) };
       const partial = refreshPlan.partialRepair ? partialRecommendationPage(sourceCard, selectionCandidates, previous,
-        { ...pageContext, expansionIds: partialExpansionIds }, pageAt, nowMs) : undefined;
+        { ...pageContext, observations, expansionIds: partialExpansionIds }, pageAt, nowMs) : undefined;
       if (partial) partialResult = partial;
       const next = partial?.page ?? nextRecommendationPage(sourceCard, selectionCandidates, previous,
         refreshPlan.at, nowMs, { ...pageContext, ageRange: refreshPlan.ageRange }, replay.shownIds);
@@ -973,7 +987,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         const donorUserId = owners.get(swap.from_candidate_card_id);
         if (donorUserId) excludedUsers.add(donorUserId);
       }
-      const choices = rankBalancedSingleCandidateReplacements(source, eligible, excludedUsers, pastMembers, lastExposedAt);
+      const choices = rankBalancedSingleCandidateReplacements(source, eligible, excludedUsers, pastMembers, lastExposedAt, nowMs);
       if (availabilityOnly && !choices.some(card => !pastMembers.has(card.user_id))) return available(false);
       const noAlternative = () => NextResponse.json({ code: "NO_UNSEEN_CANDIDATE",
         error: "지금 보여드릴 다른 후보가 없어 현재 후보는 그대로예요." }, { status: 409 });
@@ -1196,8 +1210,8 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         favorite_candidates: hydrate(item.favorite_candidates),
         recommendations,
         admin_recommendations: adminRecommendations,
-        ...(starter && source ? { starter_candidate_ids: selectOneOnOneStarterIds(
-          source, visibleCandidates, nowMs, starter.activeUsers, starter.recentResponders,
+        ...(starterActiveUsers && source ? { starter_candidate_ids: selectOneOnOneStarterIds(
+          source, visibleCandidates, nowMs, starterActiveUsers, recentResponders,
         ) } : {}),
         // Compute after final status/identity checks so removed cards cannot trigger the notice.
         recommendation_region_widened: source ? hasWiderRecommendationRegion(source, visibleCandidates) ||

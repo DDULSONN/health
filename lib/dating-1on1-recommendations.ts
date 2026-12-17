@@ -45,6 +45,7 @@ export type RecommendationCandidate = {
   plus_expires_at?: string | null;
   last_active_at?: string | null;
   last_handled_at?: string | null;
+  recently_responded?: boolean;
 };
 
 // A ranking hint only. Never relax a block, rejection, age or active-pair filter.
@@ -80,6 +81,10 @@ export function isCandidateInSourceAgeRange(source: RecommendationCandidate, can
 function isRecent(value: string | null | undefined, nowMs: number) {
   const timestamp = Date.parse(value ?? "");
   return Number.isFinite(timestamp) && timestamp <= nowMs && timestamp >= nowMs - 7 * DAY_MS;
+}
+
+export function isRecentRecommendationProfile(candidate: Pick<RecommendationCandidate, "created_at">, nowMs: number) {
+  return isRecent(candidate.created_at, nowMs);
 }
 
 function isCloseRegion(source: RecommendationCandidate, candidate: RecommendationCandidate) {
@@ -178,7 +183,7 @@ export function sortCandidatesForSource<T extends RecommendationCandidate>(
     const km = meta.km;
     const boost = [candidate.priority_boost_expires_at, candidate.plus_expires_at]
       .some((value) => Date.parse(value ?? "") > nowMs);
-    const activityRank = isRecent(candidate.last_active_at, nowMs) ? 0 : isRecent(candidate.created_at, nowMs) ? 1 : 2;
+    const activityRank = isRecent(candidate.last_active_at, nowMs) ? 0 : isRecentRecommendationProfile(candidate, nowMs) ? 1 : 2;
     return {
       candidate,
       ranks: [
@@ -188,7 +193,9 @@ export function sortCandidatesForSource<T extends RecommendationCandidate>(
         meta.ageMatch ? 0 : 1,
         activityRank,
         boost ? 0 : 1,
-        hashSeed(`${source.id}:${seed}:${candidate.id}`),
+        // A reply modestly improves the seeded draw among equivalent profiles.
+        // No guaranteed slots, response counts or distinction between yes/no.
+        hashSeed(`${source.id}:${seed}:${candidate.id}`) * (candidate.recently_responded ? 0.8 : 1),
         km ?? Number.POSITIVE_INFINITY,
         meta.ageGap,
       ],
@@ -254,12 +261,12 @@ export function takeBalancedRecommendations<T extends RecommendationCandidate>(
   const fill = (pool: T[]) => {
     // Give newly registered, compatible profiles a small entrance slot inside
     // the current relevance/distance group, never jumping over a nearer group.
-    addMatching(pool, (card) => isRecent(card.created_at, nowMs) &&
+    addMatching(pool, (card) => isRecentRecommendationProfile(card, nowMs) &&
       readMeta(card).ageMatch && readMeta(card).km != null, Math.min(limit, 2));
     // Within the same compatibility/distance group, prefer people who have
     // actually been active. Filling the age quota first let six inactive cards
     // occupy a ten-card page even when enough equally suitable active ones existed.
-    addMatching(pool, (card) => (isRecent(card.last_active_at, nowMs) || isRecent(card.created_at, nowMs)) &&
+    addMatching(pool, (card) => (isRecent(card.last_active_at, nowMs) || isRecentRecommendationProfile(card, nowMs)) &&
       (readMeta(card).close || readMeta(card).ageMatch), Math.min(limit, RECENT_MIN_QUOTA));
     addMatching(pool, (card) => readMeta(card).ageMatch, Math.min(limit, AGE_MATCH_MIN_QUOTA));
     addMatching(pool, (card) => readMeta(card).ageGap <= 2, Math.min(limit, 7));
@@ -342,6 +349,13 @@ export function takeObservedRecommendations<T extends RecommendationCandidate>(
       yield sorted.filter(fresh);
       yield sorted.filter(card => suitable(card) && !previous.has(card.id));
       yield sorted.filter(suitable);
+      // When the nearby pool cannot fill a daily page, exhaust unseen people
+      // in each remaining fit band before recycling its active regulars.
+      for (const group of groupByRelevance(sorted.filter(card => !suitable(card)), meta)) {
+        yield group.filter(card => !observed.has(card.id) && !handled.has(card.id));
+        yield group;
+      }
+      return;
     }
     yield sorted;
   }
@@ -353,7 +367,12 @@ export function takeObservedRecommendations<T extends RecommendationCandidate>(
   // Preserve age-aware expansion order, not global tier order.
   if (allowWiderUnseen) return picked;
   const order = new Map(sorted.map((card, index) => [card.id, index]));
-  return picked.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  // The activity sort must not put revisits back on top of equally suitable
+  // unseen people after both groups were needed to fill the page.
+  return picked.sort((a, b) => meta(a).tier - meta(b).tier ||
+    distanceBand(meta(a).km) - distanceBand(meta(b).km) ||
+    Number(observed.has(a.id) || handled.has(a.id)) - Number(observed.has(b.id) || handled.has(b.id)) ||
+    order.get(a.id)! - order.get(b.id)!);
 }
 
 export function getRefreshExcludeIds<T extends RecommendationCandidate>(

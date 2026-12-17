@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ContactPaymentRecovery as Recovery } from "@/lib/contact-payment-recovery";
 import { oneOnOneMatchHref } from "@/lib/dating-1on1-match-navigation";
+import { observeContactRedirect } from "@/lib/contact-checkout-client";
 
 export default function ContactPaymentRecovery({ orderId }: { orderId: string }) {
   const [result, setResult] = useState<{ orderId: string; recovery: Recovery } | null>(null);
@@ -46,6 +47,7 @@ export default function ContactPaymentRecovery({ orderId }: { orderId: string })
       }
       const url = new URL(body.checkoutUrl);
       if (url.protocol !== "https:" || url.username || url.password || !(url.hostname === "tosspayments.com" || url.hostname.endsWith(".tosspayments.com"))) throw new Error("결제창 주소를 확인하지 못했어요.");
+      if (body.orderId) observeContactRedirect(body.orderId);
       window.location.assign(url.href);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "결제 준비에 실패했어요. 결제 내역을 먼저 확인해 주세요.");

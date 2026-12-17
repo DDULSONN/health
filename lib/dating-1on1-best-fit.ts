@@ -1,4 +1,5 @@
 import { MIN_DATING_AGE } from "@/lib/dating-age";
+import { isRecentRecommendationProfile } from "@/lib/dating-1on1-recommendations";
 import { getRegionDistanceMeta } from "@/lib/region-distance";
 
 /** The caller supplies its existing safety-filtered, current candidate pool. */
@@ -9,6 +10,7 @@ export type SingleCandidateProfile = {
   age: number | null;
   region: string;
   created_at: string;
+  recently_responded?: boolean;
 };
 
 const DISTANCE_BANDS_KM = [40, 90, 180, 250, 330, 450, Infinity] as const;
@@ -41,7 +43,7 @@ export function rankSingleCandidateAlternatives<T extends SingleCandidateProfile
   deliveredUserIds: ReadonlySet<string>,
   lastExposedAtByUserId?: ReadonlyMap<string, number>,
 ): T[] {
-  return rankAlternatives(source, pool, excludedUserIds, deliveredUserIds, lastExposedAtByUserId, false);
+  return rankAlternatives(source, pool, excludedUserIds, deliveredUserIds, lastExposedAtByUserId);
 }
 
 /** A new face wins among similar fits, not at the cost of a much worse fit. */
@@ -51,8 +53,9 @@ export function rankBalancedSingleCandidateReplacements<T extends SingleCandidat
   excludedUserIds: ReadonlySet<string>,
   deliveredUserIds: ReadonlySet<string>,
   lastExposedAtByUserId?: ReadonlyMap<string, number>,
+  nowMs = Date.now(),
 ): T[] {
-  return rankAlternatives(source, pool, excludedUserIds, deliveredUserIds, lastExposedAtByUserId, true);
+  return rankAlternatives(source, pool, excludedUserIds, deliveredUserIds, lastExposedAtByUserId, { nowMs });
 }
 
 function rankAlternatives<T extends SingleCandidateProfile>(
@@ -61,7 +64,7 @@ function rankAlternatives<T extends SingleCandidateProfile>(
   excludedUserIds: ReadonlySet<string>,
   deliveredUserIds: ReadonlySet<string>,
   lastExposedAtByUserId: ReadonlyMap<string, number> | undefined,
-  fitBeforeNovelty: boolean,
+  replacement?: { nowMs: number },
 ): T[] {
   const sourceAge = source.age;
   if (!hasUsableAdultAge(sourceAge)) return [];
@@ -84,7 +87,7 @@ function rankAlternatives<T extends SingleCandidateProfile>(
     const lastSeen = seen && typeof exposed === "number" && Number.isFinite(exposed) ? exposed : Infinity;
     const created = Date.parse(candidate.created_at);
     return [{ candidate, ranks: [
-      ...(fitBeforeNovelty ? [unknownDistanceRank, fitTier, seenRank] : [seenRank, unknownDistanceRank]),
+      ...(replacement ? [unknownDistanceRank, fitTier, seenRank] : [seenRank, unknownDistanceRank]),
       fitCost,
       ageDeviation > 0 ? 1 : 0,
       ageDeviation,
@@ -93,6 +96,12 @@ function rankAlternatives<T extends SingleCandidateProfile>(
       km === null ? Math.abs(sourceAge - age) : 0,
       lastSeen,
       km ?? Infinity,
+      // Keep the existing fit and exposure order. A genuinely new face gets
+      // first chance, then use one recent reply to break otherwise equal fits.
+      ...(replacement ? [
+        !seen && isRecentRecommendationProfile(candidate, replacement.nowMs) ? 0 : 1,
+        candidate.recently_responded ? 0 : 1,
+      ] : []),
       Number.isFinite(created) ? -created : Infinity,
     ] }];
   });

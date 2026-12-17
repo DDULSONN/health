@@ -58,7 +58,9 @@ import { normalizeNickname, validateNickname } from "@/lib/nickname";
 import { pickLoveFortuneFaceAsset } from "@/lib/love-fortune-face-assets";
 import { PROVINCE_ORDER } from "@/lib/region-city";
 import { trackCheckoutStarted } from "@/lib/payment-analytics";
+import { observeContactRedirect } from "@/lib/contact-checkout-client";
 import type { AdminTodayPaymentData } from "@/components/admin/AdminTodayPaymentSummary";
+import type { ContactCheckoutDays } from "@/lib/admin-contact-checkout";
 import type { ContactPaymentReviewRow } from "@/lib/admin-contact-payment-review";
 import { isRegistrationFeatureKey, type RegistrationSexBreakdown } from "@/lib/admin-registration-counts";
 import type {
@@ -81,6 +83,7 @@ const AdminCertReviewPanel = dynamic(() => import("@/components/AdminCertReviewP
 });
 
 const AdminTodayPaymentSummary = dynamic(() => import("@/components/admin/AdminTodayPaymentSummary"));
+const AdminContactCheckout = dynamic(() => import("@/components/admin/AdminContactCheckout"));
 const AdminRegistrationSexCounts = dynamic(() => import("@/components/admin/AdminRegistrationSexCounts"));
 const AdminActiveOneOnOneCounts = dynamic(() => import("@/components/admin/AdminActiveOneOnOneCounts"));
 const AdminUserContactExchangesPanel = dynamic(() => import("@/components/admin/AdminUserContactExchangesPanel"));
@@ -1630,6 +1633,7 @@ type AdminPaymentCenterOverview = {
     };
   };
   trackingAvailable: boolean;
+  contactCheckoutDays: ContactCheckoutDays;
   products: AdminPaymentFunnelItem[];
   daily: Array<{ date: string; revenueKrw: number; paidCount: number; checkoutCount: number }>;
   methods: Array<{ method: string; paidCount: number; revenueKrw: number }>;
@@ -2671,6 +2675,7 @@ export default function MyPage() {
             summary?: AdminPaymentCenterOverview["summary"];
             overview?: AdminPaymentCenterOverview["overview"];
             trackingAvailable?: boolean;
+            contactCheckoutDays?: ContactCheckoutDays;
             products?: AdminPaymentFunnelItem[];
             daily?: AdminPaymentCenterOverview["daily"];
             methods?: AdminPaymentCenterOverview["methods"];
@@ -2689,6 +2694,7 @@ export default function MyPage() {
             summary: body.summary,
             overview: body.overview,
             trackingAvailable: body.trackingAvailable === true,
+            contactCheckoutDays: body.contactCheckoutDays ?? [],
             products: body.products ?? [],
             daily: body.daily ?? [],
             methods: body.methods ?? [],
@@ -5582,6 +5588,7 @@ export default function MyPage() {
         error?: string;
         message?: string;
         checkoutUrl?: string;
+        orderId?: string;
         fulfilledWithoutPayment?: boolean;
         amount?: number;
       };
@@ -5607,6 +5614,7 @@ export default function MyPage() {
         itemName: "1:1 번호 교환",
         amount: body.amount ?? ONE_ON_ONE_CONTACT_PRICE_KRW,
       });
+      if (body.orderId) observeContactRedirect(body.orderId);
       window.location.href = body.checkoutUrl;
     } catch (e) {
       alert(e instanceof Error ? e.message : withPaymentCardNotice("번호 교환 결제를 시작하지 못했습니다."));
@@ -12521,6 +12529,8 @@ export default function MyPage() {
                     </div>
                   </div>
                 </div>
+
+                <AdminContactCheckout days={adminPaymentCenter.contactCheckoutDays} />
 
                 <div className="rounded-xl border border-neutral-200 bg-white p-4">
                   <div className="flex flex-wrap items-end justify-between gap-2">
