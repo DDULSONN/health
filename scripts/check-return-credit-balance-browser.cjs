@@ -27,6 +27,7 @@ async function main(){
  const eventName='gymtools:apply-credit-balance-changed';
  const empty=p=>p.getByText('기본 지원 횟수는 매일 밤 12시(한국 시간)에 다시 채워져요.',{exact:true});
  const granted=p=>p.getByText('복귀 지원권 5장 지급 완료',{exact:true});
+ const passLink=p=>p.getByRole('link',{name:/내 연애 패스/});
  async function setup(options={}){
   const context=await browser.newContext({viewport:{width:options.width||390,height:844}}),page=await context.newPage();page.setDefaultTimeout(10000);
   const s={balance:0,base:0,stage:'ready',posts:0,reads:0,failClaim:false,failBalance:false,requests:[],errors:[],...options};
@@ -38,7 +39,7 @@ async function main(){
    if(url.pathname==='/api/mypage/dating-adult-confirmation')return route.fulfill({json:{authenticated:true,confirmed:true}});
    if(url.pathname==='/api/dating/apply-credits/status'){
     s.reads++;if(s.onBalance)return s.onBalance(route,s);
-    return route.fulfill({status:s.failBalance?503:200,json:{ok:!s.failBalance,loggedIn:true,baseRemaining:s.base,creditsRemaining:s.balance,passCreditsRemaining:s.passCredits}});
+    return route.fulfill({status:s.failBalance?503:200,json:{ok:!s.failBalance,loggedIn:true,baseRemaining:s.base,creditsRemaining:s.balance,passCreditsRemaining:s.passCredits,passExpiresAt:s.passExpiry}});
    }
    if(url.pathname==='/api/return-profile-reward'){
     if(s.onReward)return s.onReward(route,s);
@@ -60,6 +61,7 @@ async function main(){
   for(const width of [320,390,1280]){
    const t=await setup({width});await granted(t.page).waitFor();await t.page.getByText('오늘 5회 지원 가능',{exact:true}).waitFor();
    assert.equal(await empty(t.page).count(),0);assert.equal(t.s.posts,1);assert.equal(t.s.reads,2);
+   assert.equal(await passLink(t.page).count(),0);
    assert.equal(await t.page.getByRole('link',{name:'남은 지원권 확인 →'}).getAttribute('href'),'/dating/apply-credits');
    assert.ok(await t.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    if(width===390)await t.page.screenshot({path:path.join(output,'reward-balance-mobile.png'),fullPage:true});await t.done();
@@ -68,8 +70,23 @@ async function main(){
    await t.page.getByText('지급 이력이에요. 사용 후 남은 수량은 지원권 내역에서 확인해 주세요.',{exact:true}).waitFor();
    assert.equal(t.s.posts,0);assert.equal(t.s.reads,1);await t.done();}
   {const t=await setup({stage:'rewarded',passCredits:4,width:320});await t.page.getByText('패스 지원권 4장',{exact:true}).waitFor();
+   assert.equal(await passLink(t.page).getAttribute('href'),'/dating/love-pass');
    assert.equal(await empty(t.page).count(),0);assert.equal(await t.page.getByText(/오늘 .*회 지원 가능/).count(),0);
    assert.ok(await t.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await t.done();}
+  for(const passCredits of [0,35]){
+   const t=await setup({stage:'rewarded',passCredits,passExpiry:'2099-12-22T16:28:14Z',width:320});
+   const link=passLink(t.page);
+   await link.waitFor();assert.match(await link.innerText(),/12월 23일까지/);
+   assert.equal(await link.getAttribute('href'),'/dating/love-pass');
+   assert.ok(await link.locator('svg[data-love-pass-icon]').isVisible());
+   assert.ok((await link.boundingBox()).height>=44);
+   assert.ok(await t.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   assert.equal(t.s.reads,1);assert.equal(t.s.posts,0);
+   t.s.passCredits=null;
+   await t.page.evaluate(()=>window.creditFixture.invalidate('return-member'));
+   await link.waitFor({state:'detached'});await t.page.waitForLoadState('networkidle');
+   assert.equal(t.s.reads,2);assert.equal(await passLink(t.page).count(),0);await t.done();
+  }
   {const t=await setup({stage:'rewarded',base:1,balance:2,passCredits:4});await t.page.getByText('총 7회 지원 가능 · 패스 4장',{exact:true}).waitFor();
    assert.equal(await empty(t.page).count(),0);await t.done();}
   {const t=await setup({stage:'rewarded',passCredits:0});await empty(t.page).waitFor();await t.done();}

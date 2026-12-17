@@ -42,7 +42,7 @@ type GuideSuggestion = {
   cta: string;
 };
 
-const HIDDEN_PATH_PREFIXES = ["/payments/success", "/payments/fail", "/account-deletion", "/login", "/signup", "/auth", "/landing"];
+const HIDDEN_PATH_PREFIXES = ["/payments/success", "/payments/fail", "/dating/love-pass", "/account-deletion", "/login", "/signup", "/auth", "/landing"];
 const COLLAPSE_STORAGE_KEY = "site-guide-collapsed";
 const POSITION_STORAGE_KEY = "site-guide-position";
 const DEFAULT_MASCOT_SRC = "/mascot/jimnyang-guide-v2.webp";
@@ -335,6 +335,7 @@ export default function SiteGuideBubble() {
   }, [guidePosition]);
 
   useEffect(() => {
+    if (pathname === "/dating/love-pass") return;
     let cancelled = false;
 
     async function load() {

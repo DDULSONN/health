@@ -27,6 +27,10 @@ test('an active pass with zero remaining is distinct from no active pass',()=>{
  const base={loggedIn:true,baseRemaining:0,creditsRemaining:2};
  assert.deepEqual(readApplyCreditStatus({...base,passCreditsRemaining:0}),{baseRemaining:0,creditsRemaining:2,passCreditsRemaining:0,total:2});
  assert.equal(readApplyCreditStatus(base).passCreditsRemaining,null);
+ const passExpiresAt="2026-12-23T14:28:14.000Z";
+ assert.equal(readApplyCreditStatus({...base,passCreditsRemaining:0,passExpiresAt}).passExpiresAt,passExpiresAt);
+ assert.equal(readApplyCreditStatus({...base,passExpiresAt}).passExpiresAt,undefined);
+ assert.equal(readApplyCreditStatus({...base,passCreditsRemaining:2,passExpiresAt:"invalid"}).passExpiresAt,undefined);
 });
 
 function loadRoute(file,lookup){
@@ -45,8 +49,10 @@ test('credit status includes just the authenticated member’s active Pass allow
   '@/lib/dating-love-pass-access':{getLovePassStatus:async(admin,id)=>{assert.equal(admin,fakeDb);ids.push(id);return pass;}},
  });
  const req=new Request('https://fixture.test/api/dating/apply-credits/status?userId=other');
- for(const p of [pass,{creditsRemaining:0},null]){
+ for(const p of [pass,{creditsRemaining:0,expiresAt:'2026-12-23T14:28:14Z'},null]){
   pass=p;const response=await route.GET(req);assert.equal(response.status,200);const body=await response.json();
+  assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+  assert.equal(body.passExpiresAt,p?.expiresAt??null);
   assert.equal(body.baseRemaining,1);assert.equal(body.creditsRemaining,4);assert.equal(body.passCreditsRemaining,p?.creditsRemaining??null);
  }
  loggedIn=false;assert.equal((await (await route.GET(req)).json()).passCreditsRemaining,null);

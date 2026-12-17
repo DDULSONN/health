@@ -16,6 +16,8 @@ const navigation = [
 
 const changes = {
   'app/community/dating/cards/page.tsx': [
+    ['import LovePassIcon from "@/components/dating/LovePassIcon";\n', ''],
+    ['<LovePassIcon />패스 이용 중', '패스 이용 중'],
     ['import LovePassLink from "@/components/dating/LovePassLink";\n', ''],
     ['          showPassOffer={showMemberOffers}\n', ''],
     ['  showPassOffer,\n', ''],

@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 
 function json(status: number, payload: Record<string, unknown>) {
-  return NextResponse.json(payload, { status });
+  return NextResponse.json(payload, { status, headers: { "Cache-Control": "private, no-store", Vary: "Cookie, Authorization" } });
 }
 
 export async function GET(req: Request) {
@@ -26,6 +26,7 @@ export async function GET(req: Request) {
         baseRemaining: 0,
         creditsRemaining: 0,
         passCreditsRemaining: null,
+        passExpiresAt: null,
       });
     }
 
@@ -68,6 +69,7 @@ export async function GET(req: Request) {
       baseRemaining,
       creditsRemaining,
       passCreditsRemaining: pass?.creditsRemaining ?? null,
+      passExpiresAt: pass?.expiresAt ?? null,
     });
   } catch (error) {
     console.error(`[apply-credits-status] ${requestId} unhandled`, error);

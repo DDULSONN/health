@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getLovePassStatus, getLovePassViewer, isLovePassAreaList, listLovePassNearbyCards, readLovePassStatus } from "@/lib/dating-love-pass-access";
+import { getLovePassSwipeStatus } from "@/lib/dating-swipe";
 import { checkRouteRateLimit, extractClientIp } from "@/lib/request-rate-limit";
 import { ensureAllowedMutationOrigin } from "@/lib/request-origin";
 import { getRequestAuthContext } from "@/lib/supabase/request";
@@ -53,11 +54,16 @@ export async function GET(req: Request) {
       admin.rpc("dating_love_pass_ready"), getLovePassStatus(admin, user.id), getLovePassViewer(admin, user.id),
     ]);
     const saleAvailable = !sale.error && sale.data === true;
-    const eligibility = saleAvailable && !pass ? await admin.rpc("get_dating_love_pass_purchase_eligible", { p_user_id: user.id }) : null;
-    const nearby = searchParams.get("cards") === "1" && pass ? await loadNearbyCards(req, admin, user.id, pass, viewer) : { items: [] };
+    const showBenefits = searchParams.get("benefits") === "1" && pass && viewer.verified;
+    const [eligibility, nearby, likes] = await Promise.all([
+      saleAvailable && !pass ? admin.rpc("get_dating_love_pass_purchase_eligible", { p_user_id: user.id }) : null,
+      searchParams.get("cards") === "1" && pass ? loadNearbyCards(req, admin, user.id, pass, viewer) : null,
+      showBenefits ? getLovePassSwipeStatus(admin, user.id).catch(() => null) : null,
+    ]);
     const canPublish = Boolean(pass && pass.publicationsRemaining > 0 && (!pass.nextPublicationAt || Date.parse(pass.nextPublicationAt) <= Date.now()));
     return json({ loggedIn: true, saleAvailable, purchaseEligible: eligibility?.data === true && !eligibility.error, canPublish,
-      verified: viewer.verified, pass, ownCard: viewer.verified ? viewer.ownCard : null, items: nearby.items ?? [], itemsError: nearby.error });
+      verified: viewer.verified, pass, ownCard: viewer.verified ? viewer.ownCard : null, items: nearby?.items ?? [], itemsError: nearby?.error,
+      ...(showBenefits ? { likesRemaining: likes?.remaining ?? null } : {}) });
   } catch {
     return json({ error: nearbyOnly
       ? "근처 오픈카드를 불러오지 못했어요. 잠시 후 다시 확인해 주세요."

@@ -62,7 +62,10 @@ function createReadFixture() {
         break;
       case '/api/mypage/payments':
         body = { ok: true, summary: { creditsRemaining: filled ? 5 : 0, baseLimit: 5, baseRemaining: 3,
-          moreViewMale: 'none', moreViewFemale: 'none' }, orders: filled ? [order] : [] };
+          moreViewMale: 'none', moreViewFemale: 'none' }, orders: filled ? [order, ...['paid','ready','canceled'].map((status,i) => ({
+            ...order, id: uuid(52+i), toss_order_id: 'fixture-pass-'+status, product_type: 'dating_love_pass_30d',
+            order_name: '짐툴 연애 패스', product_meta: {}, status, amount: 30000,
+          }))] : [] };
         break;
       case '/api/dating/paid/my/status': body = { card: null, checked_at: offset(0) }; break;
       case '/api/dating/chat/badge': body = { unreadCount: 0, availableCount: 0 }; break;

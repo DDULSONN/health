@@ -9556,6 +9556,11 @@ export default function MyPage() {
                                 매출전표 보기
                               </a>
                             ) : null}
+                            {order.status === "paid" && order.product_type === "dating_love_pass_30d" ? (
+                              <Link href="/dating/love-pass" prefetch={false} className="inline-flex min-h-11 items-center px-2 font-semibold text-emerald-800 underline underline-offset-4">
+                                연애 패스 상태 확인
+                              </Link>
+                            ) : null}
                             {order.status === "ready" && order.product_type === "one_on_one_contact_exchange" ? (
                               <ContactPaymentOrderCheck orderId={order.toss_order_id} matchId={order.canResume ? order.resumeMatchId : null} />
                             ) : null}

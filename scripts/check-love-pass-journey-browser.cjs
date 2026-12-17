@@ -21,6 +21,7 @@ const ownCard = id(112), waitingCard = id(113), ordinaryCard = id(114), unreview
 const purchaseBody = { productType: sku, offerPlacement: 'dating_love_pass' };
 const html = '<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>짐툴 연애 패스 검증</title><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js" defer></script></html>';
 const regions = ['서울', '경기'];
+const swipeStatusRpc = 'get_dating_love_pass_swipe_status';
 const missing = dep => new Proxy({}, {get: (_, name) => name === '__esModule' ? true : () => { throw Error(`Unexpected ${dep}.${String(name)}`); }});
 
 async function buildAssets() {
@@ -33,7 +34,12 @@ async function buildAssets() {
         mode: 'development', devtool: false,
         entry: path.join(__dirname, 'fixtures/love-pass-journey-browser.tsx'),
         output: {path: out, filename: 'fixture.js'},
-        resolve: { extensions: ['.tsx','.ts','.js'], alias: {'next/link': adapter, 'next/navigation': adapter, '@': root} },
+        resolve: { extensions: ['.tsx','.ts','.js'], alias: {
+          'next/link': path.join(__dirname,'fixtures/love-pass-link.tsx'), 'next/navigation': adapter, 'next/image': adapter,
+          'next/dynamic': path.join(__dirname,'fixtures/love-pass-header-dynamic.ts'),
+          '@/components/HeaderUserMenu': false, '@': root,
+        } },
+        plugins: [new webpack.optimize.LimitChunkCountPlugin({maxChunks:1})],
         module: {rules: [{test: /\.tsx?$/, exclude: /node_modules/, use: path.join(__dirname, 'fixtures/profile-ux-loader.cjs')}]},
       });
       compiler.run((e, stats) => compiler.close(closeError => {
@@ -45,9 +51,16 @@ async function buildAssets() {
     const from = path.join(root, 'app/globals.css');
     const input = read('app/globals.css').replace('@import "tailwindcss";', `@import "tailwindcss" source(none);
       @source "./dating/love-pass/page.tsx";
+      @source "../components/dating/LovePassBenefits.tsx";
+      @source "../components/dating/LovePassDesign.tsx";
+      @source "../components/dating/LovePassIcon.tsx";
+      @source "../components/Header.tsx";
+      @source "../components/MobileBottomTabBar.tsx";
+      @source "../scripts/fixtures/love-pass-journey-browser.tsx";
       @source "./payments/success/page.tsx";`);
     const css = await postcss([tailwind({base: root})]).process(input, {from});
-    return {js: await fs.readFile(output), css: css.css};
+    const [js,icon] = await Promise.all([fs.readFile(output),fs.readFile(path.join(root,'public/icon-192x192.png'))]);
+    return {js,icon,css: css.css+'\nbody { --font-geist-sans: Arial, sans-serif; } #root { display:flex; flex-direction:column; min-height:100dvh; }'};
   } finally {
     if (existsSync(output)) await fs.unlink(output);
     await fs.rmdir(out);
@@ -80,11 +93,12 @@ async function makeHarness() {
   for (const file of ['dating_card_swipe_matches.sql', 'dating_love_pass.sql', 'dating_love_pass_swipe.sql']) await db.exec(read(`supabase/sql/${file}`));
 
   const dbCalls = [], providerCalls = [], payments = new Map(), diagnostics = [], unexpected = [];
-  const faults = { nearbyLimited: false, nearbyUnavailable: false, lookupUnavailable: false };
+  const faults = { nearbyLimited: false, nearbyUnavailable: false, lookupUnavailable: false, swipeUnavailable: false };
   const allowedRpcs = new Set([
     'dating_love_pass_ready', 'dating_love_pass_status', 'get_dating_love_pass_purchase_eligible', 'reserve_dating_love_pass_order',
     'activate_dating_love_pass', 'close_dating_love_pass_order', 'set_dating_love_pass_areas',
     'get_dating_love_pass_reviewable_cards', 'publish_dating_love_pass_card', 'dating_love_pass_card_review_ok',
+    swipeStatusRpc,
   ]);
   const column = v => { assert.match(v, /^[a-z_][a-z_0-9]*$/); return v; };
   const reply = data => ({data, error: null});
@@ -94,6 +108,7 @@ async function makeHarness() {
       assert.ok(allowedRpcs.has(name), `Unexpected RPC ${name}`);
       dbCalls.push({rpc: name, args});
       if (name === 'get_dating_love_pass_reviewable_cards' && faults.nearbyUnavailable) return fail({code: 'FIXTURE_UNAVAILABLE'});
+      if (name === swipeStatusRpc && faults.swipeUnavailable) return fail({code: 'FIXTURE_UNAVAILABLE'});
       try { const keys = Object.keys(args).map(column); const call = keys.map((k,i) => `${k}=>$${i+1}`).join(',');
         return reply((await sql(`select public.${name}(${call}) val`, Object.values(args))).rows[0].val);
       } catch (e) { diagnostics.push(`${name}: ${e.message}`); return fail(e); }
@@ -162,8 +177,12 @@ async function makeHarness() {
     '@/lib/dating-1on1-plus':{}, '@/lib/dating-swipe':{}, '@/lib/dating-more-view':{}, '@/lib/admin':{},
     '@/lib/open-card-repost':{}, '@/lib/contact-payment-recovery':{}, '@/lib/payment-guidance':{},
   };
+  const swipe = load('lib/dating-swipe.ts', {
+    ...deps, '@/lib/images':missing('images'), '@/lib/dating-card-photo-visibility':missing('visibility'),
+    '@/lib/dating-open':missing('dating-open'), '@/lib/marketing-email':missing('marketing-email'),
+  }, globals);
   const route = {
-    pass:load('app/api/dating/love-pass/route.ts',deps,globals),
+    pass:load('app/api/dating/love-pass/route.ts',{...deps, '@/lib/dating-swipe':swipe},globals),
     create:load('app/api/payments/toss/create/route.ts',deps,globals).POST,
     confirm:load('app/api/payments/toss/confirm/route.ts',deps,globals).POST,
   };
@@ -186,6 +205,9 @@ async function startServer(assets, h) {
       const end=(status,type,body)=>{res.writeHead(status,{'Content-Type':type});res.end(body);};
       if (verb==='GET'&&url.pathname==='/fixture.js') {end(200,'text/javascript',assets.js);return;}
       if (verb==='GET'&&url.pathname==='/fixture.css') {end(200,'text/css',assets.css);return;}
+      if (verb==='GET'&&url.pathname==='/icon-192x192.png') {end(200,'image/png',assets.icon);return;}
+      if (verb==='GET'&&url.pathname==='/api/site/header-ad') {end(200,'application/json','{"visible":false}');return;}
+      if (verb==='GET'&&url.pathname==='/api/dating/chat/badge') {end(200,'application/json','{"unreadCount":0,"availableCount":0}');return;}
       if (verb==='GET'&&['/dating/love-pass','/payments/success'].includes(url.pathname)) {end(200,'text/html; charset=utf-8',html);return;}
       const localCheckout=url.pathname.match(/^\/fixture-checkout\/([a-f0-9]{32})(\/approve)?$/);
       if (localCheckout&&verb==='GET') {
@@ -226,7 +248,7 @@ async function startServer(assets, h) {
 async function check(browser, assets, width) {
   const h=await makeHarness();
   const server=await startServer(assets,h);
-  const context=await browser.newContext({viewport:{width,height:680},serviceWorkers:'block'});
+  const context=await browser.newContext({viewport:{width,height:width===390?844:680},deviceScaleFactor:width===390?2:1,serviceWorkers:'block'});
   const page=await context.newPage();page.setDefaultTimeout(8_000);
   const outbound=[],browserErrors=[];
   page.on('pageerror',e=>browserErrors.push(e.message));
@@ -236,6 +258,15 @@ async function check(browser, assets, width) {
   const offer=`${server.origin}/dating/love-pass`;
   const btn=name=>page.getByRole('button',{name,exact:true});
   const text=name=>page.getByText(name,{exact:true});
+  const swipeReads=()=>h.dbCalls.filter(call=>call.rpc===swipeStatusRpc).length;
+  const postCount=()=>server.requests.filter(r=>r.verb==='POST').length;
+  const snapshot=async (stage,fullPage=true)=>{
+    const directory=process.env.PASS_UX_SNAPSHOT_DIR;
+    if (!directory) return;
+    await fs.mkdir(directory,{recursive:true});
+    const filename=`love-pass-${browser.browserType().name()}-${width}-${stage}.png`;
+    await page.screenshot({path:path.join(directory,filename),fullPage,animations:'disabled'});
+  };
   try {
     await h.sale(false);
     await page.goto(offer);
@@ -246,6 +277,13 @@ async function check(browser, assets, width) {
     await h.sale(true);await page.reload();
     await text('30,000원').waitFor();
     await page.getByRole('heading', { name: '짐툴 패스', exact: true }).waitFor();
+    await page.locator('main svg[data-love-pass-icon]').waitFor();
+    assert.ok(server.requests.some(r=>r.verb==='GET'&&r.path==='/api/dating/love-pass'&&r.search==='?benefits=1'));
+    assert.equal(swipeReads(),0,'No swipe lookup before the member has a pass');
+    await snapshot('00-offer');
+    if (width===390) await snapshot('00-offer-screen',false);
+    const buyBox=await btn('짐툴 패스 구매하기').boundingBox();
+    assert.ok(buyBox && buyBox.y+buyBox.height<=page.viewportSize().height-77,'Purchase must clear the mobile tab bar');
     await btn('짐툴 패스 구매하기').click();
     await page.getByRole('heading',{name:'가상 결제창',exact:true}).waitFor();
     assert.deepEqual(server.requests.filter(r=>r.path==='/api/payments/toss/create').map(r=>r.body),[purchaseBody]);
@@ -265,8 +303,20 @@ async function check(browser, assets, width) {
     await page.getByRole('link',{name:'연애 패스 혜택 보기',exact:true}).click();
     await text('추가 지원권 40장').waitFor();
     await text('바로 공개 4회 남음').waitFor();
+    await text('오늘 좋아요 50회 남음').waitFor();
+    await page.locator('main svg[data-love-pass-icon]').waitFor();
+    assert.equal(swipeReads(),1);
+    for (const [name,tab] of [['오픈카드 보기','open_cards'],['빠른매칭 보기','quick_match']]) {
+      const link=page.getByRole('link',{name,exact:true});
+      await link.waitFor();
+      assert.equal(await link.getAttribute('href'),`/community/dating/cards?tab=${tab}`);
+    }
     assert.equal(await btn('짐툴 패스 구매하기').count(),0);
     assert.equal(await text('검수 완료 대기 프로필').count(),0);
+    await btn('서울').waitFor();
+    await snapshot('01-before-areas');
+    await btn('지역 선택').click();
+    await page.locator('h2#love-nearby-title:focus').waitFor();
     for(const name of regions) {await btn(name).click();await page.waitForFunction(n=>Array.from(document.querySelectorAll('button[aria-pressed="true"]')).some(b=>b.textContent===n),name);}
     const nearby=page.getByRole('region',{name:'근처 오픈카드',exact:true});
     await nearby.getByRole('heading',{name:'검수 완료 대기 프로필',exact:true}).waitFor();
@@ -275,12 +325,39 @@ async function check(browser, assets, width) {
     assert.equal(await nearby.getByRole('article').first().getByRole('link').getAttribute('href'),`/community/dating/cards/${waitingCard}?from=love-pass`);
     assert.equal(await text('검수 전 비노출 프로필').count(),0);
     assert.equal(await btn('대구').isDisabled(),true);
+    await btn('접기').click();
+    await btn('대구').waitFor({state:'hidden'});
+    const shortcuts=page.getByRole('region',{name:'내 패스 혜택'}).locator('a,button:visible');
+    assert.equal(await shortcuts.count(),4);
+    assert.ok(await shortcuts.evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().height>=44)));
+    assert.ok(await nearby.getByRole('article').last().evaluate(node=>
+      document.documentElement.scrollHeight-node.getBoundingClientRect().bottom-window.scrollY>=76
+    ),'Last card must clear the mobile tab bar');
+    if (process.env.PASS_UX_SNAPSHOT_DIR) await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    await snapshot('02-areas');
+    if (width===390) await snapshot('02-areas-screen',false);
+
+    const dialog=page.getByRole('dialog');
+    const beforeCancel=postCount();
+    await btn('지금 공개').click();
+    await dialog.waitFor();
+    await snapshot('03-confirm');
+    if (width===390) await snapshot('03-confirm-screen',false);
+    await dialog.getByRole('button',{name:'취소',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(postCount(),beforeCancel,'Cancel should not send any POST');
+    await text('바로 공개 4회 남음').waitFor();
 
     h.faults.nearbyUnavailable=true;
     await page.reload();
     await text('추가 지원권 40장').waitFor();
     await text('바로 공개 4회 남음').waitFor();
     await nearby.getByText('근처 오픈카드를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.',{exact:true}).waitFor();
+    assert.equal(await btn('대구').isVisible(),false);
+    await btn('지역 변경').click();
+    await btn('대구').waitFor();
+    assert.equal(await btn('대구').isDisabled(),true);
+    await btn('접기').click();
     assert.equal(await nearby.getByRole('article').count(),0);
     assert.equal(await btn('짐툴 패스 구매하기').count(),0);
     assert.equal(await text('지금은 선택한 지역에 볼 수 있는 카드가 없어요.').count(),0);
@@ -291,6 +368,8 @@ async function check(browser, assets, width) {
     assert.deepEqual(server.requests.slice(beforeRetry).map(r=>r.search),['?nearby=1']);
     await text('바로 공개 4회 남음').waitFor();
     await btn('지금 공개').click();
+    await dialog.getByRole('button',{name:'1회 사용해 공개',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
     await page.getByRole('status').getByText('내 오픈카드를 공개했어요.',{exact:true}).waitFor();
     await text('바로 공개 3회 남음').waitFor();
     assert.equal(await btn('지금 공개').count(),0);
@@ -298,10 +377,34 @@ async function check(browser, assets, width) {
     h.faults.nearbyLimited=false;
     await btn('근처 카드 다시 확인').click();
     await nearby.getByRole('heading',{name:'검수 완료 대기 프로필',exact:true}).waitFor();
+    await snapshot('04-published');
     const updates=server.requests.filter(r=>r.verb==='POST'&&r.path==='/api/dating/love-pass').map(r=>r.body);
     assert.deepEqual(updates,[{action:'areas',areas:['서울']},{action:'areas',areas:regions},{action:'publish',cardId:ownCard}]);
     const publication=await h.sql('select card_id from public.dating_love_pass_publications');
     assert.deepEqual(publication.rows,[{card_id:ownCard}]);
+
+    // The isolated ledger retains likes after target accounts are removed.
+    await h.sql(`insert into public.dating_love_pass_swipe_likes(actor_user_id,usage_day)
+      select $1,(now() at time zone 'Asia/Seoul')::date from generate_series(1,50)`,[member]);
+    await h.sql('update public.dating_love_passes set credits_remaining=0 where user_id=$1',[member]);
+    await page.reload();
+    await text('추가 지원권 0장').waitFor();
+    await btn('근처 카드 보기').click();
+    await page.locator('h2#love-nearby-title:focus').waitFor();
+    await text('오늘 좋아요 0회 남음').waitFor();
+    await page.getByRole('link',{name:'빠른매칭 보기',exact:true}).waitFor();
+    await nearby.getByRole('heading',{name:'검수 완료 대기 프로필',exact:true}).waitFor();
+    assert.equal(await nearby.getByRole('article').first().getByRole('link').getAttribute('href'),`/community/dating/cards/${waitingCard}?from=love-pass`);
+    await h.sql('update public.dating_love_passes set credits_remaining=40 where user_id=$1',[member]);
+    const beforeUnavailable=swipeReads();
+    h.faults.swipeUnavailable=true;
+    await page.reload();
+    await text('좋아요 하루 50회').waitFor();
+    assert.equal(swipeReads(),beforeUnavailable+1);
+    assert.equal(await text('오늘 좋아요 50회 남음').count(),0);
+    await text('추가 지원권 40장').waitFor();
+    await nearby.getByRole('heading',{name:'검수 완료 대기 프로필',exact:true}).waitFor();
+    h.faults.swipeUnavailable=false;
     h.faults.nearbyLimited=true;
     await page.goto(callback);await text('연애 패스 혜택 적용 완료').waitFor();
     assert.deepEqual(h.providerCalls,['create','confirm']);
@@ -313,6 +416,7 @@ async function check(browser, assets, width) {
     // A fresh scoped request rechecks eligibility; an old view doesn't keep
     // private cards or purchase controls around after verification is revoked.
     await btn('근처 카드 다시 확인').waitFor();
+    const readsBeforeRevocation=swipeReads();
     await h.sql('update public.profiles set phone_verified=false where user_id=$1',[member]);
     await btn('근처 카드 다시 확인').click();
     await page.getByRole('alert').filter({hasText:'패스 이용 상태가 바뀌었어요. 다시 확인해 주세요.'}).waitFor();
@@ -320,6 +424,7 @@ async function check(browser, assets, width) {
     assert.equal(await btn('짐툴 패스 구매하기').count(),0);
     await btn('상태 다시 확인').click();
     await page.getByText('휴대폰 인증을 확인해 주세요.',{exact:false}).waitFor();
+    assert.equal(swipeReads(),readsBeforeRevocation,'No swipe lookup when verification is missing');
     assert.deepEqual(outbound,[]);assert.deepEqual(h.unexpected,[]);assert.deepEqual(h.diagnostics,[]);assert.deepEqual(server.errors,[]);assert.deepEqual(browserErrors,[]);
     assert.equal((await h.sql('select count(*)::int n from public.dating_love_passes')).rows[0].n,1);
   } catch (e) {

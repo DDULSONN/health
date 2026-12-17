@@ -1,4 +1,4 @@
-type ApplyCreditStatus = { baseRemaining: number; creditsRemaining: number; passCreditsRemaining: number | null; total: number };
+type ApplyCreditStatus = { baseRemaining: number; creditsRemaining: number; passCreditsRemaining: number | null; passExpiresAt?: string; total: number };
 
 function isCreditCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -14,7 +14,12 @@ export function readApplyCreditStatus(value: unknown): ApplyCreditStatus | null 
   if (!isCreditCount(baseRemaining) || !isCreditCount(creditsRemaining) ||
       (passCreditsRemaining !== null && !isCreditCount(passCreditsRemaining))) return null;
   const total = baseRemaining + creditsRemaining + (passCreditsRemaining ?? 0);
-  return Number.isSafeInteger(total) ? { baseRemaining, creditsRemaining, passCreditsRemaining, total } : null;
+  if (!Number.isSafeInteger(total)) return null;
+  const status: ApplyCreditStatus = { baseRemaining, creditsRemaining, passCreditsRemaining, total };
+  if (passCreditsRemaining !== null && typeof body.passExpiresAt === "string" && Number.isFinite(Date.parse(body.passExpiresAt))) {
+    status.passExpiresAt = body.passExpiresAt;
+  }
+  return status;
 }
 
 export function readApplyCreditBalance(value: unknown): number | null {

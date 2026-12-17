@@ -152,6 +152,12 @@ function withoutLovePassMypageAdditions(source) {
     `                                      : order.product_type === "dating_love_pass_30d"
                                         ? "짐툴 연애 패스"
 `,
+    `                            {order.status === "paid" && order.product_type === "dating_love_pass_30d" ? (
+                              <Link href="/dating/love-pass" prefetch={false} className="inline-flex min-h-11 items-center px-2 font-semibold text-emerald-800 underline underline-offset-4">
+                                연애 패스 상태 확인
+                              </Link>
+                            ) : null}
+`,
   ];
   for (const [index, addition] of additions.entries()) {
     assert.equal(source.split(addition).length, 2, 'Exact reviewed love-pass MyPage addition: ' + (index + 1));

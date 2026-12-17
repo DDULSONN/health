@@ -53,6 +53,7 @@ import { readDatingJson } from "@/lib/dating-read-json";
 import { canOfferOneOnOneContact, normalizeOneOnOneMatchId, oneOnOneMatchHref } from "@/lib/dating-1on1-match-navigation";
 import DatingPlusOffers from "@/components/dating/DatingPlusOffers";
 import LovePassLink from "@/components/dating/LovePassLink";
+import LovePassIcon from "@/components/dating/LovePassIcon";
 import { resolveOneOnOneHomeReads } from "@/lib/dating-read-recovery";
 import AllPassProfileOfferBanner from "@/components/dating/AllPassProfileOfferBanner";
 import ProfileStartCard from "@/components/dating/ProfileStartCard";
@@ -3621,7 +3622,7 @@ function OpenCardsContent() {
         )}
         {showMemberOffers ? <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-neutral-100 pt-3">
           {hasLovePassQuickMatch ? (
-            <Link href="/dating/love-pass" prefetch={false} className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900">패스 이용 중 <span aria-hidden="true">›</span></Link>
+            <Link href="/dating/love-pass" prefetch={false} className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"><LovePassIcon />패스 이용 중 <span aria-hidden="true">›</span></Link>
           ) : swipeSubscriptionStatus?.status === "active" ? (
             <p className="text-xs text-neutral-600">플러스 이용 중 · 노출 강화 적용</p>
           ) : swipeSubscriptionStatus?.status === "pending" ? (

@@ -90,7 +90,7 @@ async function main() {
             return route.abort();
           }
           if (url.pathname === API) {
-            if (!url.search) {
+            if (!url.search || url.search === '?benefits=1') {
               return route.fulfill({ status: mode === 'error' ? 503 : 200, json: {
                 ...passStatus(), saleAvailable: mode === 'live', purchaseEligible: memberEligible,
                 ownCard: null, pass: activePass ? { id: 'fixture-pass' } : null,
@@ -153,6 +153,7 @@ async function main() {
         await offer.waitFor();
         assert.equal(await offer.count(), 1);
         assert.equal(await offer.getAttribute('href'), '/dating/love-pass');
+        assert.ok(await offer.locator('svg[data-love-pass-icon]').isVisible());
         const [tabBox, matchBox, offerBox] = await Promise.all([tabs.boundingBox(), match.boundingBox(), offer.boundingBox()]);
         assert.ok(tabBox.y < matchBox.y && matchBox.y + matchBox.height <= offerBox.y, 'priority notice stays between the tabs and the offer');
         const peerHeading = page.getByRole('heading', { name: /남자 오픈카드/ });
@@ -173,6 +174,7 @@ async function main() {
         const quickLink = page.getByRole('link', { name: '패스 혜택 보기', exact: true });
         await quickLink.waitFor();
         assert.equal(await quickLink.getAttribute('href'), '/dating/love-pass');
+        assert.ok(await quickLink.locator('svg[data-love-pass-icon]').isVisible());
         assert.equal(await offer.count(), 0, 'only the existing small link remains in quick match');
         const plus = page.getByRole('button', { name: '빠른매칭 플러스', exact: true });
         await plus.click();
@@ -193,6 +195,7 @@ async function main() {
         activePass = true;
         await page.goto(fixture.origin + QUICK);
         await page.getByRole('link', { name: '패스 이용 중', exact: true }).waitFor();
+        assert.ok(await page.getByRole('link', { name: '패스 이용 중', exact: true }).locator('svg[data-love-pass-icon]').isVisible());
         assert.equal(await plus.count(), 0, 'do not upsell Plus to an active Love Pass member');
 
         activePass = false;
@@ -217,6 +220,7 @@ async function main() {
         const quotaPass = quickMatch.getByRole('link', { name: /짐툴 패스 보기.*30일.*30,000원/ });
         await quotaPass.waitFor();
         assert.equal(await quotaPass.getAttribute('href'), PASS);
+        assert.ok(await quotaPass.locator('svg[data-love-pass-icon]').isVisible());
         assert.equal(await quickLink.count(), 0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         await exhaustedOffer.waitFor();
@@ -347,7 +351,7 @@ async function main() {
             (url.pathname.startsWith('/api/') && req.method() !== 'GET' && !url.pathname.startsWith('/api/analytics/'))) {
             forbidden.push(req.method() + ' ' + url.pathname); return route.abort();
           }
-          if (url.pathname === API && !url.search && new URL(req.headers().referer || fixture.origin).pathname === PASS) {
+          if (url.pathname === API && url.search === '?benefits=1' && new URL(req.headers().referer || fixture.origin).pathname === PASS) {
             if (directPassGate) await directPassGate;
             return route.fulfill({ status: directPassStatus, json: directPassStatus === 200
               ? passStatus(true)

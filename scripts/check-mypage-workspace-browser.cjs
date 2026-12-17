@@ -95,6 +95,10 @@ async function main() {
       await shortcuts.getByRole('button', { name: '결제 내역', exact: true }).click();
       await section(page, 'payment');
       await panel(page).getByText('주문번호 fixture-order-20261213', { exact: true }).waitFor();
+      const passCheck = panel(page).getByRole('link', { name: '연애 패스 상태 확인', exact: true });
+      assert.equal(await passCheck.count(), 1);
+      assert.equal(await passCheck.getAttribute('href'), '/dating/love-pass');
+      assert.match(await passCheck.locator('xpath=ancestor::article').innerText(), /fixture-pass-paid/);
       await panel(page).getByRole('button', { name: '결제 내역 새로고침', exact: true }).waitFor();
       assert.ok(log.reads.includes('/api/mypage/payments'));
       assert.ok(await noOverflow(page));
