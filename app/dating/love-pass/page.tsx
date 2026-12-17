@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchClientJson } from "@/lib/client-json-request";
 import { OPEN_QUICK_PASS } from "@/lib/dating-open-quick-pass";
+import { getPassDailyLabel } from "@/lib/contextual-paid-offers";
 import LovePassBenefits from "@/components/dating/LovePassBenefits";
-import { BenefitIcon, PassTicket, nextArrow } from "@/components/dating/LovePassDesign";
+import { BenefitIcon, PassPriceComparison, PassTicket, nextArrow } from "@/components/dating/LovePassDesign";
 import type { LovePassNearbyItem, LovePassOwnCard, LovePassStatus } from "@/lib/dating-love-pass-access";
 
 const passPath = "/dating/love-pass";
 const { priceKrw, durationDays, instantPublishes, instantCooldownDays, extraApplications, dailyLikes, maxPreferredAreas } = OPEN_QUICK_PASS;
+const dailyLabel = getPassDailyLabel(OPEN_QUICK_PASS);
 const dateLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 type Status = { loggedIn: boolean; saleAvailable: boolean; purchaseEligible?: boolean; verified?: boolean; canPublish?: boolean; likesRemaining?: number | null; pass: LovePassStatus | null; ownCard?: LovePassOwnCard | null; error?: string };
 type NearbyState = { items: LovePassNearbyItem[]; error: string; loading: boolean };
@@ -161,18 +163,21 @@ export default function DatingLovePassPage() {
       ) : (
         <section aria-label="패스 구매">
           <PassTicket title="짐툴 패스" active={false}>
-            <span className="font-semibold">{durationDays}일 이용권</span>
-            <span aria-hidden="true" className="mx-1.5 text-zinc-400">·</span>
-            <strong className="text-[15px] text-white">{priceKrw.toLocaleString("ko-KR")}원</strong>
+            <strong className="block text-xl leading-6 tracking-tight text-white">{priceKrw.toLocaleString("ko-KR")}원</strong>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1 text-xs tracking-tight">
+              <span>{durationDays}일 이용권</span>
+              {dailyLabel ? <><span aria-hidden="true">·</span><span className="font-semibold text-[#ffb2c2]">{dailyLabel}</span></> : null}
+            </div>
           </PassTicket>
-          <ul className="my-3 divide-y divide-zinc-100 min-[360px]:my-4">
+          {memberStatus.saleAvailable ? <PassPriceComparison /> : null}
+          <ul className="mb-2 mt-1 divide-y divide-zinc-100 min-[360px]:mb-4 min-[360px]:mt-2">
             {([
               ["nearby", "대기 카드 먼저 보기", `관심 지역 ${maxPreferredAreas}곳에서 공개 전에도 지원`],
-              ["apply", `추가 지원권 ${extraApplications}장`, "매일 무료 지원을 다 쓰면 자동 사용"],
+              ["apply", `추가 지원권 ${extraApplications}장`, `무료 지원 후 자동 사용 · ${durationDays}일 내 사용`],
               ["publish", `내 카드 바로 공개 ${instantPublishes}회`, `${instantCooldownDays}일에 한 번, 대기 없이 24시간 공개`],
               ["quick", "빠른매칭 무제한 보기", `하루 좋아요 ${dailyLikes}회 · 내 프로필 더 자주 노출`],
             ] as const).map(([icon, name, detail]) => (
-              <li key={icon} className="flex items-center gap-3 py-2 min-[360px]:py-3">
+              <li key={icon} className="flex items-center gap-3 py-1 min-[360px]:py-2.5">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-zinc-50"><BenefitIcon name={icon} /></span>
                 <div>
                   <h2 className="text-[15px] font-bold tracking-tight">{name}</h2>
@@ -184,7 +189,7 @@ export default function DatingLovePassPage() {
           {!memberStatus.saleAvailable ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-600">지금은 판매를 준비 중이에요. 이미 결제했다면 <Link href="/mypage?section=payment" className="font-semibold underline">내 결제 내역</Link>에서 확인해 주세요.</p>
             : !memberStatus.purchaseEligible ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-700">휴대폰 인증과 오픈카드 등록을 마치면 구매할 수 있어요. <Link href={memberStatus.verified ? "/dating/card/new" : "/mypage"} className="font-semibold underline">{memberStatus.verified ? "오픈카드 등록" : "인증 확인"}</Link></p>
             : <button type="button" disabled={pending} onClick={purchase} className="min-h-[52px] w-full rounded-2xl bg-rose-600 px-4 text-base! font-bold! text-white hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50">{pending ? "결제창 준비 중…" : "짐툴 패스 구매하기"}</button>}
-          <p className="mt-3 text-center text-xs leading-5 text-zinc-600">자동결제 없음 · 1:1 연락처 교환 별도</p>
+          <p className="mt-1 text-center text-xs leading-5 text-zinc-600 min-[360px]:mt-3">자동결제 없음 · 1:1 연락처 교환 별도</p>
         </section>
       )}
       {!pass || !verified ? feedback : null}

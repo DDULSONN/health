@@ -90,13 +90,13 @@ async function main() {
             return route.abort();
           }
           if (url.pathname === API) {
+            reads++;
             if (!url.search || url.search === '?benefits=1') {
               return route.fulfill({ status: mode === 'error' ? 503 : 200, json: {
                 ...passStatus(), saleAvailable: mode === 'live', purchaseEligible: memberEligible,
                 ownCard: null, pass: activePass ? { id: 'fixture-pass' } : null,
               } });
             }
-            reads++;
             assert.equal(url.search, '?availability=1');
             return route.fulfill({ status: mode === 'error' ? 503 : 200, json: { saleAvailable: mode === 'live' } });
           }
@@ -132,7 +132,7 @@ async function main() {
           return route.continue();
         });
 
-        const offer = page.getByRole('link', { name: '대기 카드 먼저 보기', exact: true });
+        const offer = page.getByRole('link', { name: /짐툴 패스\s*하루 1,000원\s*30일 30,000원/ });
         const match = page.getByRole('region', { name: '서로 수락한 1:1 매칭 안내', exact: true });
         const tabs = page.getByRole('region', { name: '매칭 서비스 선택', exact: true });
         const loadOpenCards = async saleMode => {
@@ -146,9 +146,19 @@ async function main() {
 
         for (const unavailable of ['paused', 'error']) {
           await loadOpenCards(unavailable);
-          assert.equal(await offer.count(), 0, unavailable + ' should not display a sales link');
+          assert.equal(await page.locator('a[href="/dating/love-pass"]').count(), 0, unavailable + ' should not display a sales link');
         }
 
+        activePass = true;
+        await loadOpenCards('live');
+        await page.waitForLoadState('networkidle');
+        assert.equal(await page.getByText('하루 1,000원').count(), 0, 'existing pass holders see no price pitch');
+        activePass = false;
+        memberEligible = false;
+        await loadOpenCards('live');
+        await page.getByRole('link', { name: '대기 카드 먼저 보기', exact: true }).waitFor();
+        assert.equal(await offer.count(), 0);
+        memberEligible = true;
         await loadOpenCards('live');
         await offer.waitFor();
         assert.equal(await offer.count(), 1);
@@ -161,6 +171,7 @@ async function main() {
         assert.ok(Math.abs(offerBox.y - headingBox.y) < 58, 'offer is next to the candidate heading');
         assert.ok(offerBox.y + offerBox.height <= 844 && offerBox.height >= 44 && offerBox.width < width / 2, 'small first-screen touch target, not a banner');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
+        await page.screenshot({path:path.join(screenshots, 'member-home-' + width + '.png')});
         await offer.focus();
         assert.equal(await offer.evaluate(node => node === document.activeElement), true);
 
@@ -189,7 +200,7 @@ async function main() {
         await offer.click();
         await page.waitForURL(fixture.origin + '/dating/love-pass');
         await page.getByRole('heading', { name: '짐툴 패스', exact: true }).waitFor();
-        await page.getByText('30,000원', { exact: true }).waitFor();
+        await page.getByRole('region',{name:'패스 구매'}).getByRole('strong').and(page.getByText('30,000원', { exact: true })).waitFor();
         assert.equal(await page.getByRole('button', { name: '짐툴 패스 구매하기' }).count(), 1);
 
         activePass = true;
@@ -368,7 +379,7 @@ async function main() {
           if (url.pathname === openCards) return route.fulfill({ json: guestOpenCards });
           return route.continue();
         });
-        const offer = page.getByRole('link', { name: /대기 카드 먼저 보기|패스 혜택 보기|패스 이용 중|짐툴 패스 보기/ });
+        const offer = page.locator('a[href="/dating/love-pass"]');
         const plus = page.getByRole('button', { name: /빠른매칭 플러스/ });
         await page.goto(fixture.origin + HOME + GUEST);
         await page.getByRole('link', { name: '가입하고 내 소개 쓰기', exact: true }).waitFor();
@@ -403,6 +414,8 @@ async function main() {
         const assertNoPassMarketing = async () => {
           assert.equal(await guestPass.getByRole('heading', { name: '짐툴 패스', exact: true }).count(), 0);
           assert.equal(await guestPass.getByText('30,000원', { exact: true }).count(), 0);
+          assert.equal(await guestPass.getByText('하루 1,000원').count(), 0);
+          assert.equal(await guestPass.getByText('비교 기준',{exact:true}).count(), 0);
           assert.equal(await guestPass.getByText('대기 카드 먼저 보기', { exact: true }).count(), 0);
           assert.equal(await guestPass.getByRole('button', { name: '짐툴 패스 구매하기' }).count(), 0);
         };

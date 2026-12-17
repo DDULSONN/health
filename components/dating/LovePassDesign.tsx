@@ -1,15 +1,20 @@
 import type { ReactNode } from "react";
 
 import LovePassIcon from "@/components/dating/LovePassIcon";
+import { APPLY_CREDIT_PACK, comparePassProducts, INSTANT_CARD_PRICE_KRW, QUICK_PLUS } from "@/lib/contextual-paid-offers";
+import { OPEN_QUICK_PASS } from "@/lib/dating-open-quick-pass";
+import { DATING_PAID_FIXED_HOURS } from "@/lib/dating-paid";
+
+const comparison = comparePassProducts(OPEN_QUICK_PASS);
+const won = (amount: number) => `${amount.toLocaleString("ko-KR")}원`;
 
 export function PassTicket({ title, active, children }: { title: string; active: boolean; children: ReactNode }) {
   return (
-    <div className="relative flex min-h-32 isolate overflow-hidden rounded-[22px] bg-[#202026] text-white">
-      <div className="flex min-w-0 flex-1 flex-col justify-center px-4 py-5 min-[360px]:px-5 sm:px-6">
-        <span className="flex items-center gap-1.5 text-xs font-semibold text-[#ffb2c2]">
-          {active ? <span className="size-1.5 rounded-full bg-[#ff7794]" /> : null}
-          {active ? "이용 중" : "오픈카드 · 빠른매칭"}
-        </span>
+    <div className={`relative flex isolate overflow-hidden rounded-[22px] bg-[#202026] text-white ${active ? "min-h-32" : "min-h-26 min-[360px]:min-h-32"}`}>
+      <div className="flex min-w-0 flex-1 flex-col justify-center px-4 py-2.5 min-[360px]:px-5 min-[360px]:py-4 sm:px-6">
+        {active ? <span className="flex items-center gap-1.5 text-xs font-semibold text-[#ffb2c2]">
+          <span className="size-1.5 rounded-full bg-[#ff7794]" /> 이용 중
+        </span> : null}
         <h1 className="mb-1.5 mt-1 text-[23px] font-extrabold leading-8 tracking-[-0.045em] min-[360px]:text-[26px]">{title}</h1>
         <div className="break-keep text-[13px] leading-5 tracking-tight text-zinc-200">{children}</div>
       </div>
@@ -27,6 +32,45 @@ export const nextArrow = (
     <path d="m7 4.5 5.5 5.5L7 15.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+
+export function PassPriceComparison() {
+  if (!comparison) return null;
+  const { packs, creditsKrw, cardsKrw, totalKrw, differenceKrw, percent } = comparison;
+  const { durationDays, extraApplications, instantPublishes, instantCooldownDays, dailyLikes } = OPEN_QUICK_PASS;
+  const items = [
+    [`지원권 ${extraApplications}장`, creditsKrw, `${APPLY_CREDIT_PACK.size}장 ${won(APPLY_CREDIT_PACK.priceKrw)} × ${packs}묶음`, `패스 지원권은 ${durationDays}일 안에 사용해요.`],
+    [`대기 없이 등록 ${instantPublishes}회`, cardsKrw, `별도 카드 ${DATING_PAID_FIXED_HOURS}시간 · ${won(INSTANT_CARD_PRICE_KRW)} × ${instantPublishes}회`, `패스는 기존 대기 카드를 ${instantCooldownDays}일에 한 번, 24시간 공개해요.`],
+    [`빠른매칭 플러스 ${QUICK_PLUS.durationDays}일`, QUICK_PLUS.priceKrw, `단품은 하루 ${QUICK_PLUS.dailyLimit}회 보기`, `패스는 무제한 보기와 하루 좋아요 ${dailyLikes}회를 제공해요.`],
+  ] as const;
+  return (
+    <details className="group mt-2 rounded-xl bg-rose-50 tracking-tight">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-1 rounded-xl px-3 py-2 focus-visible:outline-2 focus-visible:outline-rose-700 min-[360px]:px-4 [&::-webkit-details-marker]:hidden">
+        <span className="flex flex-col break-keep">
+          <span className="text-xs leading-5 text-zinc-700">유사 상품 3종 합계 {won(totalKrw)}</span>
+          <span className="text-sm font-bold leading-5 text-rose-800">
+            패스와 {won(differenceKrw)} 차이{percent > 0 && percent < 100 ? ` (약 ${percent}%)` : ""}
+          </span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-rose-900">
+          비교 기준 <span className="rotate-90 group-open:-rotate-90">{nextArrow}</span>
+        </span>
+      </summary>
+      <div className="mx-3 border-t border-rose-200/70 pb-3 text-xs leading-5 text-zinc-700 min-[360px]:mx-4">
+        <dl className="divide-y divide-rose-200/60">
+          {items.map(([name, amount, basis, terms]) => (
+            <div key={name} className="grid grid-cols-[1fr_auto] gap-x-1 break-keep py-2">
+              <dt className="text-[13px] font-semibold text-zinc-950">{name}</dt>
+              <dd className="font-semibold tabular-nums text-zinc-950">{won(amount)}</dd>
+              <dd className="col-span-2">{basis}</dd>
+              <dd className="col-span-2">{terms}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="break-keep border-t border-rose-200/70 pt-2">대기 카드 먼저 보기는 패스 전용이라 합계에서 제외했어요.</p>
+      </div>
+    </details>
+  );
+}
 
 const symbols = {
   nearby: (

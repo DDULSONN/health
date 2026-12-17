@@ -7,12 +7,11 @@ import PaidPolicyNotice from "@/components/PaidPolicyNotice";
 import { createClient } from "@/lib/supabase/client";
 import { normalizeDatingApplyReturn } from "@/lib/dating-apply-return";
 import { APPLY_CREDIT_BALANCE_CHANGED, isApplyCreditBalanceChangeForUser } from "@/lib/apply-credit-balance-events";
-import { readApplyCreditStatus } from "@/lib/contextual-paid-offers";
+import { APPLY_CREDIT_PACK, readApplyCreditStatus } from "@/lib/contextual-paid-offers";
 
 type ApplyCreditsStatusResponse = { loggedIn?: boolean; baseRemaining?: number; creditsRemaining?: number; passCreditsRemaining?: number | null };
 const OPEN_KAKAO_URL = "https://open.kakao.com/o/s2gvTdhi";
-const PACK_SIZE = 5;
-const PACK_AMOUNT = 5000;
+const { size: PACK_SIZE, priceKrw: PACK_AMOUNT } = APPLY_CREDIT_PACK;
 const PAYMENT_CARD_UNAVAILABLE_MESSAGE = "현재 국민/우리/현대 카드는 결제가 되지 않습니다. 다른 카드나 다른 결제수단으로 다시 시도해 주세요.";
 function withPaymentCardNotice(message: string) { return message + "\n" + PAYMENT_CARD_UNAVAILABLE_MESSAGE; }
 export default function ApplyCreditsPage() {

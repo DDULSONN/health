@@ -3,6 +3,31 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const root=path.resolve(__dirname,'..'),read=f=>fs.readFileSync(path.join(root,f),'utf8');
 const mod={exports:{}};new Function('exports',ts.transpileModule(read('lib/contextual-paid-offers.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(mod.exports);
 const {readApplyCreditBalance,readApplyCreditStatus,readNearbyPurchaseCount}=mod.exports;
+test('pass comparison uses three standalone web checkout products and excludes pass-only access',()=>{
+ const {APPLY_CREDIT_PACK: pack,INSTANT_CARD_PRICE_KRW,QUICK_PLUS,comparePassProducts,getPassDailyLabel}=mod.exports;
+ const checkout=read('app/api/payments/toss/create/route.ts');
+ const product=checkout.match(/apply_credits:\s*\{\s*amount:\s*([\d_]+),\s*orderName:\s*"지원권 (\d+)장"/);
+ assert.ok(product,'verify pack price and quantity again if checkout config changes');
+ assert.equal(Number(product[1].replaceAll('_','')),pack.priceKrw);
+ assert.equal(Number(product[2]),pack.size);
+ const card=checkout.match(/paid_card:\s*\{\s*amount:\s*([\d_]+),\s*orderName:\s*"즉시 공개"/);
+ assert.ok(card);
+ assert.equal(Number(card[1].replaceAll('_','')),INSTANT_CARD_PRICE_KRW);
+ assert.match(checkout,/swipe_premium_30d:\s*\{\s*amount:\s*SWIPE_PREMIUM_PRICE_KRW/);
+ const swipe=read('lib/dating-swipe.ts');
+ for(const [key,value] of Object.entries({PRICE_KRW:QUICK_PLUS.priceKrw,DURATION_DAYS:QUICK_PLUS.durationDays,DAILY_LIMIT:QUICK_PLUS.dailyLimit})){
+  assert.match(swipe,new RegExp('export const SWIPE_PREMIUM_'+key+'\\s*=\\s*'+value+';'));
+ }
+ const {OPEN_QUICK_PASS:pass}=loadRoute('lib/dating-open-quick-pass.ts',{});
+ assert.equal(getPassDailyLabel(pass),'하루 1,000원');
+ assert.deepEqual(comparePassProducts(pass),{packs:8,creditsKrw:40_000,cardsKrw:40_000,totalKrw:110_000,differenceKrw:80_000,percent:73});
+ assert.equal(comparePassProducts({...pass,extraApplications:20,instantPublishes:2}).totalKrw,70_000);
+ for(const change of [{extraApplications:39},{instantPublishes:0},{instantPublishes:6},{durationDays:31},{priceKrw:110_000}]){
+  assert.equal(comparePassProducts({...pass,...change}),null);
+ }
+ assert.equal(getPassDailyLabel({...pass,durationDays:0}),null);
+ assert.equal(getPassDailyLabel({...pass,durationDays:31}),null);
+});
 for(const [name,value,want] of [
  ['zero verified balance',{loggedIn:true,baseRemaining:0,creditsRemaining:0},0],
  ['free allowance remains',{loggedIn:true,baseRemaining:2,creditsRemaining:0},2],
