@@ -14,6 +14,7 @@ function evaluate(code, bindings = {}) {
 const { createLatestRequest } = evaluate(read('lib/latest-request.ts'));
 const rules = evaluate(read('lib/dating-1on1-refresh-response.ts'));
 const readRecovery = evaluate(read('lib/dating-read-recovery.ts'));
+const { orderBrowseGroup } = evaluate(read('lib/dating-1on1-browse.ts'));
 const home = read('app/community/dating/cards/page.tsx');
 const ast = ts.createSourceFile('home.tsx', home, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let loader, viewerGate;
@@ -30,7 +31,7 @@ const phone = '010-0000-0000';
 function fixture() {
   const state = {}, overrides = {}, calls = [];
   const ctx = {
-    ...rules, ...readRecovery, useCallback: fn => fn,
+    ...rules, ...readRecovery, orderBrowseGroup, useCallback: fn => fn,
     oneOnOneHomeRequest: createLatestRequest(), oneOnOneRecommendationsRequest: createLatestRequest(),
     oneOnOneRefreshNeedsReloadRef: { current: true },
     fetch: async (url, init) => {
@@ -62,6 +63,17 @@ for (const failure of ['http', 'network', 'malformed']) test('recommendation ' +
   assert.equal(f.state.OneOnOneHomeError, ''); assert.equal(f.state.OneOnOneHomeLoading, false);
   assert.ok(f.state.OneOnOneRecommendationsError); assert.deepEqual(f.state.OneOnOneRecommendations, []);
   assert.equal(f.state.OneOnOneRecommendationsLoading, false); assert.equal(f.calls.length, 4);
+});
+test('after a sent request only refresh the match summary; preserve the remaining deck and quota guard', async () => {
+  const f = fixture();
+  const deck = [{ source_card_id: 'source', recommendations: [{ id: 'other' }], refresh_remaining: 2 }];
+  f.state.OneOnOneRecommendations = deck;
+  await f.reload(true, false, true);
+  assert.equal(f.state.OneOnOneRecommendations, deck);
+  assert.equal(f.state.OneOnOneHome.matches[0].counterparty_phone, phone);
+  assert.equal(f.ctx.oneOnOneRefreshNeedsReloadRef.current, true);
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls.some(url => url.endsWith('/recommendations/my')), false);
 });
 test('slow recommendations do not delay the core match commit or expose stale candidates', async () => {
   const f = fixture(), pending = deferred(); f.state.OneOnOneRecommendations = [{ source_card_id: 'stale' }];
