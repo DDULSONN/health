@@ -8044,11 +8044,22 @@ export default function MyPage() {
   }
 
   if (accountBanStatus?.is_banned) {
+    const reason = accountBanStatus.banned_reason?.trim() ?? "";
+    const personalNoticePrefix = "개인 안내: ";
+    const personalNotice = reason.startsWith(personalNoticePrefix)
+      ? reason.slice(personalNoticePrefix.length).trim()
+      : "";
+
     return (
       <main className="mx-auto flex min-h-[calc(100dvh-80px)] max-w-2xl items-center px-4 py-10">
         <section className="w-full rounded-2xl border border-red-200 bg-white px-6 py-10 text-center shadow-[0_20px_60px_rgba(127,29,29,0.12)] sm:px-8">
           <p className="text-xs font-bold text-red-600">계정 이용 제한</p>
           <h1 className="mt-3 text-2xl font-bold text-neutral-950">계정이 밴 처리되었습니다.</h1>
+          {personalNotice && (
+            <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-neutral-800">
+              {personalNotice}
+            </p>
+          )}
           <p className="mt-3 text-sm leading-6 text-neutral-600">
             계정 관련 문의가 필요한 경우 아래 이메일로 연락해주세요.
           </p>
