@@ -6,6 +6,7 @@ import { compareTypes, questions, resultPath, scoreQuiz, typeForId, type Choice,
 import styles from "./LoveTest.module.css";
 
 import RunningHeart from "@/components/RunningHeart";
+import { sajuVisible } from "@/lib/saju/visibility";
 
 function Share({ result }: { result: RomanceType }) {
   const [notice, setNotice] = useState("");
@@ -79,10 +80,10 @@ function Result({ result, shared, friend, start }: {
       <p className={styles.small}>표현, 약속, 함께하는 시간, 데이트에 관한 답을 각각 세 개씩 모아 본 재미용 테스트예요.</p>
       <div className="mt-5 grid gap-2">
         <Link className={styles.next} prefetch={false} href="/community/dating/cards?tab=one_on_one">1:1 소개팅 둘러보기 <span aria-hidden="true">→</span></Link>
-        <Link className={styles.next} prefetch={false} href="/saju">
+        {sajuVisible ? <Link className={styles.next} prefetch={false} href="/saju">
           <div>나는 누구와 오래갈까?<small className="block font-normal">연애·결혼 사주 · 1회 1,000원</small></div>
           <span aria-hidden="true">→</span>
-        </Link>
+        </Link> : null}
       </div>
       {!shared && <button className={styles.back} type="button" onClick={start}>다시 해보기</button>}
     </>

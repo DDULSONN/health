@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { sajuVisible } from "@/lib/saju/visibility";
 import { DEFAULT_TOOLS_PATCH_NOTE, readToolsPatchNote } from "@/lib/tools-patch-note";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ const TOOLS = [
       </svg>
     ),
   },
-  {
+  ...(sajuVisible ? [{
     href: "/saju",
     title: "연애·결혼 사주",
     description: "12개월 연애운과 3년의 흐름 · 1,000원",
@@ -25,7 +26,7 @@ const TOOLS = [
         <path d="m17 2 1.4 3.6L22 7l-3.6 1.4L17 12l-1.4-3.6L12 7l3.6-1.4Z" />
       </svg>
     ),
-  },
+  }] : []),
   {
     href: "/flirting-generator",
     title: "헬스장 플러팅 대사",

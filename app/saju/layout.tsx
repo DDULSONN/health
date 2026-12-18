@@ -1,19 +1,22 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { sajuVisible } from "@/lib/saju/visibility";
 import Link from "next/link";
 import cover from "./jimnyang-saju.webp";
 import css from "./saju.module.css";
 
 const shareImage = { url: cover.src, width: cover.width, height: cover.height, alt: "매화 아래서 원앙 한 쌍을 보며 책을 쓰는 짐냥이" };
 
-export const metadata: Metadata = {
+export const metadata: Metadata = sajuVisible ? {
   title: "연애·결혼 사주",
   description: "일주와 오행으로 보는 연애 성향, 잘 맞는 상대와 결혼 생활, 12개월 연애운과 3년의 흐름을 한 번에 살펴보세요. 1회 1,000원.",
   alternates: { canonical: "/saju" },
   openGraph: { title: "나는 누구와 오래갈까?", description: "짐냥이의 연애·결혼 사주 · 12개월 연애운과 3년의 흐름 · 1회 1,000원", url: "/saju", images: [shareImage] },
   twitter: { card: "summary_large_image", title: "나는 누구와 오래갈까? | 짐툴", images: [shareImage] },
-};
+} : { robots: { index: false, follow: false } };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
+  if (!sajuVisible) notFound();
   return (
     <main className={css.scene} id="reading">
       <div className={css.sheet}>

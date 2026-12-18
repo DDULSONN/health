@@ -27,6 +27,7 @@ async function start() {
     const compiler = webpack({
       mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/instagram-spotlight-browser.tsx'),
       output: { path: output, filename: 'fixture.js' },
+      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_SAJU_VISIBLE': JSON.stringify(process.env.NEXT_PUBLIC_SAJU_VISIBLE || 'false') })],
       resolve: { extensions: ['.tsx', '.ts', '.js'], alias: {
         '@': ROOT,
         'next/link': path.join(__dirname, 'fixtures/friend-recommendation-link.tsx'),
@@ -397,7 +398,7 @@ async function main() {
     await emptyPage.getByRole('region', { name: '특별 고정' }).waitFor();
     await emptyPage.clock.fastForward(26000);
     await emptyPage.getByText('표시할 카드가 없어요.').waitFor();
-    assert.equal(await emptyPage.locator('a[href="/saju"]').count(), 1, 'a new session can see hints');
+    assert.equal(await emptyPage.locator('a[href="/saju"]').count(), process.env.NEXT_PUBLIC_SAJU_VISIBLE === 'true' ? 1 : 0, 'a new session respects saju visibility');
     assert.equal(await emptyPage.locator('[data-card-id]').count(), 0);
     assert.equal(await emptyPage.getByRole('button', { name: '더보기' }).isVisible(), true);
     await emptyContext.close();

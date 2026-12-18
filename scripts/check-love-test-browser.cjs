@@ -34,7 +34,7 @@ test("anonymous mobile test, back/edit, result-only sharing and friend's retake"
         }
         await button("친구와 결과 비교하기").waitFor();
         assert.equal(await page.locator("main a[href='/community/dating/cards?tab=one_on_one']").count(), 1);
-        assert.equal(await page.locator("main a[href='/saju']").count(), 1);
+        assert.equal(await page.locator("main a[href='/saju']").count(), process.env.NEXT_PUBLIC_SAJU_VISIBLE === "true" ? 1 : 0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
       await page.goto(origin + "/love-test?t=unknown&source=private");

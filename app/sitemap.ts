@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { sajuVisible } from "@/lib/saju/visibility";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://helchang.com").origin;
@@ -13,7 +14,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${baseUrl}/snacks`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${baseUrl}/tools`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${baseUrl}/love-test`, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${baseUrl}/saju`, changeFrequency: "monthly", priority: 0.7 },
+    ...(sajuVisible ? [{ url: `${baseUrl}/saju`, changeFrequency: "monthly" as const, priority: 0.7 }] : []),
     { url: `${baseUrl}/flirting-generator`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${baseUrl}/community`, changeFrequency: "daily", priority: 0.8 },
     { url: `${baseUrl}/community/bodycheck`, changeFrequency: "daily", priority: 0.8 },

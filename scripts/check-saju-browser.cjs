@@ -6,6 +6,7 @@ const { test } = require("node:test");
 const base = process.env.SAJU_TEST_ORIGIN || "http://127.0.0.1:3318";
 assert.match(base, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
 const id = "c".repeat(32);
+const visible = process.env.NEXT_PUBLIC_SAJU_VISIBLE === "true";
 
 const { load } = require("./fixtures/contact-checkout-runtime.cjs");
 
@@ -53,7 +54,24 @@ test("retired preview cannot disclose a reading even on direct POST", async () =
   assert.doesNotMatch(await res.text(), /"preview"|"report"|"pillars"|"solarDate"/);
 });
 
-test("mobile: login and paid gate, consent, lunar checkout, previous order and reading during sales pause", async () => {
+test("hidden saju: no product pages, promotions, sitemap entry or sales", { skip: visible }, async () => {
+  for (const path of ["/saju", "/saju/sample", "/saju?orderId=" + id]) {
+    const res = await fetch(base + path, { redirect: "manual" });
+    assert.equal(res.status, 404, path);
+    assert.doesNotMatch(await res.text(), /연애·결혼 사주|나는 누구와 오래갈까/);
+  }
+  for (const path of ["/landing", "/tools", "/sitemap.xml", "/refund", "/privacy"]) {
+    const res = await fetch(base + path);
+    assert.equal(res.status, 200, path);
+    const body = await res.text();
+    assert.doesNotMatch(body, /연애·결혼 사주|href="\/saju|\/saju<\/loc>/);
+    if (["/landing", "/tools", "/sitemap.xml"].includes(path)) assert.match(body, /\/love-test/);
+  }
+  const status = await (await fetch(base + "/api/saju/orders")).json();
+  assert.equal(status.enabled, false);
+});
+
+test("mobile: login and paid gate, consent, lunar checkout, previous order and reading during sales pause", { skip: !visible }, async () => {
   const browser = await chromium.launch({ headless: true });
   const report = paidReport();
   const order = base + "/saju?orderId=" + id;
@@ -235,7 +253,7 @@ test("mobile: login and paid gate, consent, lunar checkout, previous order and r
   } finally { await browser.close(); }
 });
 
-test("paid saju: opt in once per order, check pending requests, retry explicitly, preserve base report", async () => {
+test("paid saju: opt in once per order, check pending requests, retry explicitly, preserve base report", { skip: !visible }, async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 812 }, isMobile: true, hasTouch: true });

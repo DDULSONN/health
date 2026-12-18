@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { load } = require("./fixtures/contact-checkout-runtime.cjs");
 
 const live = {
+  NEXT_PUBLIC_SAJU_VISIBLE: "true",
   VERCEL_ENV: "production", TOSS_SECRET_KEY: "live_sk_fixture",
   NEXT_PUBLIC_SITE_URL: "https://helchang.com", SAJU_CHECKOUT_ENABLED: "true",
   SAJU_FINGERPRINT_KEY: "x".repeat(32),

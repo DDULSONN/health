@@ -262,6 +262,7 @@
 }
 .explore svg { flex: none; width: 23%; height: auto; }
 .explore .heart { width: 34%; margin-inline: -3% -2%; }
+.explore a:only-child .heart { max-width: 9rem; margin-inline-end: 0; }
 @media (max-width: 355px) {
   .explore a { padding: .85rem; }
   .explore small { font-size: .74rem; }

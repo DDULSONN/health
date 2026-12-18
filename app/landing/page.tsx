@@ -4,6 +4,7 @@ import Link from "next/link";
 import LandingStories from "@/components/LandingStories";
 import RunningHeart from "@/components/RunningHeart";
 import SajuArt from "@/app/saju/SajuArt";
+import { sajuVisible } from "@/lib/saju/visibility";
 import LandingSeenMarker from "./LandingSeenMarker";
 import styles from "./LandingPage.module.css";
 
@@ -51,7 +52,7 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <nav className={styles.explore} aria-label="연애 성향 테스트와 사주">
+        <nav className={styles.explore} aria-label={sajuVisible ? "연애 성향 테스트와 사주" : "연애 성향 테스트"}>
           <Link href="/love-test" prefetch={false}>
             <span>
               <small>연애 성향 테스트 · 12문항</small>
@@ -60,14 +61,14 @@ export default function LandingPage() {
             </span>
             <RunningHeart className={styles.heart} />
           </Link>
-          <Link href="/saju" prefetch={false}>
+          {sajuVisible ? <Link href="/saju" prefetch={false}>
             <span>
               <small>연애·결혼 사주</small>
               <strong>나는 누구와 오래갈까?</strong>
               <b>1회 1,000원 <span aria-hidden="true">→</span></b>
             </span>
             <SajuArt />
-          </Link>
+          </Link> : null}
         </nav>
 
         <section className={styles.startFlow} aria-labelledby="start-flow-title">

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import RunningHeart from "@/components/RunningHeart";
 import SajuArt from "@/app/saju/SajuArt";
+import { sajuVisible } from "@/lib/saju/visibility";
 
 const dismissKey = "jimtool:romance-hint:v1";
 
@@ -15,7 +16,7 @@ function wasDismissed() {
 // Mounted only after the feed/session has resolved. One dismissal covers both tabs.
 export default function RomanceHint({ kind }: { kind: "quiz" | "saju" }) {
   const [hidden, setHidden] = useState(wasDismissed);
-  if (hidden) return null;
+  if (hidden || (kind === "saju" && !sajuVisible)) return null;
   const quiz = kind === "quiz";
   return (
     <aside aria-label="짐툴에서 가볍게 해보기" className={`col-span-full flex items-center rounded-2xl text-left ${quiz ? "bg-[#fff1e9]" : "mt-4 bg-[#edf4ee]"}`}>

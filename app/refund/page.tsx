@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import LegalPageLayout from "@/components/LegalPageLayout";
+import { sajuVisible } from "@/lib/saju/visibility";
 
 export const metadata: Metadata = {
   title: "환불 및 취소 규정",
@@ -29,10 +30,10 @@ export default function RefundPage() {
         <p>
           일부 상품은 결제 즉시 열람 권한, 노출 권한, 지원권 지급, 연락처 교환 등 디지털 서비스 제공이 시작됩니다.
         </p>
-        <p>
+        {sajuVisible ? <p>
           연애·결혼 사주는 1회 1,000원이며 결제 직후 구매한 계정에서 열람할 수 있습니다. 선택형 AI 해석은 추가 요금이 없습니다.
           결제 후 풀이가 보이지 않으면 다시 결제하지 말고 주문번호와 함께 문의해 주세요. 전액 환불되면 저장된 풀이와 AI 해석은 삭제됩니다.
-        </p>
+        </p> : null}
       </Section>
 
       <Section title="2. 환불 검토가 가능한 경우">

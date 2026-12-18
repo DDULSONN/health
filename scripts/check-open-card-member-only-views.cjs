@@ -144,7 +144,7 @@ function fixture({ signedIn = false, legacy = false, missingFlag = false, blocke
       if (Object.hasOwn(deps, name)) return deps[name];
       if (name === '@/components/RunningHeart' || name === '@/app/saju/SajuArt') return load(name.slice(2) + '.tsx');
       if (name === '@/lib/images' || name === '@/lib/dating-card-photo-visibility'
-        || name === '@/lib/instagram-spotlight-feed') return load(name.slice(2) + '.ts');
+        || name === '@/lib/instagram-spotlight-feed' || name === '@/lib/saju/visibility') return load(name.slice(2) + '.ts');
       assert.fail(`Unexpected dependency: ${name}`);
     }, { env: { NEXT_PUBLIC_SUPABASE_URL: cdn, NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED: spotlightEnabled ? '1' : '0' } },
     () => assert.fail('Unexpected upstream fetch'), { log() {}, warn() {}, error() {} });

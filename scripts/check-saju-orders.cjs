@@ -39,12 +39,16 @@ test("saju payments: private snapshots, duplicate requests, confirmation, recove
     "@/lib/saju/report": { buildSajuReport: () => report },
     "@/lib/saju/input": { parseSajuInput: raw => raw?.date === input.date ? raw : null },
   };
+  const hidden = load("app/api/saju/orders/route.ts",deps,{process:{env:{...env,SAJU_CHECKOUT_ENABLED:"true"}}});
+  env.NEXT_PUBLIC_SAJU_VISIBLE = "true";
   const route = load("app/api/saju/orders/route.ts",deps,{process:{env}});
   const post = (value = input) => route.POST(request({ input:value, amount:10, status:"paid", userId:id(2) },"/api/saju/orders"));
   const get = order => route.GET(new Request("https://example.test/api/saju/orders" + (order ? "?orderId=" + order : "")));
   assert.equal((await post()).status,401);
   assert.deepEqual(await (await get()).json(),{ok:true,enabled:false,authenticated:false,orders:[]});
   current = id(1);
+  assert.equal((await hidden.POST(request({input},"/api/saju/orders"))).status,503);
+  assert.equal((await (await hidden.GET(new Request("https://example.test/api/saju/orders"))).json()).enabled,false);
   assert.equal((await post()).status,503);
   env.SAJU_CHECKOUT_ENABLED="true";
   authMode="bearer";
