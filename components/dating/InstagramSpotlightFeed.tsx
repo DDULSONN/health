@@ -34,7 +34,8 @@ function useSpotlightExpiry(items: OpenCardRow[]) {
   return useSyncExternalStore(subscribe, getSnapshot, noExpiry);
 }
 
-export default function InstagramSpotlightFeed<T extends OpenCardRow>({ items, paidCards, emptyNotice, pagination, renderCard }: {
+export default function InstagramSpotlightFeed<T extends OpenCardRow>({ items, paidCards, emptyNotice, pagination, renderCard, inlineHint }: {
+  inlineHint?: ReactElement | null;
   items: T[];
   paidCards: ReactElement | null;
   emptyNotice: ReactElement;
@@ -57,9 +58,14 @@ export default function InstagramSpotlightFeed<T extends OpenCardRow>({ items, p
       </section>
     ) : null}
     {regular.length > 0 ? (
-      <div role="group" aria-label="일반 오픈카드" className="grid grid-cols-2 gap-2.5 md:gap-3">{regular.map(renderCard)}</div>
+      <div role="group" aria-label="일반 오픈카드" className="grid grid-cols-2 gap-2.5 md:gap-3">
+        {regular.slice(0, 4).map(renderCard)}
+        {inlineHint}
+        {regular.slice(4).map(renderCard)}
+      </div>
     ) : null}
     {!paidCards && !pinned.length && !regular.length ? emptyNotice : null}
+    {!regular.length ? inlineHint : null}
     {pagination}
   </>;
 }

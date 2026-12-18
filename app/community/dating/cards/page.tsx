@@ -14,6 +14,7 @@ import { useOneOnOneInboxBadge } from "@/lib/use-one-on-one-inbox-badge";
 import { orderBrowseGroup, reconcileBrowseGroup, removeSentCandidate } from "@/lib/dating-1on1-browse";
 import PaidRegistrationStatus from "@/components/dating/PaidRegistrationStatus";
 import InstantOpenCardHint from "@/components/dating/InstantOpenCardHint";
+import RomanceHint from "@/components/dating/RomanceHint";
 import OpenCardRelistActions from "@/components/dating/OpenCardRelistActions";
 import QuickMatchQuotaOffer from "@/components/dating/QuickMatchQuotaOffer";
 import { openCardWaitDescription } from "@/lib/open-card-wait-description";
@@ -3709,6 +3710,10 @@ function OpenCardsContent() {
       </section>
       ) : null}
       {showQuickMatchSection ? profileStartCard : null}
+      {showQuickMatchSection && showMemberOffers && swipeReady && swipeState.loggedIn && !swipeState.loadError &&
+        !swipeRefreshing && !swipeRegistrationRequired && !swipeState.candidate && !swipePremiumGuideOpen ? (
+          <RomanceHint kind="saju" />
+        ) : null}
 
       {showQuickMatchSection && swipePremiumGuideOpen && showSwipePlusOffer && swipeSubscriptionStatus?.status === "none" ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4" role="dialog" aria-modal="true">
@@ -3875,6 +3880,7 @@ function OpenCardsContent() {
           guideOpen={openCardMatchGuideOpen}
           onGuideToggle={() => setOpenCardMatchGuideOpen((open) => !open)}
           showPassOffer={showMemberOffers}
+          showQuizHint={viewerSessionReady && !viewerSessionError && !paidCardsLoading && !paidCardsError}
         />
       ) : null}
 
@@ -4029,6 +4035,7 @@ function Section({
   guideOpen,
   onGuideToggle,
   showPassOffer,
+  showQuizHint,
 }: {
   title: string;
   currentCount: number;
@@ -4041,6 +4048,7 @@ function Section({
   guideOpen: boolean;
   onGuideToggle: () => void;
   showPassOffer: boolean;
+  showQuizHint: boolean;
 }) {
   const pinnedPaidItems = paidItems;
 
@@ -4075,6 +4083,7 @@ function Section({
       </div>
       <InstagramSpotlightFeed
         items={items}
+        inlineHint={showQuizHint ? <RomanceHint kind="quiz" /> : null}
         paidCards={pinnedPaidItems.length > 0 ? (
           <div className={`mb-3 grid gap-2.5 md:gap-3 ${pinnedPaidItems.length === 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2"}`}>
             {pinnedPaidItems.map((card) => (

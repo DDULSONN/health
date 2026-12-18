@@ -142,6 +142,7 @@ function fixture({ signedIn = false, legacy = false, missingFlag = false, blocke
     cache.set(key, out);
     new Function('exports', 'require', 'process', 'fetch', 'console', outputText)(out, name => {
       if (Object.hasOwn(deps, name)) return deps[name];
+      if (name === '@/components/RunningHeart' || name === '@/app/saju/SajuArt') return load(name.slice(2) + '.tsx');
       if (name === '@/lib/images' || name === '@/lib/dating-card-photo-visibility'
         || name === '@/lib/instagram-spotlight-feed') return load(name.slice(2) + '.ts');
       assert.fail(`Unexpected dependency: ${name}`);

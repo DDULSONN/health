@@ -129,6 +129,28 @@ function withoutLovePassPaymentAdditions(source, kind) {
 
 function withoutLovePassMypageAdditions(source) {
   source = source.replace(/\r\n/g, '\n');
+  // Confirm both labels stay after the existing product/paid-status guards
+  // and that only paid orders link to their own report. Remove these exact
+  // additions before checking the original payment and admin contracts.
+  const saju = [
+    ['  if (order.product_type === "love_fortune_detail") return "연애운 상세 분석";\n',
+      '  if (order.product_type === "saju_report") return "연애·결혼 사주";\n'],
+    ['  if (order.product_type === "love_fortune_detail") return "연애운 상세 분석 이용권 반영 완료";\n',
+      '  if (order.product_type === "saju_report") return "사주 풀이 저장 완료";\n'],
+    [`                                매출전표 보기
+                              </a>
+                            ) : null}
+`, `                            {order.status === "paid" && order.product_type === "saju_report" ? (
+                              <Link href={"/saju?orderId=" + encodeURIComponent(order.toss_order_id)} prefetch={false} className="inline-flex min-h-11 items-center px-2 font-semibold text-emerald-800 underline underline-offset-4">
+                                내 사주 풀이 다시 보기
+                              </Link>
+                            ) : null}
+`],
+  ];
+  for (const [before, addition] of saju) {
+    assert.equal(source.split(before + addition).length, 2, 'Exact reviewed saju MyPage addition and placement');
+    source = source.replace(before + addition, before);
+  }
   // Only undo the two reviewed basket UI lines. Keep every existing payment,
   // matching, and contact-disclosure action protected by the same snapshot.
   const basketImport = 'import FriendRecommendButton, { FriendRecommendationBasketButton } from "@/components/dating/sharing/FriendRecommendButton";\n';

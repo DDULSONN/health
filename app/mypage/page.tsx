@@ -794,6 +794,7 @@ function formatPaymentProductLabel(order: MyPaymentCenterOrder) {
   if (order.product_type === "dating_all_pass_30d") return "매칭 올패스 30일";
   if (order.product_type === "dating_love_pass_30d") return "짐툴 연애 패스";
   if (order.product_type === "love_fortune_detail") return "연애운 상세 분석";
+  if (order.product_type === "saju_report") return "연애·결혼 사주";
   if (order.product_type === "account_unban") return "계정 이용 제한 해제";
   return order.order_name ?? order.product_type;
 }
@@ -829,6 +830,7 @@ function formatPaymentResultLabel(order: MyPaymentCenterOrder) {
   if (order.product_type === "dating_all_pass_30d") return "두 플러스 적용 완료";
   if (order.product_type === "dating_love_pass_30d") return "연애 패스 혜택 적용 완료";
   if (order.product_type === "love_fortune_detail") return "연애운 상세 분석 이용권 반영 완료";
+  if (order.product_type === "saju_report") return "사주 풀이 저장 완료";
   if (order.product_type === "account_unban") return "계정 이용 제한 해제 완료";
   return "결제 완료";
 }
@@ -9566,6 +9568,11 @@ export default function MyPage() {
                               >
                                 매출전표 보기
                               </a>
+                            ) : null}
+                            {order.status === "paid" && order.product_type === "saju_report" ? (
+                              <Link href={"/saju?orderId=" + encodeURIComponent(order.toss_order_id)} prefetch={false} className="inline-flex min-h-11 items-center px-2 font-semibold text-emerald-800 underline underline-offset-4">
+                                내 사주 풀이 다시 보기
+                              </Link>
                             ) : null}
                             {order.status === "paid" && order.product_type === "dating_love_pass_30d" ? (
                               <Link href="/dating/love-pass" prefetch={false} className="inline-flex min-h-11 items-center px-2 font-semibold text-emerald-800 underline underline-offset-4">

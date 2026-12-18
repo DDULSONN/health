@@ -141,6 +141,7 @@ function formatProductType(productType?: string, orderName?: string | null) {
   if (productType === "swipe_premium_30d") return "빠른매칭 플러스";
   if (productType === "dating_all_pass_30d") return "매칭 올패스 30일";
   if (productType === "dating_love_pass_30d") return "짐툴 연애 패스";
+  if (productType === "saju_report") return "연애·결혼 사주";
   if (productType === "love_fortune_detail") return "연애운 상세 풀이";
   if (productType === "account_unban") return "계정 이용 제한 해제";
   return "-";
@@ -737,6 +738,8 @@ function PaymentSuccessContent() {
   const applyReturn = result?.productType === "apply_credits" ? normalizeDatingApplyReturn(searchParams.get("returnTo")) : null;
   const primaryAction = applyReturn
     ? { href: applyReturn, label: "보던 상대에게 지원 이어가기" }
+    : result?.productType === "saju_report" && result.orderId
+      ? { href: "/saju?orderId=" + encodeURIComponent(result.orderId), label: "내 사주 풀이 보기" }
     : result?.productType === "apply_credits"
       ? { href: "/community/dating/cards", label: "오픈카드 보러 가기" }
       : getPrimaryAction(result?.productType, result?.orderName, searchParams.get("province"), result?.matchId);
@@ -764,6 +767,8 @@ function PaymentSuccessContent() {
               <p className="mt-1 text-sm text-emerald-900">주문번호: {result.orderId ?? "-"}</p>
               {isLoveFortune ? (
                 <p className="mt-1 text-sm font-semibold text-emerald-900">잠시만 기다리면 이 화면에서 바로 상세 풀이가 열립니다.</p>
+              ) : result.productType === "saju_report" ? (
+                <p className="mt-1 text-sm text-emerald-900">연애·결혼 사주에서 언제든 다시 볼 수 있어요.</p>
               ) : (
                 <p className="mt-1 text-sm text-emerald-900">결제 키: {result.paymentKey ?? "-"}</p>
               )}
@@ -805,6 +810,8 @@ function PaymentSuccessContent() {
                           ? "1:1·빠른매칭 플러스 적용 완료"
                         : result.productType === "dating_love_pass_30d"
                           ? "연애 패스 혜택 적용 완료"
+                        : result.productType === "saju_report"
+                          ? "사주 풀이 저장 완료"
                           : result.productType === "city_view"
                             ? "가까운 후보 30명 열람권 반영 완료"
                             : result.productType === "love_fortune_detail"

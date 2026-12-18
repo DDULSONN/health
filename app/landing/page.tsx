@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import LandingStories from "@/components/LandingStories";
+import RunningHeart from "@/components/RunningHeart";
+import SajuArt from "@/app/saju/SajuArt";
 import LandingSeenMarker from "./LandingSeenMarker";
 import styles from "./LandingPage.module.css";
 
@@ -48,6 +50,25 @@ export default function LandingPage() {
             <Image className={styles.heroPoster} src="/landing/jimtool-store-hero.webp" alt="" width={1200} height={2601} sizes="(max-width: 699px) 250px, 360px" preload />
           </div>
         </section>
+
+        <nav className={styles.explore} aria-label="가입 없이 먼저 해보기">
+          <Link href="/love-test" prefetch={false}>
+            <span>
+              <small>연애 성향 테스트 · 12문항</small>
+              <strong>운동은 각자, 연애는 같이?</strong>
+              <b>내 유형 알아보기 <span aria-hidden="true">→</span></b>
+            </span>
+            <RunningHeart className={styles.heart} />
+          </Link>
+          <Link href="/saju" prefetch={false}>
+            <span>
+              <small>연애·결혼 사주</small>
+              <strong>나는 누구와 편안해질까?</strong>
+              <b>내 사주 미리보기 <span aria-hidden="true">→</span></b>
+            </span>
+            <SajuArt />
+          </Link>
+        </nav>
 
         <section className={styles.startFlow} aria-labelledby="start-flow-title">
           <div className={styles.sectionCopy}>

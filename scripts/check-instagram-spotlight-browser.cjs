@@ -41,7 +41,7 @@ async function start() {
     });
   });
   const css = (await postcss([tailwind({ base: ROOT })]).process(
-    '@import "tailwindcss" source(none);\n@source "./components/dating/InstagramSpotlightCard.tsx";\n@source "./components/dating/InstagramSpotlightFeed.tsx";\n@source "./components/admin/AdminInstagramSpotlightPanel.tsx";\n@source "./scripts/fixtures/instagram-spotlight-browser.tsx";',
+    '@import "tailwindcss" source(none);\n@source "./components/dating/InstagramSpotlightCard.tsx";\n@source "./components/dating/InstagramSpotlightFeed.tsx";\n@source "./components/dating/RomanceHint.tsx";\n@source "./components/admin/AdminInstagramSpotlightPanel.tsx";\n@source "./scripts/fixtures/instagram-spotlight-browser.tsx";',
     { from: path.join(ROOT, 'instagram-spotlight-fixture.css') },
   )).css;
   const app = fs.readFileSync(path.join(output, 'fixture.js'));
@@ -367,6 +367,9 @@ async function main() {
       assert.equal(await pinned.locator('[data-card-id="rejoins"]').getByRole('link', { name: '지원하기' }).getAttribute('href'), '/community/dating/cards/rejoins/apply');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       await page.screenshot({ path: path.join(fixture.output, `pinned-feed-${width}.png`), fullPage: true });
+      assert.equal(await ordinary.locator('a[href="/love-test"]').count(), 1);
+      await ordinary.getByRole('button', {name: '이번 방문에 안내 숨기기'}).tap();
+      assert.equal(await page.locator('a[href="/love-test"]').count(), 0);
 
       await page.clock.fastForward(31000);
       await pinned.waitFor({ state: 'hidden' });
@@ -378,6 +381,9 @@ async function main() {
       await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
       await page.locator('[data-card-id="rejoins"]').waitFor({ state: 'hidden' });
       assert.deepEqual(await ids(ordinary), ['before', 'after']);
+      await page.goto(fixture.origin + '/feed/empty');
+      await page.getByRole('button', {name: '더보기'}).waitFor();
+      assert.equal(await page.locator('a[href="/saju"]').count(), 0, 'dismissal covers other hints within the tab');
       await context.close();
       cases++;
     }
@@ -391,6 +397,7 @@ async function main() {
     await emptyPage.getByRole('region', { name: '특별 고정' }).waitFor();
     await emptyPage.clock.fastForward(26000);
     await emptyPage.getByText('표시할 카드가 없어요.').waitFor();
+    assert.equal(await emptyPage.locator('a[href="/saju"]').count(), 1, 'a new session can see hints');
     assert.equal(await emptyPage.locator('[data-card-id]').count(), 0);
     assert.equal(await emptyPage.getByRole('button', { name: '더보기' }).isVisible(), true);
     await emptyContext.close();

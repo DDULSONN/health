@@ -33,6 +33,9 @@ export function getPaymentRecoveryAction(productType: string | null, options: { 
   if (productType === "love_fortune_detail") {
     return { href: "/community/dating/cards", label: "오픈카드로 돌아가기", description: "작성 내용을 확인한 뒤 다시 진행해 주세요." };
   }
+  if (productType === "saju_report") {
+    return { href: "/saju", label: "연애·결혼 사주로 돌아가기", description: "이미 결제했다면 다시 결제하지 말고 내 풀이를 확인해 주세요." };
+  }
   // Paid-card drafts and subscription orders already have a validated recovery
   // flow in the payment center. Do not create a new card or charge on page load.
   return { href: "/mypage?section=payment", label: "결제센터에서 이어하기", description: "결제센터에서 구매 상태를 확인하고 '결제 이어하기'를 눌러 주세요." };

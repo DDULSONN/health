@@ -72,6 +72,7 @@ const PAYMENT_PRODUCT_LABELS: Record<string, string> = {
   dating_love_pass_30d: "짐툴 연애 패스",
   open_card_repost: "오픈카드 재등록",
   love_fortune_detail: "연애운 상세 분석",
+  saju_report: "연애·결혼 사주",
   account_unban: "이용 제한 해제",
 };
 

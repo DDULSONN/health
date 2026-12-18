@@ -12,6 +12,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${baseUrl}/protein`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${baseUrl}/snacks`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${baseUrl}/tools`, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${baseUrl}/love-test`, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${baseUrl}/saju`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${baseUrl}/flirting-generator`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${baseUrl}/community`, changeFrequency: "daily", priority: 0.8 },
     { url: `${baseUrl}/community/bodycheck`, changeFrequency: "daily", priority: 0.8 },

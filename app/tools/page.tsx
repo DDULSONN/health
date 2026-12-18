@@ -1,9 +1,31 @@
 import Link from "next/link";
-import { readToolsPatchNote } from "@/lib/tools-patch-note";
+import { DEFAULT_TOOLS_PATCH_NOTE, readToolsPatchNote } from "@/lib/tools-patch-note";
 
 export const dynamic = "force-dynamic";
 
 const TOOLS = [
+  {
+    href: "/love-test",
+    title: "운동 연애 성향 테스트",
+    description: "무료 12문항 · 친구와 비교",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+        <path d="M12 21 3.5 12.5a5.7 5.7 0 0 1 8-8l.5.6.5-.6a5.7 5.7 0 0 1 8 8Z" />
+        <path d="M3 12h5l2-4 3 7 2-4 1 1h5" />
+      </svg>
+    ),
+  },
+  {
+    href: "/saju",
+    title: "연애·결혼 사주",
+    description: "내 사주 미리보기 · 전체 풀이 예시",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+        <path d="M19 15A10 10 0 0 1 9 4a9 9 0 1 0 10 11Z" />
+        <path d="m17 2 1.4 3.6L22 7l-3.6 1.4L17 12l-1.4-3.6L12 7l3.6-1.4Z" />
+      </svg>
+    ),
+  },
   {
     href: "/flirting-generator",
     title: "헬스장 플러팅 대사",
@@ -53,7 +75,8 @@ function formatPatchDate(value: string) {
 }
 
 export default async function ToolsPage() {
-  const patchNote = await readToolsPatchNote();
+  // Optional announcements must not block public tools when settings are unavailable.
+  const patchNote = await readToolsPatchNote().catch(() => DEFAULT_TOOLS_PATCH_NOTE);
   const patchItems = patchNote.enabled ? patchNote.items.slice(0, 5) : [];
 
   return (
@@ -67,7 +90,7 @@ export default async function ToolsPage() {
             <Link
               key={tool.href}
               href={tool.href}
-              className="group flex min-h-[128px] items-center gap-4 rounded-[24px] border border-black/5 bg-neutral-50 p-4 transition hover:-translate-y-0.5 hover:bg-white hover:shadow-[0_14px_34px_rgba(15,23,42,0.08)]"
+              className="group flex min-h-[128px] items-center gap-4 break-keep rounded-[24px] border border-black/5 bg-neutral-50 p-4 transition hover:-translate-y-0.5 hover:bg-white hover:shadow-[0_14px_34px_rgba(15,23,42,0.08)]"
             >
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-rose-600 shadow-[0_8px_20px_rgba(15,23,42,0.05)] transition group-hover:bg-rose-600 group-hover:text-white">
                 {tool.icon}

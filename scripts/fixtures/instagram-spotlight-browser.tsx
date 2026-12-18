@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import AdminInstagramSpotlightPanel from "@/components/admin/AdminInstagramSpotlightPanel";
 import InstagramSpotlightCard from "@/components/dating/InstagramSpotlightCard";
 import InstagramSpotlightFeed from "@/components/dating/InstagramSpotlightFeed";
+import RomanceHint from "@/components/dating/RomanceHint";
 
 const fixtureEpoch = Date.parse("2026-12-05T00:00:00Z");
 const deadline = (seconds: number) => new Date(fixtureEpoch + seconds * 1000).toISOString();
@@ -16,6 +17,7 @@ const rows = [
 
 function FeedFixture({ onlyPinned }: { onlyPinned: boolean }) {
   return <InstagramSpotlightFeed
+    inlineHint={<RomanceHint kind={onlyPinned ? "saju" : "quiz"} />}
     items={onlyPinned ? [rows[5]] : rows}
     paidCards={onlyPinned ? null : <article className="mb-3 rounded-xl border border-neutral-200 p-3">대기 없이 등록 카드</article>}
     emptyNotice={<p>표시할 카드가 없어요.</p>}
