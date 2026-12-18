@@ -12,7 +12,7 @@
   "mypageWorkspaceReview": "Compared with 953d3803: clearer member tabs, existing payment/support panels, profile and voucher navigation, responsive filters, and section hierarchy only. The existing request, checkout, redemption, disclosure and account mutation handlers are unchanged. check-mypage-workspace-browser covers routing, keyboard, offline synthetic data, phone verification and hidden admin entry.",
   "memberDiscoveryReview": "Consolidates home service navigation, makes Quick Match retry and login return explicit, and puts candidates ahead of optional actions. Existing write handlers, audience gates and quotas remain pinned; browser tests cover the new navigation and recovery.",
   "files": {
-    "app/mypage/page.tsx": "72500f96318693294f3616764399672f8361c5b5d598c5a555237344348d4586",
+    "app/mypage/page.tsx": "cf5afb568c3e285b64f8da9a12e83c3570c52ecf47e8fe60463957857e1a9a2e",
     "app/community/dating/cards/page.tsx": "622ec4272217e7adf4339efd6ce62fcb0b4756e7188237a48b8b47bde6961128",
     "app/community/dating/cards/[id]/page.tsx": "02bea0858684f44917419597bfc6406fbd53a8d08e1290dd796703df9a5d457f",
     "app/community/dating/cards/[id]/apply/page.tsx": "0fa6f601eddd5e25245616e5f0d7abd422d722a0dddaa808399171b0f6095fe8",

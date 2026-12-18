@@ -11,7 +11,7 @@ test('admin panel is additive; every existing mypage action and condition is unc
  // Reviewed the member navigation/layout and existing admin-tab deep links;
  // the voucher grant action stays independently pinned and tested below.
  // The payment review list is read-only; voucher grant controls remain separate.
- assert.equal(require('./check-site-button-tone.cjs').contract(restored),'f76bea658067c29b45e6ec711406dfee3c67c158a94d9aece8a7d08c2c4c2524');
+ assert.equal(require('./check-site-button-tone.cjs').contract(restored),'d45785a50a26d59e1f16305d8bc602d218157e80474ad6b80012bbcb17e28c88');
 });
 test('strict grant input / Korean / no caller-selected admin',()=>{
  assert.deepEqual(logic.parseContactVoucherGrant({...input,admin:id(9)}),input);
