@@ -59,12 +59,17 @@ async function main() {
       await page.waitForFunction(() => document.activeElement?.id === 'one-on-one-incoming');
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
       assert.deepEqual(reads, ['entry', 'matches'], 'retapping an active inbox does not fetch again');
-      // Changing accounts on the same page must not retain the previous viewer's count.
+      // Identity changes clear the old badge synchronously, then reload this URL.
+      // Wait for the new document and its inbox, not the old link's transient state.
       count = 0;
-      await page.evaluate(() => {
-        sessionStorage.setItem('gymtools-fixture-viewer', 'other-member');
-        window.dispatchEvent(new Event('gymtools-fixture-viewer-changed'));
-      });
+      await Promise.all([
+        page.waitForEvent('load'),
+        page.evaluate(() => {
+          sessionStorage.setItem('gymtools-fixture-viewer', 'other-member');
+          window.dispatchEvent(new Event('gymtools-fixture-viewer-changed'));
+        }),
+      ]);
+      await page.waitForFunction(() => document.activeElement?.id === 'one-on-one-incoming');
       await ordinary.waitFor();
       assert.equal(await incoming.count(), 0);
       count = null;

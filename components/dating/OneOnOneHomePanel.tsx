@@ -1020,6 +1020,7 @@ function OneOnOneCandidateMore({ count, initial, children, initiallyExpanded }: 
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const listId = useId();
   const more = useRef<HTMLButtonElement>(null);
+  const continuation = useRef<HTMLDivElement>(null);
   const manual = useRef(initiallyExpanded);
   // Expand only on a downward browse, never on mount, layout changes or after
   // the user has intentionally collapsed the list. No extra API call.
@@ -1038,6 +1039,16 @@ function OneOnOneCandidateMore({ count, initial, children, initiallyExpanded }: 
     manual.current = true;
     setExpanded(open => !open);
   }
+  // Scrolling a button into view can trigger the observer before its click
+  // (especially on WebKit). This button must only ever go forward.
+  function showMore() {
+    manual.current = true;
+    setExpanded(true);
+    requestAnimationFrame(() => {
+      continuation.current?.scrollIntoView({ block: "start" });
+      continuation.current?.focus({ preventScroll: true });
+    });
+  }
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-neutral-50 px-3">
@@ -1050,12 +1061,21 @@ function OneOnOneCandidateMore({ count, initial, children, initiallyExpanded }: 
       </div>
       {initial}
       <button ref={more} type="button" aria-expanded={expanded} aria-controls={listId}
-        onClick={toggle}
+        onClick={showMore}
         className="min-h-11 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-sm font-semibold text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
-        {expanded ? "추가로 본 후보 접기" : `후보 ${count}명 더 보기`}
+        {`후보 ${count}명 더 보기`}
       </button>
-      <div id={listId} hidden={!expanded} className="space-y-3">
+      <div ref={continuation} tabIndex={-1} id={listId} hidden={!expanded} className="scroll-mt-40 space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
         {expanded ? children : null}
+        {expanded ? <button type="button" aria-expanded={expanded} aria-controls={listId}
+          onClick={() => {
+            toggle();
+            more.current?.focus({ preventScroll: true });
+            more.current?.scrollIntoView({ block: "center" });
+          }}
+          className="min-h-11 w-full rounded-xl text-sm font-semibold text-neutral-700 underline underline-offset-4">
+          추가로 본 후보 접기
+        </button> : null}
       </div>
     </>
   );

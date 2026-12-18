@@ -71,6 +71,10 @@ module.exports=async({browser,origin,output})=>{
         const bottom = recommendations.getByRole('button',{name:'후보 5명 더 보기'});
         await bottom.evaluate(el=>el.scrollIntoView({block:'center'}));
         await recommendations.locator('article').nth(7).waitFor();
+        await bottom.click();
+        await page.waitForFunction(()=>document.activeElement?.getAttribute('tabindex') === '-1' &&
+          document.activeElement?.querySelectorAll('article').length === 5);
+        assert.equal(await recommendations.locator('article').count(),8);
         await recommendations.getByRole('button',{name:'추가로 본 후보 접기'}).click();
         await bottom.waitFor();
         assert.equal(await recommendations.locator('article').count(),3);
