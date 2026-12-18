@@ -15,6 +15,7 @@ function evaluate(source, bindings = {}) {
 const latest = evaluate(fs.readFileSync(path.join(root, 'lib/latest-request.ts'), 'utf8'));
 const payloadRules = evaluate(fs.readFileSync(path.join(root, 'lib/dating-1on1-refresh-response.ts'), 'utf8'));
 const readRules = evaluate(fs.readFileSync(path.join(root, 'lib/dating-read-recovery.ts'), 'utf8'));
+const { orderBrowseGroup } = evaluate(fs.readFileSync(path.join(root, 'lib/dating-1on1-browse.ts'), 'utf8'));
 function initializer(file, name) {
   const text = fs.readFileSync(path.join(root, file), 'utf8');
   const ast = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -36,7 +37,7 @@ function fixture(surface, outcome = 'ok', confirmation = true) {
   const recovery = { current: false };
   const common = {
     flushCandidateImpressions: async () => {},
-    ...payloadRules, ...readRules, oneOnOneRefreshNeedsReloadRef: recovery,
+    ...payloadRules, ...readRules, orderBrowseGroup, oneOnOneRefreshNeedsReloadRef: recovery,
     useCallback: fn => fn, viewerLoggedIn: true, draftUserId: 'viewer',
     oneOnOneHomeRequest: coreGate, oneOnOneRecommendationsRequest: gate,
     setOneOnOneHome: value => { state.home = value; },
