@@ -4,7 +4,7 @@ import { habits } from "./habits";
 import { partnership } from "./partnership";
 import { affinity } from "./affinity";
 import { monthReadings } from "./months";
-import { stems, branches } from "./portraits";
+import { stems, branches, openingScenes } from "./portraits";
 import { elements, type SajuInput, type SajuPreview, type SajuReport, type Reading } from "./types";
 
 function readChart(input: SajuInput) {
@@ -14,15 +14,11 @@ function readChart(input: SajuInput) {
   const preview: SajuPreview = {
     headline: stem.headline,
     symbol: day.name[0] + "(" + day.hanja[0] + ") · " + stem.symbol,
-    intro: stem.intro,
+    intro: openingScenes[day.name as keyof typeof openingScenes],
     pillars: [hour, day, month, year],
-    counts, notes,
+    counts, notes: [...notes, day.name[0] + "(" + day.hanja[0] + ") · " + stem.image],
   };
   return { preview, day, month, hour, branch, stem };
-}
-
-export function buildSajuPreview(input: SajuInput) {
-  return readChart(input).preview;
 }
 
 export function buildSajuReport(input: SajuInput, now = new Date()): SajuReport {
@@ -30,46 +26,39 @@ export function buildSajuReport(input: SajuInput, now = new Date()): SajuReport 
   const { counts } = preview;
   const max = Math.max(...Object.values(counts));
   const prominent = elements.filter(e => counts[e] === max);
-  const expressions = {
-    목: "상대가 도전하고 싶다던 일을 기억하고 같이 시작해 주는 것",
-    화: "헤어지는 길에 오늘 좋았던 순간을 구체적으로 말해 주는 것",
-    토: "피곤한 날에도 평소의 약속과 안부를 챙기는 것",
-    금: "애매했던 약속을 미리 정리해 상대가 마음 놓고 기다릴 수 있게 하는 것",
-    수: "말수가 줄어든 날 무슨 일이 있는지 조용히 살피는 것",
-  };
+  // A tie across several elements isn't evidence that any one dominates.
   const pattern = prominent.length <= 2
-    ? prominent.map(e => habits[e].style + "을 떠올려 보세요. " + expressions[e] + "도 그중 하나예요.")
-    : ["여러 기운이 같은 횟수로 나타나요. 상황에 따라 표현을 바꿔 볼까요? " + expressions[day.top] + "부터 시작해 보세요."];
+    ? prominent.map(e => habits[e].style)
+    : ["여러 오행이 같은 횟수로 나와요. 여기선 나를 나타내는 일간의 오행인 " + day.top + "에 맞춰 한 장면을 골랐어요.", habits[day.top].style];
   const meeting = month ?? day;
-  const routine = hour ?? day;
   const tension = month && branchRelation(day.name[1], month.name[1]);
   const dynamic = tension === "충"
-    ? "일지와 월지가 서로 마주 보는 충이에요. 바깥에서 보내는 시간과 둘만의 시간이 부딪힐 때가 이 관계의 점검 지점이에요. 각자 지키고 싶은 일정부터 나눠 보세요."
+    ? "월지와 일지가 마주 보는 ‘충’이에요. 모임에선 누구와도 금세 어울리는 모습에 반했는데, 막상 사귀니 둘만의 시간이 아쉬울 수도 있죠. 처음 반한 이유가 가끔 서운해지는 이유이기도 해요."
     : tension === "육합"
-      ? "일지와 월지가 짝을 이루는 육합이에요. 평소 생활과 둘이 원하는 일상이 자연스럽게 겹치는 모습으로 읽어요. 취향이 비슷해도 동의가 필요한 일은 따로 물어보세요."
+      ? "월지와 일지가 짝을 이루는 ‘육합’이에요. 처음 마음에 든 모습이 가까워진 뒤에도 남아 있는지 궁금하다면, 둘 다 지친 평일 저녁엔 서로를 어떻게 대하는지 떠올려 보세요."
       : tension === "같은 지지"
-        ? "월지와 일지에 같은 글자가 있어요. 평소 익숙한 방식이 연애에서도 편하게 느껴질 수 있어요. 상대에게도 같은 방식이 편한지는 별개의 질문이에요."
+        ? "월지와 일지에 같은 글자가 있어요. 익숙한 사람에겐 설명을 자꾸 생략하게 되죠. ‘너도 당연히 그럴 줄 알았어’라는 말이 나온 게 언제였나요?"
         : null;
   const chapters: Reading[] = [
     {
-      title: "호감이 잘 전해지는 첫 만남",
-      basis: month ? "만남의 배경을 보는 월지 · " + month.name[1] + "(" + month.bottom + ")" : "일지 · " + day.name[1],
+      title: "한 번 더 만나고 싶을 때",
+      basis: (month ? "첫 만남의 분위기 · 월지 " : "월지가 미정이라 일지 ") + meeting.name[1] + "(" + meeting.bottom + ") · 호감 표현은 일간 " + day.name[0],
       paragraphs: [habits[meeting.bottom].first, stem.shadow],
       prompt: stem.line,
     },
     {
       title: branch.need,
-      basis: "배우자궁으로 보는 일지 · " + day.name[1] + "(" + day.hanja[1] + ")",
+      basis: "가까운 사이에 바라는 것 · 배우자궁인 일지 " + day.name[1] + "(" + day.hanja[1] + ")",
       paragraphs: [branch.attraction, ...(dynamic ? [dynamic] : [])],
     },
     {
       title: "내가 사랑을 표현하는 방식",
       basis: "표면에 보이는 오행 · " + prominent.join("·") + (prominent.length === 1 ? " " : " 각 ") + max + "개",
-      paragraphs: [...pattern, "내가 자주 하는 표현과 상대가 받고 싶은 표현이 같은지 확인해 보세요."],
-      prompt: "최근에 내가 한 일 중에서 어떤 순간이 가장 다정하게 느껴졌어요?",
+      paragraphs: pattern,
+      prompt: "내가 별생각 없이 한 일 중에, 너한텐 유난히 좋았던 게 있어?",
     },
     {
-      title: "서운할 때 먼저 건넬 한마디",
+      title: "말이 어긋나기 시작하는 순간",
       basis: "나를 나타내는 일간 · " + day.name[0] + "(" + day.top + ")",
       paragraphs: [habits[day.top].friction],
       prompt: habits[day.top].repair,
@@ -77,7 +66,7 @@ export function buildSajuReport(input: SajuInput, now = new Date()): SajuReport 
     {
       title: "결혼을 생각한다면",
       basis: "함께 사는 모습 · 일지 " + day.name[1] + (hour ? " · 시지 " + hour.name[1] : " 중심"),
-      paragraphs: [branch.home, habits[routine.bottom].ritual],
+      paragraphs: hour ? [branch.home, habits[hour.bottom].ritual] : [branch.home],
       prompt: branch.question,
     },
     partnership(day.name),

@@ -28,7 +28,7 @@ const { parseSajuInput } = load("saju/input", { ...deps, "../dating-age": load("
 const chartModule = load("saju/chart", deps);
 const { chart, stemRelation, branchRelation } = chartModule;
 const cycles = load("saju/cycles", { ...deps, "./chart": chartModule });
-const { buildSajuPreview, buildSajuReport } = load("saju/report", {
+const { buildSajuReport } = load("saju/report", {
   ...deps, "./chart": chartModule, "./cycles": cycles,
   "./partnership": load("saju/partnership", { "./chart": chartModule }),
   "./affinity": load("saju/affinity"),
@@ -138,33 +138,37 @@ test("three yearly readings roll at 입춘 in Korea, not the Gregorian new year"
   assert.match(readings[1].basis, /을축년.*겁재.*육합/);
 });
 
-test("60-day cycle covers every portrait, paid sections never appear in the preview", () => {
+test("60-day cycle covers every paid portrait, chapter and relationship prompt", () => {
+  const openings = new Set();
   const names = new Set(), headlines = new Set(), spouseQuestions = new Set(), agreements = new Set();
   for (let i = 0; i < 60; i++) {
     const date = new Date(Date.UTC(1999, 11, 15 + i)).toISOString().slice(0, 10);
     const birth = { date, time: i % 2 ? null : "13:05" };
-    const preview = buildSajuPreview(birth);
-    assert.deepEqual(Object.keys(preview).sort(), ["counts", "headline", "intro", "notes", "pillars", "symbol"]);
     const report = buildSajuReport(birth, now);
-    const { chapters, years, months, affinity, version, ...free } = report;
+    const { chapters, years, months, affinity, version, ...overview } = report;
+    assert.deepEqual(Object.keys(overview).sort(), ["counts", "headline", "intro", "notes", "pillars", "symbol"]);
+    assert.ok(overview.intro.trim());
+    openings.add(overview.intro);
+    assert.ok(overview.notes.at(-1).includes(overview.pillars[1].hanja[0]));
+    if (!birth.time) assert.equal(chapters[4].paragraphs.length, 1);
     assert.equal(version, 2);
     assert.equal(months.length, 12);
     assert.ok(affinity.spark && affinity.steady && affinity.pattern && affinity.practice && affinity.basis);
-    assert.deepEqual(free, { ...preview });
     assert.equal(chapters.length, 6);
     assert.equal(years.length, 3);
-    assert.equal(total(free.counts), 2 * free.pillars.filter(Boolean).length);
+    assert.equal(total(overview.counts), 2 * overview.pillars.filter(Boolean).length);
     for (const r of [...chapters, ...years]) {
       assert.ok(r.title && r.basis && r.paragraphs.length && r.paragraphs.every(p => p?.trim()));
-      assert.ok(!JSON.stringify(preview).includes(r.paragraphs[0]));
+      assert.ok(!JSON.stringify(overview).includes(r.paragraphs[0]));
     }
     assert.doesNotMatch(JSON.stringify(report), /undefined|NaN/);
-    names.add(preview.pillars[1].name);
-    headlines.add(preview.headline);
+    names.add(overview.pillars[1].name);
+    headlines.add(overview.headline);
     spouseQuestions.add(chapters.find(c => c.title === "결혼을 생각한다면").prompt);
     agreements.add(chapters[5].prompt);
   }
   assert.deepEqual([names.size, headlines.size, spouseQuestions.size], [60, 10, 12]);
+  assert.equal(openings.size, 60);
   assert.equal(agreements.size, 10);
 });
 

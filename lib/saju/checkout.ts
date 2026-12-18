@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { getPaymentConfirmationFailureCode } from "@/lib/payment-confirmation-diagnostics";
 import type { SajuInput } from "@/lib/saju/types";
 import { buildSajuReport } from "@/lib/saju/report";
+import { sajuKeyMatchesEnvironment, sajuReturnOrigin } from "@/lib/saju/payment-guard";
 import type { createAdminClient } from "@/lib/supabase/server";
 import { createTossPayment, getTossCheckoutOptions, getTossPaymentByOrderId, isTossConfigured } from "@/lib/toss-payments";
 
@@ -18,12 +19,10 @@ export class SajuCheckoutError extends Error {
 export function sajuSales() {
   const key = process.env.SAJU_FINGERPRINT_KEY?.trim();
   const site = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (process.env.SAJU_CHECKOUT_ENABLED !== "true" || !isTossConfigured() || !key || key.length < 32 || !site) return null;
-  try {
-    const url = new URL(site);
-    if (url.protocol !== "https:" || url.username || url.password) return null;
-    return { key, origin: url.origin };
-  } catch { return null; }
+  if (process.env.SAJU_CHECKOUT_ENABLED !== "true" || !isTossConfigured() || !sajuKeyMatchesEnvironment() ||
+      !key || key.length < 32 || !site) return null;
+  const origin = sajuReturnOrigin(site);
+  return origin ? { key, origin } : null;
 }
 
 function unresolved(): never {

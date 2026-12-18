@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import type { MonthReading } from "@/lib/saju/types";
 import css from "./saju.module.css";
 
@@ -27,8 +28,8 @@ export default function MonthGuide({ months }: { months: MonthReading[] }) {
   const current = months[index];
   return (
     <section id="months" className={css.calendar} aria-label="월별 연애운">
-      <h2>앞으로 열두 달, 언제 마음을 전할까?</h2>
-      <p className={css.hint}>풀이를 만든 날이 속한 절기 달부터 보여줘요. 달을 누르면 그때의 연애 주제와 대화 예시를 볼 수 있어요.</p>
+      <h2>열두 달의 연애운</h2>
+      <p className={css.hint}>풀이를 만든 달부터 절기 기준으로 나눴어요. 궁금한 달과 지금 두 사람의 사이를 골라 보세요.</p>
       <div className={css.tiles} role="group" aria-label="절기 달 선택">
         {months.map((m, i) => {
           const year = m.from.slice(0, 4);
@@ -54,7 +55,13 @@ export default function MonthGuide({ months }: { months: MonthReading[] }) {
           {stages.map((name, i) => <button type="button" aria-pressed={stage === i} key={name} onClick={() => setStage(i)}>{name}</button>)}
         </div>
         <p aria-live="polite">{current.actions[stage]}</p>
-        <blockquote>“{current.line}”</blockquote>
+        <div className={css.jimnyang}>
+          <Image src="/mascot/love-fortune-cat.png" width={50} height={50} alt="" />
+          <div>
+            <span>짐냥이가 건네는 한마디</span>
+            <blockquote>“{current.line}”</blockquote>
+          </div>
+        </div>
         <details className={css.period}>
           <summary>이 달의 시작과 끝 · 한국 표준시</summary>
           <p>{dateStamp(current.from)}부터<br/>{dateStamp(current.until)} 직전까지예요.</p>

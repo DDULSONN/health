@@ -11,6 +11,11 @@ const withPWA = withPWAInit({
   disable: process.env.NODE_ENV === "development",
   runtimeCaching: [
     {
+      // Never restore the old free sample or a paid order page from an offline cache.
+      urlPattern: /^https?:\/\/[^/]+\/(?:api\/)?saju(?:\/|[?#]|$)/i,
+      handler: "NetworkOnly",
+    },
+    {
       // Do not let generic image or navigation caches bypass member permissions.
       urlPattern: /^https?:\/\/[^/]+\/(?:i\/(?:signed\/|admin-preview\/|public-lite\/dating-card-lite\/)|storage\/v1\/object\/public\/dating-card-lite\/)/i,
       handler: "NetworkOnly",

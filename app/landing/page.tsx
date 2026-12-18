@@ -51,7 +51,7 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <nav className={styles.explore} aria-label="가입 없이 먼저 해보기">
+        <nav className={styles.explore} aria-label="연애 성향 테스트와 사주">
           <Link href="/love-test" prefetch={false}>
             <span>
               <small>연애 성향 테스트 · 12문항</small>
@@ -63,8 +63,8 @@ export default function LandingPage() {
           <Link href="/saju" prefetch={false}>
             <span>
               <small>연애·결혼 사주</small>
-              <strong>나는 누구와 편안해질까?</strong>
-              <b>내 사주 미리보기 <span aria-hidden="true">→</span></b>
+              <strong>나는 누구와 오래갈까?</strong>
+              <b>1회 1,000원 <span aria-hidden="true">→</span></b>
             </span>
             <SajuArt />
           </Link>

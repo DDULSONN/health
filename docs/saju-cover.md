@@ -1,0 +1,15 @@
+# 연애·결혼 사주 표지
+
+- 원화: [원앙과 매화](../app/saju/mandarin-ducks.webp) · 생성 원본과 같은 크기(1774×887)로 WebP 인코딩
+- 제작 도구: 내장 image_gen (이미지 생성 스킬)
+- 표지 문자는 그림에 합성하지 않고 BookCover.tsx에서 표시한다. 작은 화면에서도 원앙이 제목과 겹치지 않게 왼쪽 여백과 2:1 비율을 유지한다.
+
+- 서비스 표지: [짐냥이와 원앙](../app/saju/jimnyang-saju.webp) · 아래 원화와 [짐냥이](../public/mascot/love-fortune-cat.png)를 참고한 1774×887 삽화. 내장 image_gen으로 생성하고 WebP로 인코딩했다.
+
+## 표지 생성 프롬프트
+
+Use case: compositing. Image 1 is the existing 2:1 wide Korean book cover to adapt. Image 2 is the identity reference of our orange cat scholar mascot, Jimnyang. Create a 2:1 full bleed hanji painting for the same mobile saju cover. Keep the entire left 46% blank warm pale paper for our title, absolutely no writing or seal. Recompose only the right half: the little Korean fortune reader tabby in an ink-black scholar hat with gold trim and deep pine hanbok sits at the water's edge on the far right, holding a brush in one paw over his open blank book, watching the TWO much smaller mandarin ducks swimming together just to his left near the bottom centre. Preserve the kitten's large round brown eyes, three orange forehead stripes, pink cheeks, white blaze, happy smile, friendly cute proportions. Make the cat the central character, occupying about 32% of total width. Integrate it beautifully into the delicate hand-painted Korean chaesaekhwa style, finely textured ink outlines, soft matte pigments on ivory paper. Keep the beautiful red plum bough high above them entering at the upper right; subtle ripples, a few fallen petals. All faces and the book visible; no white sticker outline, hard vector shapes, 3D, frames, text, numbers, symbols, stamps or logos.
+
+## 원화 생성 프롬프트
+
+Use case: illustration-story. Asset type: a wide 2:1 landscape Korean literary book jacket illustration for a Korean love and marriage saju page, artwork only. Original horizontal painting of two Korean mandarin ducks gliding close together on a quiet lake under a flowering red plum branch. Place both ducks as a single clearly legible pair at the RIGHT in the lower middle, center x=74% y=64%, occupying the right 44%, facing left, one colorful male and a soft taupe female beside him, heads at slightly different heights. A bold calligraphic plum branch enters from the very top right edge and arcs over them, with a handful of beautiful vermilion red flowers. Subtle ripples and a few scattered petals. Keep the entire LEFT HALF almost perfectly EMPTY pale warm ivory hanji paper for a title I will add later, only faint mist and a few thin ripples near the bottom; do not put any birds or flowers there. Style: an exquisite restrained Korean chaesaekhwa / minhwa modern editorial art print, delicate varied hand-inked contours, feather patterns, soft ink washes and visible dry brush on subtly fibrous pale hanji. Quiet deep peacock green, ink black, rusty orange, cinnabar red, muted sage. Beautifully composed, compact silhouette even for mobile. Full bleed, no scene border, absolutely no writing, no signatures, no seals, no letters, no text, no vector, no 3D, no logos or UI.

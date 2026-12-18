@@ -25,10 +25,10 @@ export default function RomanceHint({ kind }: { kind: "quiz" | "saju" }) {
           <span className="flex w-1/4 max-w-24 shrink-0 justify-center [&>svg]:h-auto [&>svg]:w-3/4"><SajuArt /></span>}
         <span className="break-keep">
           <strong className="block text-sm font-extrabold tracking-tight text-stone-900 sm:text-base">
-            {quiz ? "운동은 각자, 연애는 같이?" : "나는 누구와 편안해질까?"}
+            {quiz ? "운동은 각자, 연애는 같이?" : "나는 누구와 오래갈까?"}
           </strong>
           <span className={`mt-1 block text-xs font-semibold ${quiz ? "text-[#ac1b38]" : "text-[#26554a]"}`}>
-            {quiz ? "연애 성향 테스트 · 12문항" : "연애·결혼 사주 미리보기"} <span aria-hidden="true">→</span>
+            {quiz ? "연애 성향 테스트 · 12문항" : "연애·결혼 사주 · 1회 1,000원"} <span aria-hidden="true">→</span>
           </span>
         </span>
       </Link>

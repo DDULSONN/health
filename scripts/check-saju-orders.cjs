@@ -18,7 +18,7 @@ test("saju payments: private snapshots, duplicate requests, confirmation, recove
   await assert.rejects(db.exec("insert into toss_test_payment_orders(user_id,product_type,toss_order_id,order_name,amount,status) values('" + id(1) + "','saju_report','fake','fake',1000,'paid')"), /row-level security/);
   await db.exec("reset role");
 
-  const env = { NEXT_PUBLIC_SITE_URL: "https://example.test", SAJU_FINGERPRINT_KEY: "x".repeat(32) };
+  const env = { NEXT_PUBLIC_SITE_URL: "https://example.test", SAJU_FINGERPRINT_KEY: "x".repeat(32), TOSS_TEST_SECRET_KEY: "test_sk_fixture" };
   let current = null, authMode = "cookie";
   const report = { title: "private", sections: ["sample"] };
   const input = { date: "1994-02-10", time: "12:45" };
@@ -65,7 +65,9 @@ test("saju payments: private snapshots, duplicate requests, confirmation, recove
   assert.equal(provider.payments.size,0);
   assert.equal((await post({})).status,400);
   const [first, second] = await Promise.all([post(),post()]);
-  const { orderId, checkoutUrl } = await first.json();
+  const ticket = await first.json();
+  const { orderId, checkoutUrl } = ticket;
+  assert.deepEqual(ticket, { ok:true, orderId, checkoutUrl, alreadyPaid:false });
   assert.match(checkoutUrl,/^https:\/\/api\.tosspayments\.com\//);
   assert.equal((await second.json()).orderId,orderId);
   assert.equal(provider.payments.size,1);
@@ -74,7 +76,10 @@ test("saju payments: private snapshots, duplicate requests, confirmation, recove
   assert.equal(row.amount,1000);
   assert.equal(row.status,"ready");
   assert.ok(!JSON.stringify(row).includes(input.date));
-  assert.equal((await get(orderId)).status,404);
+  const unpaid = await get(orderId);
+  assert.equal(unpaid.status,404);
+  assert.match(unpaid.headers.get("cache-control"),/private, no-store/);
+  assert.doesNotMatch(await unpaid.text(), /"report"|"preview"|"pillars"|"ai"|"private"/);
   assert.deepEqual((await (await get()).json()).orders,[]);
   // Even a malformed "success" from the provider must not unlock a reading.
   await assert.rejects(db.exec("update toss_test_payment_orders set status='paid',approved_at=now(),payment_key='x',raw_response='{}'"), /SAJU_ORDER_INVALID/);
@@ -91,6 +96,14 @@ test("saju payments: private snapshots, duplicate requests, confirmation, recove
   const list = (await (await get()).json()).orders;
   assert.equal(list.length,1);
   assert.deepEqual(Object.keys(list[0]).sort(),["approvedAt","orderId"]);
+  delete env.SAJU_FINGERPRINT_KEY;
+  delete env.SAJU_CHECKOUT_ENABLED;
+  assert.deepEqual(await (await get()).json(),{ok:true,enabled:false,authenticated:true,orders:list});
+  assert.equal((await post()).status,503);
+  assert.deepEqual((await (await get(orderId)).json()).report,report);
+  env.SAJU_FINGERPRINT_KEY = "x".repeat(32);
+  current=null;
+  assert.equal((await get(orderId)).status,401);
   current=id(2);
   assert.equal((await get(orderId)).status,404);
   current=id(1);

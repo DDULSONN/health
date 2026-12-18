@@ -18,7 +18,7 @@ const TOOLS = [
   {
     href: "/saju",
     title: "연애·결혼 사주",
-    description: "내 사주 미리보기 · 전체 풀이 예시",
+    description: "12개월 연애운과 3년의 흐름 · 1,000원",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
         <path d="M19 15A10 10 0 0 1 9 4a9 9 0 1 0 10 11Z" />
