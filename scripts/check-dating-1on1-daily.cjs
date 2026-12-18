@@ -118,11 +118,12 @@ function fixture(size = 20, pageAt = morning - 2 * hour) {
     const before = structuredClone(tables);
     const service = loader(now, percentage)("@/lib/dating-1on1-recommendation-service");
     const response = await service.loadOneOnOneRecommendations(readOnly(tables, failedTable), { id: user_id },
-      plan ? { sourceCardId: source.id, at: iso(now) } : undefined, undefined, undefined, preview ? "home" : undefined);
+      plan ? { sourceCardId: source.id, at: iso(now) } : undefined, undefined, undefined,
+      preview === "spotlight" ? "spotlight" : preview ? "home" : undefined);
     const body = await response.json();
     assert.equal(response.status, 200, JSON.stringify(body));
     assert.deepEqual(tables, before);
-    return plan ? body.plan : preview ? body.items : body.items[0];
+    return plan ? body.plan : preview === "spotlight" ? body : preview ? body.items : body.items[0];
   }
   return { cards, source, tables, saved, view, read };
 }
@@ -265,6 +266,39 @@ test("home only previews live main cards without issuing contact details or a vi
   }
   const withoutHistory = await read(morning, "100", { preview: true, failedTable: "dating_1on1_candidate_impressions" });
   assert.ok(withoutHistory.every(card => !card.unseen && !card.registeredToday));
+});
+
+test("spotlight is a private projection of the current deck, not an extra draw", async () => {
+  const { tables, source, cards, view, read } = fixture();
+  tables.profiles[0].last_meaningful_activity_at = iso(morning - 7 * day);
+  source.workout_frequency = "3_4";
+  for (const card of cards) card.workout_frequency = "3_4";
+  tables.dating_user_blocks = [{ blocker_user_id: cards[1].user_id, blocked_user_id: source.user_id }];
+  tables.profiles[3].is_banned = true;
+  tables.dating_1on1_candidate_hides = [{ user_id: source.user_id, candidate_user_id: cards[3].user_id,
+    candidate_card_id: cards[3].id, created_at: iso(morning - hour) }];
+  view(cards[0]);
+  const spotlight = () => read(morning, "100", { preview: "spotlight" });
+  const projected = await spotlight();
+  assert.equal(projected.returning, true);
+  assert.ok(projected.items.length && projected.items.length <= 10);
+  const main = new Set(ids((await read()).recommendations));
+  assert.ok(projected.items.every(row => main.has(row.id)));
+  assert.equal(new Set(ids(projected.items)).size, projected.items.length);
+  assert.ok(!ids(projected.items).some(value => ids(cards.slice(1,4)).includes(value)));
+  assert.equal(typeof projected.ticket, "string");
+  for (const item of projected.items) {
+    assert.equal(item.sourceId, source.id);
+    assert.match(item.photos[0], /^\/i\/signed\/dating-1on1-photos\//);
+    assert.equal(item.shared,"둘 다 주 3~4회 운동해요");
+    if (item.id === cards[0].id) assert.equal(item.unseen, false);
+    for (const field of ["phone","last_active_at","user_id","contact","admin_tags","photo_paths"]) assert.ok(!(field in item));
+  }
+  tables.profiles[0].last_meaningful_activity_at = iso(morning - 7 * day + 1);
+  assert.equal((await spotlight()).returning, false);
+  const unknown = await read(morning, "100", { preview: "spotlight", failedTable: "dating_1on1_candidate_impressions" });
+  assert.equal(unknown.ticket, null);
+  assert.ok(unknown.items.every(card => !card.unseen));
 });
 
 test("only today's unseen profiles are promoted from 19:00 until 21:00 KST", () => {

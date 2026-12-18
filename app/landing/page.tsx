@@ -24,7 +24,7 @@ export default function LandingPage() {
             <Image className={styles.brandIcon} src="/icon-96x96.png" alt="" width={96} height={96} />
             <span>짐툴</span>
           </div>
-          <Link className={styles.login} href="/login?tab=password&amp;next=%2Fonboarding%2Fdating">로그인</Link>
+          <Link className={styles.login} href="/login?tab=password&amp;next=%2Fcommunity%2Fdating%2Fcards">로그인</Link>
         </div>
       </header>
 

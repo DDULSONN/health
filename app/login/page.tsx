@@ -56,7 +56,7 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const next = safeAccountRecoveryNext(searchParams.get("next") ?? searchParams.get("redirect") ?? "/");
+  const next = safeAccountRecoveryNext(searchParams.get("next") ?? searchParams.get("redirect") ?? "/community/dating/cards");
   const destination = datingAuthDestination(next);
   const tabParam = searchParams.get("tab");
   const resetParam = searchParams.get("reset");

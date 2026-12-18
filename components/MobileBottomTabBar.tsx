@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { OPEN_CARDS_HOME_HREF, ONE_ON_ONE_HOME_HREF, isDatingHomePath, isOneOnOneDestination } from "@/lib/dating-navigation";
+import { ONE_ON_ONE_HOME_HREF, isDatingHomePath, isOneOnOneDestination } from "@/lib/dating-navigation";
 import { useOneOnOneInboxCount } from "@/lib/use-one-on-one-inbox-badge";
 
 type TabItem = {
@@ -20,12 +20,13 @@ type ChatBadgeState = {
 };
 
 const TOOL_PATHS = ["/tools", "/flirting-generator", "/lifts", "/1rm", "/certify"];
+const HOME_HREF = "/community/dating/cards";
 const CHAT_BADGE_CACHE_TTL_MS = 2 * 60_000;
 let chatBadgeCache: { value: ChatBadgeState; expiresAt: number } | null = null;
 
 const TABS: TabItem[] = [
   {
-    href: OPEN_CARDS_HOME_HREF,
+    href: HOME_HREF,
     label: "홈",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="h-5 w-5">
@@ -74,8 +75,8 @@ const TABS: TabItem[] = [
 function isActive(pathname: string, href: string, selectedTab: string | null) {
   const oneOnOne = isOneOnOneDestination(pathname, selectedTab);
   if (href === ONE_ON_ONE_HOME_HREF) return oneOnOne;
-  if (href === OPEN_CARDS_HOME_HREF) {
-    return !oneOnOne && (pathname === "/community/dating/cards" || pathname.startsWith("/community/dating/cards/"));
+  if (href === HOME_HREF) {
+    return !oneOnOne && (isDatingHomePath(pathname) || pathname.startsWith("/community/dating/cards/"));
   }
   if (href === "/tools") {
     return TOOL_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));

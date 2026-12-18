@@ -9,6 +9,7 @@ import { ONE_ON_ONE_CONTACT_PRICE_KRW } from "@/lib/dating-contact-price";
 import dynamic from "next/dynamic";
 import type { OneOnOneHomeState } from "@/components/dating/OneOnOneHomePanel";
 import OneOnOneHomePreview from "@/components/dating/OneOnOneHomePreview";
+import OneOnOneStart from "@/components/dating/OneOnOneStart";
 import { useOneOnOneInboxBadge } from "@/lib/use-one-on-one-inbox-badge";
 import { orderBrowseGroup, reconcileBrowseGroup, removeSentCandidate } from "@/lib/dating-1on1-browse";
 import PaidRegistrationStatus from "@/components/dating/PaidRegistrationStatus";
@@ -1774,6 +1775,7 @@ function OpenCardsContent() {
     const requestedTab = parseHomeFeatureTab(url.searchParams.get("tab"));
     if (requestedTab !== "one_on_one") setPreviewFocus(null);
     setHomeFeatureTab(requestedTab ?? "open_cards");
+    if (!requestedTab) setArrivedFromDatingOnboarding(false);
     if (url.searchParams.get("from") === "onboarding") {
       setArrivedFromDatingOnboarding(true);
       url.searchParams.delete("from");
@@ -2865,7 +2867,7 @@ function OpenCardsContent() {
   );
 
   const handleOneOnOneAutoSelect = useCallback(
-    async (sourceCardId: string, candidateCardId: string, candidateName?: string | null, onSent?: () => void) => {
+    async (sourceCardId: string, candidateCardId: string, candidateName?: string | null, onSent?: () => void, reloadSpotlight?: () => void) => {
       const actionKey = `${sourceCardId}:${candidateCardId}`;
       if (!draftUserId || oneOnOneReplaceIdentityRef.current !== draftUserId) return;
       if (oneOnOneRefreshLocksRef.current.has(sourceCardId) || processingOneOnOneAutoKeys.includes(actionKey)) return;
@@ -2891,7 +2893,8 @@ function OpenCardsContent() {
             body.code === "CANDIDATE_PREVIOUSLY_REJECTED"
           ) {
             setOneOnOneActionNotice(body.error ?? "후보 상태가 바뀌었어요. 목록을 다시 확인해 주세요.");
-            await reloadOneOnOneHome();
+            if (reloadSpotlight) reloadSpotlight();
+            else await reloadOneOnOneHome();
             return;
           }
           throw new Error(body.error ?? "매칭 요청을 보내지 못했어요. 다시 시도해 주세요.");
@@ -2903,7 +2906,7 @@ function OpenCardsContent() {
         if (onSent) {
           setOneOnOneRecommendations(current => removeSentCandidate(current, candidateCardId));
           onSent();
-          void reloadOneOnOneHome(true, false, true);
+          if (!reloadSpotlight || homeFeatureTabRef.current === "one_on_one") void reloadOneOnOneHome(true, false, true);
         } else {
           await reloadOneOnOneHome();
         }
@@ -3175,13 +3178,17 @@ function OpenCardsContent() {
   useOneOnOneInboxBadge(homeFeatureTab === "one_on_one" ? oneOnOneHome?.matches : undefined, oneOnOneEntry);
   const showOneOnOneContact = contactHomeNotice?.viewerId === contactNoticeViewer;
   const previewViewer = homeProfilePresenceReady && hasActiveOneOnOneProfile ? contactNoticeViewer : null;
+  // Never interrupt an explicit service link or a matching notification.
+  const startViewer = (hasActiveOneOnOneProfile || homeProfilePresenceReady) && openCardsScope === `member:${contactNoticeViewer}` &&
+    !searchParams.get("tab") && !searchParams.get("matchId") &&
+    !searchParams.get("focus") && !arrivedFromDatingOnboarding ? contactNoticeViewer : null;
   const waitingForCard = Boolean(pendingOpenCard && openCardPresenceReady && !openCardPresenceError && contactNoticeViewer);
   const returningWithReply = showOneOnOneContact && contactHomeNotice?.returning && contactHomeNotice.hasReply;
   const hasProfileDraft = canResumeDatingDraft(profileDraft, { open: hasAnyOpenCardProfile, oneOnOne: hasActiveOneOnOneProfile });
   const showDraftResumeCard = !showLoveFortuneSection && viewerSessionReady && viewerLoggedIn &&
     viewerPhoneVerified && homeProfilePresenceReady && hasProfileDraft;
   const showProfileStartCard =
-    !showOneOnOneSection && !showLoveFortuneSection && !showDraftResumeCard &&
+    !showOneOnOneSection && !showLoveFortuneSection && !showDraftResumeCard && !startViewer &&
     viewerSessionReady && !viewerSessionError &&
     !(showOpenCardSection && viewerLoggedIn && hasAnyOpenCardProfile && !hasActiveOneOnOneProfile) &&
     (!showOpenCardSection || cardsAudience?.status === "guest" || cardsAudience?.status === "resolved" || cardsAudience?.status === "admin") &&
@@ -3228,10 +3235,23 @@ function OpenCardsContent() {
     () => HOME_FEATURE_TABS.filter((tab) => tab.key !== "love_fortune" || isAdminPreviewUser),
     [isAdminPreviewUser]
   );
+  function openHomeCandidate(id: string | null) {
+    if (!contactNoticeViewer || openCardsScopeRef.current !== `member:${contactNoticeViewer}`) return;
+    oneOnOneRecommendationsRequest.cancel();
+    setOneOnOneRecommendations([]);
+    setOneOnOneRecommendationsLoading(true);
+    setPreviewFocus(id ? { viewer: contactNoticeViewer, id } : null);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", "one_on_one");
+    url.searchParams.delete("matchId");
+    url.searchParams.delete("focus");
+    window.history.pushState(null, "", `${url.pathname}${url.search}`);
+    setHomeFeatureTab("one_on_one");
+  }
   return (
     <main className="mx-auto max-w-5xl px-3 py-4 md:px-6 md:py-7">
       {refreshConfirmationDialog}
-      {viewerLoggedIn && homeFeatureTab === "one_on_one" ? <OneOnOneActionNotice message={oneOnOneActionNotice}
+      {viewerLoggedIn && (homeFeatureTab === "one_on_one" || startViewer) ? <OneOnOneActionNotice message={oneOnOneActionNotice}
         matchHref={oneOnOneMutualNoticeId && oneOnOneActionNotice === ONE_ON_ONE_MUTUAL_NOTICE ? oneOnOneMatchHref(oneOnOneMutualNoticeId) : undefined}
         onDismiss={() => { setOneOnOneActionNotice(""); setOneOnOneMutualNoticeId(null); }} /> : null}
       <DatingAdultNotice />
@@ -3244,7 +3264,7 @@ function OpenCardsContent() {
       <section aria-label="매칭 서비스 선택" className="sticky top-[65px] z-30 mb-3 rounded-xl border border-neutral-200 bg-white/95 p-1 shadow-[0_4px_16px_rgba(15,23,42,0.05)] backdrop-blur md:top-[75px]">
         <div className={`grid gap-1 ${visibleHomeFeatureTabs.length >= 4 ? "grid-cols-4" : "grid-cols-3"}`}>
           {visibleHomeFeatureTabs.map((tab) => {
-            const active = homeFeatureTab === tab.key;
+            const active = !startViewer && homeFeatureTab === tab.key;
             return (
               <button
                 key={tab.key}
@@ -3278,7 +3298,7 @@ function OpenCardsContent() {
           </Link>
         </section>
       ) : null}
-      {contactHomeNotice && showOneOnOneContact && !(contactHomeNotice.returning && !contactHomeNotice.hasReply && oneOnOneEntry?.hasIncoming) ? (
+      {contactHomeNotice && showOneOnOneContact && !(startViewer && oneOnOneEntry?.hasIncoming && !returningWithReply) && !(contactHomeNotice.returning && !contactHomeNotice.hasReply && oneOnOneEntry?.hasIncoming) ? (
         <section aria-label="서로 수락한 1:1 매칭 안내" className="mb-3 flex flex-wrap items-center gap-x-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-1.5">
           <p className="min-w-0 flex-1 basis-28 break-keep py-1.5 text-sm font-semibold leading-5 text-neutral-900">
             {contactHomeNotice.returning ? <span className="block text-xs font-medium text-rose-700">지난 매칭 이어보기</span> : null}
@@ -3300,20 +3320,11 @@ function OpenCardsContent() {
           </div>
         </section>
       ) : null}
-      <OneOnOneHomePreview key={previewViewer ?? "off"} viewer={previewViewer}
-        onOpen={id => {
-          if (!contactNoticeViewer || openCardsScopeRef.current !== `member:${contactNoticeViewer}`) return;
-          oneOnOneRecommendationsRequest.cancel();
-          setOneOnOneRecommendations([]);
-          setOneOnOneRecommendationsLoading(true);
-          setPreviewFocus(id ? { viewer: contactNoticeViewer, id } : null);
-          const url = new URL(window.location.href);
-          url.searchParams.set("tab", "one_on_one");
-          url.searchParams.delete("matchId");
-          url.searchParams.delete("focus");
-          window.history.pushState(null, "", `${url.pathname}${url.search}`);
-          setHomeFeatureTab("one_on_one");
-        }}>
+      {startViewer ? <OneOnOneStart key={startViewer + ":" + hasActiveOneOnOneProfile} viewer={startViewer}
+        active={hasActiveOneOnOneProfile} reuse={hasAnyOpenCardProfile} draft={showDraftResumeCard}
+        busy={processingOneOnOneAutoKeys.length > 0} onOpen={openHomeCandidate}
+        onSend={(item, sent, stale) => { void handleOneOnOneAutoSelect(item.sourceId, item.id, item.name, sent, stale); }} />
+        : <OneOnOneHomePreview key={previewViewer ?? "off"} viewer={previewViewer} onOpen={openHomeCandidate}>
       {!showOneOnOneContact && !showDraftResumeCard && !oneOnOneEntry?.hasIncoming && oneOnOneEntry?.suggestion ? (
         <section aria-label="1:1 둘러보기 안내" className="mb-3 flex flex-wrap items-center gap-x-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1">
           <p className="min-w-0 flex-1 basis-36 break-keep py-1.5 text-sm text-neutral-700">
@@ -3339,7 +3350,7 @@ function OpenCardsContent() {
           </div>
         </section>
       ) : null}
-      </OneOnOneHomePreview>
+      </OneOnOneHomePreview>}
       {showDraftResumeCard && profileDraft ? <DatingDraftResumeCard draft={profileDraft} href="/onboarding/dating" /> : null}
       {showMemberOffers ? <AllPassProfileOfferBanner placement="matching_home_profile_complete" /> : null}
       {!showQuickMatchSection ? profileStartCard : null}
@@ -3541,9 +3552,25 @@ function OpenCardsContent() {
               <Link href={quickMatchLoginHref} className="mt-2 inline-flex min-h-11 items-center justify-center rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">로그인하고 보기</Link>
             ) : swipeRegistrationRequired ? (
               <Link href="/dating/card/new?from=quick_match" className="mt-2 inline-flex min-h-11 items-center justify-center rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">오픈카드 작성</Link>
-            ) : !swipeQuotaExhausted ? (
+            ) : swipeQuotaExhausted ? (
+              <>
+                <p className="mt-1 text-sm text-neutral-600">매일 밤 12시(한국 시간)에 다시 채워져요.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => handleHomeFeatureTabChange("open_cards")}
+                    className="min-h-11 flex-1 whitespace-nowrap rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-neutral-900">
+                    오픈카드 보기
+                  </button>
+                  {viewerPhoneVerified && hasActiveOneOnOneProfile ? (
+                    <button type="button" onClick={() => handleHomeFeatureTabChange("one_on_one")}
+                      className="min-h-11 flex-1 whitespace-nowrap rounded-xl border border-rose-100 bg-rose-50 px-3 text-sm font-semibold text-rose-800">
+                      1:1 후보 보기
+                    </button>
+                  ) : null}
+                </div>
+              </>
+            ) : (
               <button type="button" onClick={() => { void loadSwipe(activeSex, { preferCache: false }); }} className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">후보 다시 확인</button>
-            ) : null}
+            )}
           </div>
         ) : (
           <div className="mt-3 overflow-hidden rounded-2xl border border-neutral-200 bg-white">

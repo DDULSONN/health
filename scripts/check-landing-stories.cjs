@@ -6,6 +6,48 @@ const mod = { exports: {} };
 new Function('exports', ts.transpileModule(read('lib/landing-reviews.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(mod.exports);
 const { LANDING_REVIEWS } = mod.exports;
 
+test('root uses verified sessions when the landing marker is absent and never looks up fresh guests', async () => {
+  const auth = {};
+  new Function('exports', ts.transpileModule(read('lib/onboarding-user.ts'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText)(auth);
+  const home = {};
+  const landing = () => null;
+  let jar, result, reads;
+  const deps = {
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    'next/headers': { cookies: async () => ({
+      get: name => jar.find(cookie => cookie.name === name), getAll: () => jar,
+    }) },
+    'next/navigation': { redirect: path => { throw new Error('redirect:' + path); } },
+    './landing/page': { default: landing },
+    '@/lib/onboarding-user': auth,
+    '@/lib/supabase/server': { createClient: async () => {
+      reads++;
+      return { auth: { getUser: async () => result } };
+    } },
+  };
+  new Function('exports', 'require', ts.transpileModule(read('app/page.tsx'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
+  }).outputText)(home, id => deps[id]);
+  const live = { data: { user: { id: 'fixture' } }, error: null };
+  for (const [key, response, redirect, expectedReads] of [
+    [null, live, false, 0],
+    ['sb-test-auth-token-code-verifier', live, false, 0],
+    ['jimtool_landing_seen', null, true, 0],
+    ['sb-test-auth-token', live, true, 1],
+    ['sb-test-auth-token.0', live, true, 1],
+    ['sb-test-auth-token', { error: { status: 401 } }, false, 1],
+    ['sb-test-auth-token', { data: { user: { deleted_at: '2026-01-01' } } }, false, 1],
+  ]) {
+    jar = key ? [{ name: key, value: '1' }] : [];
+    result = response; reads = 0;
+    if (redirect) await assert.rejects(home.default(), { message: 'redirect:/community/dating/cards' });
+    else assert.equal((await home.default()).type, landing);
+    assert.equal(reads, expectedReads);
+  }
+});
+
 test('all ten original screenshots are displayed directly, without replacement quotes or a collapsed gallery', () => {
   assert.equal(LANDING_REVIEWS.length, 10);
   for (const review of LANDING_REVIEWS) assert.ok(fs.existsSync(path.join(__dirname, '../public', review.src)));
@@ -24,7 +66,7 @@ test('the service and signup path appear before reviews without live member data
   assert.match(source, /<LandingSeenMarker \/>/);
   assert.doesNotMatch(source, /createAdminClient|dating_cards|buildSignedImageUrl|styles\.stage/);
   assert.doesNotMatch(css, /stageExit|contentRise|animation-delay/);
-  for (const url of ['/signup', '/login?tab=password&amp;next=%2Fonboarding%2Fdating', '/community/dating/cards']) assert.ok(source.includes(`href="${url}"`));
+  for (const url of ['/signup', '/login?tab=password&amp;next=%2Fcommunity%2Fdating%2Fcards', '/community/dating/cards']) assert.ok(source.includes(`href="${url}"`));
   assert.doesNotMatch(source, /무료|18,000|결제/);
 });
 

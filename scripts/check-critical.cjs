@@ -98,6 +98,7 @@ const unitFiles = [
   'check-dating-trust-ux.cjs',
   'check-dating-1on1-recommendations.cjs',
   'check-dating-1on1-daily.cjs',
+  'check-dating-1on1-spotlight-route.cjs',
   'check-dating-1on1-priority.cjs',
   'check-dating-1on1-browse.cjs',
   'check-dating-1on1-repeat-rotation-sql.cjs',

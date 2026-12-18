@@ -1039,6 +1039,9 @@ test('manual API -> DB -> balance/history, authenticated owner only and unchange
   const api=load('app/api/dating/1on1/contact-care/route.ts',mocks);
   const readMember=async(query='')=>{const response=await api.GET(new Request('https://local.invalid/api'+query));assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');return response.json();};
   assert.deepEqual(await readMember('?summary=1'),{remaining:4});
+  const switched = await api.GET(new Request('https://local.invalid/api?summary=1', {headers:{'X-Jimtul-Viewer':id(2)}}));
+  assert.equal(switched.status,409);
+  assert.equal('remaining' in await switched.json(),false);
   let body=await readMember();assert.equal(body.manual_remaining,3);assert.equal(body.matches.length,1);
   const response=await api.POST(new Request('https://local.invalid/api',{method:'POST',headers:{host:'local.invalid',origin:'https://local.invalid','content-type':'application/json'},body:JSON.stringify({action:'redeem_manual',matchId:id(20),confirmed:true,userId:id(2),quantity:99})}));
   assert.equal(response.status,200,JSON.stringify(await response.clone().json()));

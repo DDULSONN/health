@@ -33,6 +33,7 @@ export default function DatingAdultNotice() {
   const [authenticated, setAuthenticated] = useState(false);
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,22 +69,27 @@ export default function DatingAdultNotice() {
   const handleConfirm = async () => {
     if (submitting) return;
     setSubmitting(true);
+    setSaveFailed(false);
     try {
       if (authenticated) {
-        await fetch("/api/mypage/dating-adult-confirmation", {
+        const response = await fetch("/api/mypage/dating-adult-confirmation", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
         });
+        if (!response.ok || (await response.json())?.confirmed !== true) throw new Error("Confirmation failed");
+        window.dispatchEvent(new Event("dating:adult-confirmed"));
       }
       writeGuestConfirmation();
       setOpen(false);
+    } catch {
+      setSaveFailed(true);
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleLeave = () => {
-    router.push("/");
+    router.replace("/landing");
   };
 
   if (!ready || !open) return null;
@@ -127,6 +133,7 @@ export default function DatingAdultNotice() {
           </div>
         </div>
 
+        {saveFailed ? <p role="alert" className="mt-3 text-sm text-rose-700">확인 내용을 저장하지 못했어요. 다시 시도해 주세요.</p> : null}
         <div className="mt-5 flex flex-col gap-2 sm:flex-row">
           <button
             type="button"

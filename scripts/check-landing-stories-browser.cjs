@@ -55,7 +55,7 @@ const { chromium } = require('./test-browser-runtime.cjs');
         await page.goto(origin + '/landing');
         await page.waitForFunction(() => document.cookie.includes('jimtool_landing_seen=1'));
         await page.getByRole('link', { name: '로그인', exact: true }).click();
-        await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('tab') === 'password' && url.searchParams.get('next') === '/onboarding/dating');
+        await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('tab') === 'password' && url.searchParams.get('next') === '/community/dating/cards');
         await page.goto(origin + '/landing');
         await page.getByRole('link', { name: '먼저 둘러보기', exact: true }).click();
         await page.waitForURL(origin + '/community/dating/cards');

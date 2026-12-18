@@ -191,7 +191,7 @@ type RecommendationExpansion = { candidateIds?: readonly string[]; winter?: { so
 // Both display and consumption use exactly the same safety filters and ranking.
 export async function loadOneOnOneRecommendations(admin: ReturnType<typeof createAdminClient>, user: { id: string },
   refreshPlan?: { sourceCardId: string; at: string; partialRepair?: boolean; ageRange?: CandidateAgeRange }, expansion?: RecommendationExpansion,
-  singleRefresh?: SingleCandidateRefreshRequest, display?: "home") {
+  singleRefresh?: SingleCandidateRefreshRequest, display?: "home" | "spotlight") {
   if ([refreshPlan, expansion, singleRefresh, display].filter(Boolean).length > 1) throw new Error("Conflicting recommendation actions.");
   const nowMs = refreshPlan ? Date.parse(refreshPlan.at) : singleRefresh ? Date.parse(singleRefresh.plannedAt) : Date.now();
   const availabilityOnly = singleRefresh?.mode === "availability";
@@ -891,7 +891,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       return NextResponse.json({ source_card_id: item?.source_card_id ?? null,
         repeated: item?.winter_repeated === true, count: item?.expansion_candidates?.length ?? 0 });
     }
-    if (display === "home") {
+    if (display === "home" || display === "spotlight") {
       // No cross-member cache and no writes. Fail closed if we cannot check
       // hides, recent decisions or the current profile. Never hydrate the full
       // list or issue a view receipt just for a thumbnail on the home feed.
@@ -910,6 +910,36 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       });
       const rank = new Map(first.map((id, index) => [id, index]));
       deck.sort((a, b) => (rank.get(a.id) ?? first.length) - (rank.get(b.id) ?? first.length));
+      if (display === "spotlight") {
+        // A full, actionable card, not an open-card thumbnail. Keep the main
+        // deck's protected seats. A swipe is never a redraw or a selection.
+        const source = mySourceCards[0];
+        const last = Date.parse(profiles.get(user.id)?.lastActiveAt ?? "");
+        const shortlist = deck.slice(0, 10);
+        const profilesById = await fetchRecommendationDetails(admin, shortlist.map(card => card.id));
+        const displayed = new Set<string>();
+        const slides = shortlist.flatMap(card => {
+          const current = profilesById.get(card.id);
+          if (!current || current.age == null || current.user_id !== card.user_id ||
+              recommendationSourceKey(current) !== recommendationSourceKey(card) || displayed.has(current.user_id)) return [];
+          const photos = current.photo_signed_urls.filter(url => url.startsWith("/i/signed/dating-1on1-photos/")).slice(0, 2);
+          if (!photos.length) return [];
+          displayed.add(current.user_id);
+          return [{
+            id: current.id, sourceId: source.id, name: current.name || "추천 후보", age: current.age,
+            region: previewArea(current.region), job: current.job ?? "", intro: current.intro_text ?? "", photos,
+            shared: sharedWorkoutLabel(source, current), unseen: !!seen && !seen.has(current.user_id),
+            widened: isWiderRecommendationRegion(source, current) ||
+              (singleCandidateWidened(source, current) && (preferredFitFallbacks.get(source.id)?.has(card.id) === true ||
+                singleSwaps.some(row => row.generation_key === generation && row.to_candidate_card_id === card.id))),
+          }];
+        });
+        return NextResponse.json({
+          items: slides,
+          returning: Number.isFinite(last) && last > 0 && last <= nowMs - 7 * 86400000,
+          ticket: slides.length && seen ? createImpressionTicket(user.id, source.id, slides.map(card => card.id), nowMs) : null,
+        });
+      }
       const picks = selectHomePreview(deck, seen, nowMs);
       const details = await fetchRecommendationDetails(admin, picks.map(({ card }) => card.id));
       const preview = picks.flatMap(({ card, unseen, registeredToday }): HomeCandidate[] => {

@@ -101,6 +101,9 @@ async function main() {
             return route.fulfill({ status: mode === 'error' ? 503 : 200, json: { saleAvailable: mode === 'live' } });
           }
           if (url.pathname === '/api/dating/1on1/contact-home-notice') return route.fulfill({ json: { matchId: MATCH } });
+          if (url.pathname === '/api/dating/1on1/write-status' && swipeOutcome === 'quota') {
+            return route.fulfill({ json: { activeRequestStatus: 'approved' } });
+          }
           if (url.pathname === subscriptions) return route.fulfill({ json: { ...subscriptionPayload(activePass), status: plusStatus } });
           if (url.pathname === NEARBY_STATUS) return route.fulfill({ json: nearbyStatus() });
           if (url.pathname === openCards) return route.fulfill({ json: memberOpenCards });
@@ -142,6 +145,7 @@ async function main() {
           const response = await responsePromise;
           assert.equal(response.status(), saleMode === 'error' ? 503 : 200);
           await match.waitFor();
+          await page.waitForLoadState('networkidle');
         };
 
         for (const unavailable of ['paused', 'error']) {
@@ -197,6 +201,7 @@ async function main() {
 
         await tabs.getByRole('button', { name: /오픈카드/ }).click();
         await offer.waitFor();
+        await page.waitForLoadState('networkidle');
         await offer.click();
         await page.waitForURL(fixture.origin + '/dating/love-pass');
         await page.getByRole('heading', { name: '짐툴 패스', exact: true }).waitFor();
@@ -208,12 +213,19 @@ async function main() {
         await page.getByRole('link', { name: '패스 이용 중', exact: true }).waitFor();
         assert.ok(await page.getByRole('link', { name: '패스 이용 중', exact: true }).locator('svg[data-love-pass-icon]').isVisible());
         assert.equal(await plus.count(), 0, 'do not upsell Plus to an active Love Pass member');
+        await page.getByText(candidate.display_nickname, { exact: true }).waitFor();
+        await page.waitForLoadState('networkidle');
+        assert.deepEqual(problems, [], 'member entry and active Pass');
 
         activePass = false;
         const quickMatch = page.getByRole('region', { name: '빠른 매칭', exact: true });
         const loadQuickScenario = async (scenario) => {
           swipeOutcome = scenario;
           await page.goto(fixture.origin + QUICK + '&fixture_quick_state=' + scenario);
+          // Complete the independent swipe and offer reads before replacing the
+          // fixture document. WebKit reports cancelled local routes as errors.
+          await page.waitForLoadState('networkidle');
+          assert.deepEqual(problems, [], 'quick match: ' + scenario);
         };
         await loadQuickScenario('no-card');
         const register = quickMatch.getByRole('link', { name: '오픈카드 작성', exact: true });
@@ -224,9 +236,23 @@ async function main() {
         await loadQuickScenario('empty');
         await quickMatch.getByRole('button', { name: '후보 다시 확인', exact: true }).waitFor();
         assert.equal(await register.count(), 0);
+        assert.equal(await quickMatch.getByText(/매일 밤 12시/).count(), 0);
 
         await loadQuickScenario('quota');
         await quickMatch.getByText('오늘 이용 횟수를 모두 썼어요.', { exact: true }).waitFor();
+        await quickMatch.getByText('매일 밤 12시(한국 시간)에 다시 채워져요.', { exact: true }).waitFor();
+        await quickMatch.getByRole('button', { name: '1:1 후보 보기', exact: true }).click();
+        await page.waitForURL(url => url.searchParams.get('tab') === 'one_on_one');
+        await tabs.getByRole('button', { name: /1대1매칭/, pressed: true }).waitFor();
+        await page.waitForLoadState('networkidle');
+        assert.deepEqual(problems, []);
+        await loadQuickScenario('quota');
+        await quickMatch.getByRole('button', { name: '오픈카드 보기', exact: true }).click();
+        await page.waitForURL(url => url.searchParams.get('tab') === 'open_cards');
+        await page.getByRole('navigation', { name: '오픈카드 유료 기능' }).waitFor();
+        await page.waitForLoadState('networkidle');
+        assert.deepEqual(problems, []);
+        await loadQuickScenario('quota');
         const exhaustedOffer = quickMatch.getByRole('button', { name: '빠른매칭 플러스 보기', exact: true });
         const quotaPass = quickMatch.getByRole('link', { name: /짐툴 패스 보기.*30일.*30,000원/ });
         await quotaPass.waitFor();
@@ -271,6 +297,11 @@ async function main() {
         await quickMatch.getByText(candidate.display_nickname, { exact: true }).waitFor();
         assert.ok(await quickMatch.getByRole('button', { name: '넘기기', exact: true }).isEnabled());
         assert.ok(await quickMatch.getByRole('button', { name: '라이크', exact: true }).isEnabled());
+        // A retry updates the existing document, so its earlier networkidle
+        // event is not evidence that the newly mounted link has resolved.
+        await quickLink.waitFor();
+        assert.equal(await quickLink.getAttribute('href'), PASS);
+        assert.deepEqual(problems, [], 'swipe retry and pass availability');
 
         await page.goto(fixture.origin + HOME);
         const tools = page.getByRole('navigation', { name: '오픈카드 유료 기능' });
@@ -284,11 +315,14 @@ async function main() {
         assert.ok((await support.boundingBox()).height >= 44);
         const instantRegistration = page.getByRole('link', { name: /^대기 없이 등록/ });
         assert.equal(await instantRegistration.count(), 0, 'only a pending card qualifies for immediate registration');
+        await page.waitForLoadState('networkidle');
         await nearby.click();
         await page.waitForURL(fixture.origin + NEARBY);
         const nearbyPass = page.getByRole('link', { name: '패스 혜택 보기', exact: true });
         await nearbyPass.waitFor();
         assert.equal(await nearbyPass.getAttribute('href'), PASS);
+        await page.waitForLoadState('networkidle');
+        assert.deepEqual(problems, [], 'member nearby and pass availability');
 
         const free = page.getByRole('button', { name: '무료 대기 등록', exact: true });
         const paid = page.getByRole('button', { name: '지금 24시간 공개 · 5,000원', exact: true });
@@ -328,12 +362,15 @@ async function main() {
 
         await page.goto(fixture.origin + PENDING_HOME + '&fixture_paid_card=active');
         await page.getByRole('heading', { name: '일반 오픈카드', exact: true }).waitFor();
+        await page.waitForLoadState('networkidle');
         assert.equal(await instantRegistration.count(), 0, 'do not upsell a second active paid card');
 
         await page.goto(fixture.origin + PENDING_HOME);
         const waitingStatus = page.getByRole('region', { name: '내 오픈카드', exact: true });
         await waitingStatus.getByText('대기 중', { exact: true }).waitFor();
         await instantRegistration.waitFor();
+        await page.waitForLoadState('networkidle');
+        assert.deepEqual(problems, [], 'member pending card before navigation');
         assert.equal(await paid.count(), 0);
         assert.equal(await instantRegistration.count(), 1);
         assert.match(await instantRegistration.innerText(), /10,000원/);

@@ -57,6 +57,20 @@ const datingLinks = load('lib/dating-auth-return.ts', {
 });
 const apply = '/community/dating/cards/00000000-0000-4000-8000-000000000071/apply';
 const quick = '/community/dating/cards?tab=quick_match';
+test('login opens the member home by default, without replacing explicit destinations or signup', () => {
+  const tree = sourceTree('app/login/page.tsx');
+  const next = findNode(tree, n => ts.isVariableDeclaration(n) && n.name.getText(tree) === 'next');
+  const resolve = params => evaluateExpression(next.initializer.getText(tree), {
+    ...recoveryLinks, searchParams: new URLSearchParams(params),
+  });
+  assert.equal(resolve({}), '/community/dating/cards');
+  assert.equal(datingLinks.signupHrefForLogin(resolve({})), '/signup');
+  for (const target of [apply, quick, '/community/dating/cards?tab=open_cards', '/community/dating/cards?tab=one_on_one&focus=incoming#one-on-one-incoming', '/onboarding/dating', '/mypage?section=matching']) {
+    assert.equal(resolve({ next: target, redirect: '/' }), target);
+    assert.equal(resolve({ redirect: target }), target);
+  }
+  assert.equal(resolve({ next: '//outside.invalid' }), '/');
+});
 for (const next of [apply, apply + '?from=nearby', apply + '?from=love-pass', quick]) {
   test('login, signup and existing-account recovery preserve ' + next, () => {
     for (const path of [next, '/phone-verification?next=' + encodeURIComponent(next)]) {

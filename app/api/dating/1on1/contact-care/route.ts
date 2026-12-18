@@ -19,6 +19,8 @@ export async function GET(req: Request) {
   try {
     const params = new URL(req.url).searchParams;
     if (params.get("summary") === "1") {
+      const viewer = req.headers.get("X-Jimtul-Viewer");
+      if (viewer !== null && viewer !== user.id) return careJson({ error: "로그인 상태가 변경됐어요." }, 409);
       const [claim, manual] = await Promise.all([
         admin.from("contact_care_claims").select("status,used_at").eq("user_id", user.id).maybeSingle(),
         careManualBalance(admin, user.id),

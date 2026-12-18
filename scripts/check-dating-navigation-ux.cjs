@@ -56,10 +56,10 @@ function bottomNavigation(tab, incoming = 0, pathname = '/community/dating/cards
   }).default;
   return renderToStaticMarkup(React.createElement(Component));
 }
-for (const tab of ['open_cards', 'one_on_one', 'quick_match']) test(`real bottom navigation markup: ${tab}`, () => {
+for (const tab of ['', 'open_cards', 'one_on_one', 'quick_match']) test(`real bottom navigation markup: ${tab}`, () => {
   const markup = bottomNavigation(tab);
   assert.equal((markup.match(/aria-current="page"/g) || []).length, 1);
-  const activeHref = tab === 'one_on_one' ? nav.ONE_ON_ONE_HOME_HREF : nav.OPEN_CARDS_HOME_HREF;
+  const activeHref = tab === 'one_on_one' ? nav.ONE_ON_ONE_HOME_HREF : '/community/dating/cards';
   assert.ok(markup.includes(`href="${activeHref}" aria-current="page"`));
   assert.ok(markup.includes(`href="${nav.ONE_ON_ONE_HOME_HREF}"`));
 });
@@ -72,7 +72,7 @@ test('real bottom navigation markup: only a scoped pending request changes the 1
   assert.ok(pending.includes('href="/chat"'));
   const partial = bottomNavigation('open_cards', 'dot');
   assert.ok(partial.includes(`${direct} aria-label="1:1, 받은 요청 있음"`));
-  assert.ok(partial.includes(`href="${nav.OPEN_CARDS_HOME_HREF}" aria-current="page"`));
+  assert.ok(partial.includes('href="/community/dating/cards" aria-current="page"'));
   const unrelated = bottomNavigation('one_on_one', 5, '/mypage');
   assert.ok(unrelated.includes(`href="${nav.ONE_ON_ONE_HOME_HREF}"`));
   assert.doesNotMatch(unrelated, /받은 요청|focus=incoming/);
