@@ -271,5 +271,5 @@ test('reviewed MyPage order status and admin links remain pinned outside the Lov
   const original = require('./fixtures/contact-checkout-contract.cjs').withoutCheckoutObservations(read('app/mypage/page.tsx'));
   const source = withoutLovePassMypageAdditions(require('./check-site-button-tone.cjs').withoutInstagramSpotlightAdmin(original));
   // The payment center now includes the read-only list of unmatched paid orders.
-  assert.equal(createHash('sha256').update(source).digest('hex'), '7d2f220b5f6df3c33b2fd05c3569038be617657aa7a1dcbea2de05a5726d02f8');
+  assert.equal(createHash('sha256').update(source).digest('hex'), '2c4beac4a32e4dd3c714a1e9bc71afa476dccb9bead54265869394e0fe24c586');
 });
