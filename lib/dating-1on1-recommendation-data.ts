@@ -1,5 +1,6 @@
 import {
   DATING_ONE_ON_ONE_ACTIVE_STATUSES,
+  type DatingOneOnOneCardDetail,
   normalizeDatingOneOnOnePhotoPath,
   toDatingOneOnOneCardDetail,
 } from "@/lib/dating-1on1";
@@ -24,6 +25,7 @@ export type RecommendationCardRow = {
   created_at: string;
   recommendation_refresh_used_at?: string | null;
   priority_boost_expires_at?: string | null;
+  workout_frequency?: DatingOneOnOneCardDetail["workout_frequency"];
   phone: string | null;
 };
 
@@ -33,11 +35,14 @@ export async function fetchActiveRecommendationRows(
 ) {
   if ("sexes" in scope && scope.sexes.length === 0) return [];
   const rows: RecommendationCardRow[] = [];
+  // Compare the viewer's selection with the final public details, never
+  // load lifestyle fields for the entire candidate pool.
+  const fields = "userId" in scope ? `${SUMMARY_FIELDS},workout_frequency` : SUMMARY_FIELDS;
   let hasBoostColumn = true;
   for (let from = 0; ; from += BATCH_SIZE) {
     const read = (includeBoost: boolean) => {
       let query = admin.from("dating_1on1_cards")
-        .select(includeBoost ? `${SUMMARY_FIELDS},priority_boost_expires_at` : SUMMARY_FIELDS)
+        .select(includeBoost ? `${fields},priority_boost_expires_at` : fields)
         .in("status", [...DATING_ONE_ON_ONE_ACTIVE_STATUSES]);
       query = "userId" in scope
         ? query.eq("user_id", scope.userId)

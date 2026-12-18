@@ -47,8 +47,10 @@ const freshPath = '/onboarding/dating?target=one_on_one';
       if (url.pathname === '/api/dating/cards/my') {
         reads++;
         if (scenario === 'unauthorized' && reads > 1) { await route.fulfill({ status: 401, json: {} }); return; }
-        const source = scenario === 'foreign' ? { ...card, photo_preview_urls: card.photo_preview_urls.map(p => p.replace('/fixture-member/', '/someone-else/')) } : card;
-        await route.fulfill({ json: { items: ['none', 'existing', 'paused', 'unverified'].includes(scenario) ? [] : [source] } }); return;
+        const source = scenario === 'foreign' ? { ...card, photo_preview_urls: card.photo_preview_urls.map(p => p.replace('/fixture-member/', '/someone-else/')) }
+          : scenario === 'partial' ? { ...card, height_cm: 99, job: '', ideal_type: null }
+          : scenario === 'expired' ? { ...card, status: 'expired' } : card;
+        await route.fulfill({ json: { items: scenario === 'none' ? [] : [source] } }); return;
       }
       if (url.pathname.startsWith('/i/signed/')) {
         imageReads++;
@@ -66,11 +68,13 @@ const freshPath = '/onboarding/dating?target=one_on_one';
   const field = (page, name) => page.locator('#onboarding-field-' + name);
   const next = page => page.locator('[data-onboarding-next]').click();
   const importButton = page => page.getByRole('button', { name: '오픈카드 내용 가져오기', exact: true });
-  async function toPhotos(page) {
+  async function fillQuickProfile(page) {
+    assert.equal(await page.getByRole('progressbar', { name: '프로필 작성 진행' }).getAttribute('aria-valuemax'), '2');
     await field(page, 'name').fill('테스트 이름'); await field(page, 'birthYear').fill('1996');
-    await next(page); await field(page, 'introText').fill('주말에는 산책과 독서를 즐겨요.');
-    await next(page); await next(page);
-    await page.getByRole('heading', { name: '사진 두 장', exact: true }).waitFor();
+    await field(page, 'introText').fill('주말에는 산책과 독서를 즐겨요.');
+    await page.getByRole('button', { name: '가끔', exact: true }).click();
+    await page.getByRole('button', { name: '주 3-4회', exact: true }).click();
+    await page.getByRole('heading', { name: /사진 두 장/ }).waitFor();
   }
   try {
     browser = await chromium.launch({ headless: true });
@@ -89,9 +93,13 @@ const freshPath = '/onboarding/dating?target=one_on_one';
       assert.equal(f.imageReads, 2); assert.equal(f.posts.length, 0, 'import must not register or upload');
       assert.equal(await field(page, 'region').inputValue(), '부산 수영구');
       assert.equal(await field(page, 'heightCm').inputValue(), '165');
+      for (const item of ['region', 'heightCm', 'job', 'strengthsText', 'preferredPartnerText']) assert.equal(await field(page, item).isVisible(), false);
       assert.equal(await field(page, 'name').inputValue(), ''); assert.equal(await field(page, 'birthYear').inputValue(), '');
       await page.screenshot({ path: path.join(output, 'reuse-basic-' + width + '.png'), fullPage: true });
-      await toPhotos(page);
+      await next(page);
+      assert.equal(await field(page, 'name').getAttribute('aria-invalid'), 'true');
+      assert.equal(await page.locator('[data-onboarding-submit]').count(), 0);
+      await fillQuickProfile(page);
       assert.equal(await page.getByAltText(/사진 [12] 미리보기/).count(), 2);
       // The photo step mounts new blob-backed <img> elements. Their presence
       // does not mean decoding has finished, particularly on a busy CI runner.
@@ -104,7 +112,19 @@ const freshPath = '/onboarding/dating?target=one_on_one';
       await page.screenshot({ path: path.join(output, 'reuse-photos-' + width + '.png'), fullPage: true });
       await next(page);
       await page.getByText('등록할 서비스: 1:1 매칭', { exact: true }).waitFor();
+      const review = page.getByRole('region', { name: '1:1 프로필 미리보기' });
+      const summary = await review.innerText();
+      for (const expected of ['테스트 이름', '1996', '165cm', '부산 수영구', '가끔', '주 3-4회', card.strengths_text, card.ideal_type]) {
+        assert.ok(summary.includes(expected), expected + ' is included in the review');
+      }
+      assert.ok(!summary.includes('DO_NOT_COPY')); assert.equal(await review.getByRole('img').count(), 2);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.equal(await page.getByRole('checkbox').count(), 5);
       assert.equal(await page.locator('input[type=checkbox]:checked').count(), 0, 'no auto-consent');
+      await review.getByRole('button', { name: '내용 수정' }).click();
+      assert.equal(await field(page, 'introText').inputValue(), '주말에는 산책과 독서를 즐겨요.');
+      await field(page, 'job').fill('개발자'); await next(page);
+      await review.getByText(/개발자/).waitFor();
       const submit = page.locator('[data-onboarding-submit]');
       await submit.click(); assert.equal(f.posts.length, 0, 'missing consent blocks all uploads');
       for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check();
@@ -114,6 +134,7 @@ const freshPath = '/onboarding/dating?target=one_on_one';
       assert.equal(f.posts.length, 3, 'two private uploads + one registration, no duplicate');
       assert.equal(f.posts.filter(r => r.path === '/api/dating/1on1/cards').length, 1);
       const registered = f.posts.at(-1).body;
+      assert.equal(registered.job, '개발자'); assert.equal(registered.smoking, 'occasional'); assert.equal(registered.workout_frequency, '3_4');
       assert.equal(registered.region, '부산 수영구'); assert.equal(registered.strengths_text, card.strengths_text);
       assert.ok(registered.photo_paths.every(p => p.startsWith('cards/fixture-member/') && !p.includes('/raw/')));
       assert.equal(registered.instagram_id, undefined); assert.equal(registered.phone, undefined);
@@ -146,24 +167,72 @@ const freshPath = '/onboarding/dating?target=one_on_one';
         if (scenario === 'foreign') assert.equal(f.imageReads, 0, 'never fetch another owner photo');
         if (scenario === 'retry') {
           assert.equal(f.imageReads, 2); await importButton(page).click();
-          await page.getByText('이름·출생연도·자기소개와 나머지 항목을 확인해 주세요.', { exact: false }).waitFor();
+          await page.getByText('이미 작성한 내용은 그대로 뒀어요.', { exact: false }).waitFor();
           assert.equal(f.imageReads, 3, 'retry fetches only the missing photo');
-          await toPhotos(page); assert.equal(await page.getByAltText(/사진 [12] 미리보기/).count(), 2);
+          await fillQuickProfile(page); assert.equal(await page.getByAltText(/사진 [12] 미리보기/).count(), 2);
         }
         if (scenario === 'broken') {
-          await toPhotos(page); assert.equal(await page.getByAltText(/사진 [12] 미리보기/).count(), 1);
+          await fillQuickProfile(page); assert.equal(await page.getByAltText(/사진 [12] 미리보기/).count(), 1);
+          await next(page); assert.equal(await field(page, 'photo1').getAttribute('aria-invalid'), 'true');
           await field(page, 'photo1').setInputFiles({ name: 'manual.png', mimeType: 'image/png', buffer: PNG });
           await next(page); await page.getByRole('heading', { name: '마지막 확인', exact: true }).waitFor();
         }
       }
       assert.equal(f.posts.length, 0); assert.deepEqual(f.errors, [], scenario); passed++; await f.context.close();
     }
+    // Missing/invalid open-card fields are editable and block review until completed.
+    {
+      const f = await fixture(320, 'partial'), { page } = f;
+      await page.goto(origin + freshPath); await importButton(page).click();
+      await page.getByText('오픈카드 내용을 가져왔어요.', { exact: false }).waitFor();
+      await fillQuickProfile(page);
+      await next(page); assert.equal(await field(page, 'heightCm').getAttribute('aria-invalid'), 'true');
+      await field(page, 'heightCm').fill('170'); await field(page, 'job').fill('회사원');
+      await next(page); assert.equal(await field(page, 'preferredPartnerText').getAttribute('aria-invalid'), 'true');
+      await field(page, 'preferredPartnerText').fill('같이 운동하는 분');
+      await next(page); await page.getByRole('region', { name: '1:1 프로필 미리보기' }).waitFor();
+      assert.equal(f.posts.length, 0); assert.deepEqual(f.errors, []); passed++; await f.context.close();
+    }
+    // A combined registration must use the regular steps (including Instagram and visibility).
+    {
+      const f = await fixture(390, 'expired'), { page } = f;
+      await page.goto(origin + freshPath); await importButton(page).click();
+      await page.getByText('오픈카드 내용을 가져왔어요.', { exact: false }).waitFor();
+      await fillQuickProfile(page);
+      await page.getByRole('button', { name: /^오픈카드\s*공개 순서/ }).click();
+      assert.equal(await page.getByRole('progressbar', { name: '프로필 작성 진행' }).getAttribute('aria-valuemax'), '5');
+      await next(page); await next(page); await next(page);
+      assert.equal(await field(page, 'instagramId').getAttribute('aria-invalid'), 'true');
+      await field(page, 'instagramId').fill('example'); await next(page);
+      assert.equal(await page.getByRole('button', { name: '블러 공개', exact: true }).getAttribute('aria-pressed'), 'true');
+      await next(page); assert.equal(await page.getByRole('checkbox').count(), 6);
+      assert.equal(f.posts.length, 0); assert.deepEqual(f.errors, []); passed++; await f.context.close();
+    }
+    // Drafts need explicit resume/import. Personal fields and new photos must survive the shortcut.
+    {
+      const f = await fixture(390), { page } = f;
+      await f.context.addInitScript(() => localStorage.setItem('gymtools:dating-onboarding-draft:v1:fixture-member', JSON.stringify({
+        version: 1, userId: 'fixture-member', savedAt: Date.now(), step: 1,
+        targets: { open: false, oneOnOne: true }, fields: { name: '작성하던 이름', job: '원래 직업', birthYear: '1993', introText: '쓰던 인사말' },
+      })));
+      await page.goto(origin + freshPath);
+      const resume = page.getByRole('button', { name: '이어서 작성', exact: true });
+      await resume.waitFor(); assert.equal(await importButton(page).count(), 0);
+      await resume.click(); await importButton(page).click();
+      await page.getByText('오픈카드 내용을 가져왔어요.', { exact: false }).waitFor();
+      assert.equal(await field(page, 'name').isVisible(), false);
+      await next(page);
+      const summary = await page.getByRole('region', { name: '1:1 프로필 미리보기' }).innerText();
+      for (const expected of ['작성하던 이름', '원래 직업', '1993', '쓰던 인사말']) assert.ok(summary.includes(expected));
+      assert.equal(await page.locator('input[type=checkbox]:checked').count(), 0);
+      assert.equal(f.posts.length, 0); assert.deepEqual(f.errors, []); passed++; await f.context.close();
+    }
     // A photo selected by the member must survive an import/retry of missing content.
     {
       const f = await fixture(390), { page } = f;
       await page.goto(origin + freshPath); await importButton(page).click();
       await page.getByText('오픈카드 내용을 가져왔어요.', { exact: false }).waitFor();
-      await toPhotos(page);
+      await fillQuickProfile(page);
       const oldPreview = await page.getByAltText('사진 1 미리보기').getAttribute('src');
       await field(page, 'photo0').setInputFiles({ name: 'my-new-photo.png', mimeType: 'image/png', buffer: PNG });
       await page.waitForFunction(old => {

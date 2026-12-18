@@ -16,8 +16,9 @@ const baselines = {
  // First-use presentation reviewed against 550ef281. Existing handlers are pinned
  // by check-onboarding-polish. The registration choices now explain visibility inline;
  // check-signup-profile-journey-browser covers the same selections and entry paths.
- // Explicit 1:1-only choice during lifestyle. Existing POSTs pinned separately.
- 'app/onboarding/dating/page.tsx': 'f4d1fb7824cd48b8b0450f1a4b201410acb2ed5150275a69664ed3774baccc24',
+ // Explicit 1:1-only choice and owner-only quick review (check-onboarding-entry-browser).
+ // Existing validation, uploads and POSTs remain pinned separately.
+ 'app/onboarding/dating/page.tsx': '7c03c49f2859b84fbfbcff386e07790e8fcde69e582e00fdbf63cbf50e0a2119',
  // Explicit confirmation, deferred native-file reset, and both full and
  // per-slot uploads are covered by check-dating-1on1-photo-recovery-browser.
  // Edit mode skips the new-application intro; its save handler is pinned below.

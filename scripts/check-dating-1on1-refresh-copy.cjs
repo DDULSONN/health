@@ -232,6 +232,7 @@ for (const remaining of [0, 1, 2]) for (const replacingSourceId of [null, 'fixtu
     ageValid: true, refreshAgeRange: undefined, refreshingRecommendationIds: [], onRefreshRecommendations(id) { requests.push(id); }, onReload() {},
     OneOnOneRefreshControl: 'RefreshControl', refreshNotice: null, plusActive: false,
     favoriteBusyKeys: [],
+    processingAutoKeys: [],
     singleRefreshBusy: replacingSourceId ? { sourceCardId: replacingSourceId, candidateId: 'candidate' } : null,
   });
   const control = render(quota(remaining));
@@ -294,13 +295,23 @@ for (const remaining of [0, 1, 2]) test(`shared refresh control preserves quota,
   const tree = renderControl({ usage: quota(remaining), busy: false, onRequest() {} });
   const button = nodes(tree).find(n => n.type === 'button');
   assert.equal(button.props.disabled, remaining === 0);
+  const label = remaining === 0 ? '다음 이용 대기' : '다른 사람 더 보기';
+  assert.equal(button.props['aria-label'], remaining === 0 ? label : `${label} · ${remaining}회 남음`);
+  assert.ok(nodes(button).some(n => n.type === 'span' && text(n) === label));
+  assert.ok(nodes(button).some(n => n.props?.['aria-hidden'] === 'true' && text(n) === '↻'));
   assert.ok(button.props.className.includes('min-h-[44px]'));
-  assert.match(text(tree), new RegExp(`${remaining}회 남음`));
+  assert.match(text(button), new RegExp(`${remaining}회 남음`));
   assert.ok(text(tree).includes(copy.ONE_ON_ONE_REFRESH_POLICY_COPY));
   assert.equal(nodes(tree).find(n => n.type === 'details').props.open, undefined);
   if (remaining === 0) assert.match(text(tree), /오후 11:56:36/);
   assert.equal(nodes(renderControl({ usage: quota(remaining), busy: true, onRequest() {} })).find(n => n.type === 'button').props.disabled, true);
   assert.equal(nodes(renderControl({ usage: quota(remaining), blocked: true, busy: false, onRequest() {} })).find(n => n.type === 'button').props.disabled, true);
+});
+test('the full refresh button never announces a made-up balance when the server omits the count', () => {
+  const tree = renderControl({ usage: { can_refresh: true }, busy: false, onRequest() {} });
+  const button = nodes(tree).find(n => n.type === 'button');
+  assert.equal(button.props['aria-label'], '다른 사람 더 보기');
+  assert.doesNotMatch(text(button), /\d+회/);
 });
 test('unknown quota stays disabled; inline failure is an alert and success is a status', () => {
   assert.equal(nodes(renderControl({ busy: false, onRequest() {} })).find(n => n.type === 'button').props.disabled, true);

@@ -3,8 +3,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ONE_ON_ONE_CONTACT_REPLY_PRESETS, parseOneOnOneContactReply, type OneOnOneContactReply, type OneOnOneContactReplyKey } from "@/lib/dating-1on1-contact-reply";
 
-export default function OneOnOneContactReply({ matchId, nudgeId, reply, canReply }: {
+export default function OneOnOneContactReply({ matchId, nudgeId, reply, canReply, onPause }: {
   matchId: string; nudgeId: string; reply?: OneOnOneContactReply | null; canReply: boolean;
+  onPause?: () => void;
 }) {
   const pickerId = useId();
   const [open, setOpen] = useState(false);
@@ -36,6 +37,7 @@ export default function OneOnOneContactReply({ matchId, nudgeId, reply, canReply
         throw new Error(typeof body.error === "string" ? body.error : "답장을 확인하지 못했어요. 다시 시도해 주세요.");
       }
       setSaved(result); setOpen(false);
+      if (result.preset_key === "not_right_now") onPause?.();
     } catch (e) {
       setError(e instanceof Error && e.name !== "AbortError" ? e.message : "전송을 확인하지 못했어요. 다시 시도해도 중복으로 보내지지 않아요.");
     } finally {
@@ -51,7 +53,7 @@ export default function OneOnOneContactReply({ matchId, nudgeId, reply, canReply
   return <div className="mt-2">
     <button type="button" disabled={pending || unavailable} aria-expanded={open} aria-controls={pickerId}
       onClick={() => setOpen(value => !value)}
-      className="inline-flex min-h-[44px] items-center rounded-lg px-1 text-xs font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-4 hover:text-neutral-900 disabled:opacity-50">
+      className="inline-flex min-h-[44px] items-center rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50">
       {pending ? "답장 보내는 중..." : open ? "답장 닫기" : "짧게 답하기"}
     </button>
     {open ? <div id={pickerId} className="mt-2 space-y-2">

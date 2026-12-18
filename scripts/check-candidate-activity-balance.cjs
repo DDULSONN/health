@@ -115,7 +115,7 @@ test('scarce pools do not upsell refreshes or show unused-refresh pressure; allo
   const snapshot=JSON.stringify(usage);
   assert.equal(refreshCopy.shouldShowOneOnOneRefreshReminder(usage,at),false);
   assert.equal(refreshCopy.shouldOfferOneOnOnePlus({...usage,can_refresh:false,refresh_remaining:0,refresh_limit:1,refresh_bonus_remaining:0},false),false);
-  assert.equal(refreshCopy.getOneOnOneRefreshCopy(usage).button,'후보 새로고침 · 2회');
+  assert.equal(refreshCopy.getOneOnOneRefreshCopy(usage).button,'다른 사람 더 보기 · 2회 남음');
   assert.equal(JSON.stringify(usage),snapshot);
 });
 

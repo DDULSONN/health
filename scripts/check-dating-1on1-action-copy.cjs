@@ -187,6 +187,7 @@ for (const surface of ['home', 'mypage']) {
       const handler = evaluate('exports.handler = ' + initializer(source, autoName), {
         ...copy, useCallback: fn => fn, processingOneOnOneAutoKeys: [], setProcessingOneOnOneAutoKeys() {},
         oneOnOneRefreshLocksRef: { current: refreshLocks },
+        draftUserId: 'viewer', oneOnOneReplaceIdentityRef: { current: 'viewer' },
         setOneOnOneActionNotice: value => { notice = value; }, reloadOneOnOneHome: reload,
         setOneOnOneHome: update => { homeState = update(homeState); },
         reloadOneOnOneAfterAction: reload, reloadOneOnOneRecommendations: reload,

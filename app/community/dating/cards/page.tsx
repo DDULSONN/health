@@ -8,6 +8,9 @@ import { hideReportedMatches, hideReportedRecommendations } from "@/lib/dating-r
 import { ONE_ON_ONE_CONTACT_PRICE_KRW } from "@/lib/dating-contact-price";
 import dynamic from "next/dynamic";
 import type { OneOnOneHomeState } from "@/components/dating/OneOnOneHomePanel";
+import OneOnOneHomePreview from "@/components/dating/OneOnOneHomePreview";
+import { useOneOnOneInboxBadge } from "@/lib/use-one-on-one-inbox-badge";
+import { orderBrowseGroup, reconcileBrowseGroup, removeSentCandidate } from "@/lib/dating-1on1-browse";
 import PaidRegistrationStatus from "@/components/dating/PaidRegistrationStatus";
 import InstantOpenCardHint from "@/components/dating/InstantOpenCardHint";
 import OpenCardRelistActions from "@/components/dating/OpenCardRelistActions";
@@ -1739,6 +1742,7 @@ function OpenCardsContent() {
   const [oneOnOneHomeViewerId, setOneOnOneHomeViewerId] = useState<string | null>(null);
   const [oneOnOneRecommendations, setOneOnOneRecommendations] = useState<OneOnOneHomeState["recommendations"]>([]);
   const [oneOnOneRecommendationsLoading, setOneOnOneRecommendationsLoading] = useState(false);
+  const [previewFocus, setPreviewFocus] = useState<{ viewer: string; id: string } | null>(null);
   const [oneOnOneRecommendationsError, setOneOnOneRecommendationsError] = useState("");
   const oneOnOneHome = useMemo(() => viewerLoggedIn && draftUserId && oneOnOneHomeViewerId === draftUserId && oneOnOneHomeBase
     ? { ...oneOnOneHomeBase, recommendations: oneOnOneRecommendations } : null,
@@ -1768,6 +1772,7 @@ function OpenCardsContent() {
   useEffect(() => {
     const url = new URL(window.location.href);
     const requestedTab = parseHomeFeatureTab(url.searchParams.get("tab"));
+    if (requestedTab !== "one_on_one") setPreviewFocus(null);
     setHomeFeatureTab(requestedTab ?? "open_cards");
     if (url.searchParams.get("from") === "onboarding") {
       setArrivedFromDatingOnboarding(true);
@@ -1831,13 +1836,19 @@ function OpenCardsContent() {
   }, []);
 
   const handleHomeFeatureTabChange = useCallback((nextTab: HomeFeatureTab) => {
+    if (nextTab !== "one_on_one") setPreviewFocus(null);
+    else if (homeFeatureTab !== nextTab) {
+      // Don't paint the previous deck during the frame before the tab's read starts.
+      setOneOnOneRecommendations([]);
+      setOneOnOneRecommendationsLoading(true);
+    }
     setHomeFeatureTab(nextTab);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", nextTab);
     // Next copies its internal history state and notifies useSearchParams.
     // Passing history.state back would bypass that notification (__NA/_N).
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  }, []);
+  }, [homeFeatureTab]);
 
   useEffect(() => {
     if (adminPreviewResolved && !isAdminPreviewUser && homeFeatureTab === "love_fortune") {
@@ -2077,7 +2088,7 @@ function OpenCardsContent() {
     };
   }, [viewerLoggedIn, draftUserId, homeFeatureTab]);
 
-  const reloadOneOnOneHome = useCallback(async (fresh = true, requireUpdated = false) => {
+  const reloadOneOnOneHome = useCallback(async (fresh = true, requireUpdated = false, keepBrowsing = false) => {
     if (!viewerLoggedIn || !draftUserId) {
       oneOnOneHomeRequest.cancel();
       oneOnOneRecommendationsRequest.cancel();
@@ -2098,7 +2109,7 @@ function OpenCardsContent() {
     // Both coordinators still discard late reads after logout or a newer request.
     await Promise.all([oneOnOneHomeRequest.run({
       replace: fresh,
-      start: () => { setOneOnOneHomeLoading(true); setOneOnOneHomeError(""); },
+      start: () => { if (!keepBrowsing) setOneOnOneHomeLoading(true); setOneOnOneHomeError(""); },
       load: async (signal) => {
         const [statusRead, cardsRead, matchesRead] = await Promise.allSettled([
           fetchClientJson<NonNullable<OneOnOneHomeState["status"]> & { loggedIn?: boolean; error?: string }>("/api/dating/1on1/write-status", { cache: "no-store", signal }, 15000),
@@ -2124,7 +2135,7 @@ function OpenCardsContent() {
         setOneOnOneHomeError(error instanceof Error ? error.message : "1:1 정보를 불러오지 못했습니다.");
       },
       finish: () => setOneOnOneHomeLoading(false),
-    }), oneOnOneRecommendationsRequest.run({
+    }), keepBrowsing ? Promise.resolve() : oneOnOneRecommendationsRequest.run({
       replace: fresh,
       start: () => {
         setOneOnOneRecommendationsLoading(true);
@@ -2145,7 +2156,7 @@ function OpenCardsContent() {
         return (body as { items: OneOnOneHomeState["recommendations"] }).items;
       },
       commit: (items) => {
-        setOneOnOneRecommendations(items);
+        setOneOnOneRecommendations(items.map(orderBrowseGroup));
         recommendationsUpdated = true;
         // This authoritative candidate/quota read resolves an uncertain refresh,
         // independently of the separate profile/matching summary request.
@@ -2178,7 +2189,7 @@ function OpenCardsContent() {
       },
       commit: (items) => {
         if (oneOnOneReplaceIdentityRef.current !== draftUserId) return;
-        setOneOnOneRecommendations(items);
+        setOneOnOneRecommendations(old => items.map(item => reconcileBrowseGroup(item, old.find(g => g.source_card_id === item.source_card_id))));
         oneOnOneRefreshNeedsReloadRef.current = false;
         updated = true;
       },
@@ -2854,9 +2865,11 @@ function OpenCardsContent() {
   );
 
   const handleOneOnOneAutoSelect = useCallback(
-    async (sourceCardId: string, candidateCardId: string, candidateName?: string | null) => {
+    async (sourceCardId: string, candidateCardId: string, candidateName?: string | null, onSent?: () => void) => {
       const actionKey = `${sourceCardId}:${candidateCardId}`;
+      if (!draftUserId || oneOnOneReplaceIdentityRef.current !== draftUserId) return;
       if (oneOnOneRefreshLocksRef.current.has(sourceCardId) || processingOneOnOneAutoKeys.includes(actionKey)) return;
+      oneOnOneRefreshLocksRef.current.add(sourceCardId);
       setOneOnOneActionNotice("");
       setProcessingOneOnOneAutoKeys((prev) => [...prev, actionKey]);
       try {
@@ -2869,6 +2882,7 @@ function OpenCardsContent() {
           }),
         });
         const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; code?: string };
+        if (oneOnOneReplaceIdentityRef.current !== draftUserId) return;
         if (!res.ok || !body.ok) {
           if (
             body.code === "CANDIDATE_ALREADY_HANDLED" ||
@@ -2884,14 +2898,24 @@ function OpenCardsContent() {
         }
         setOneOnOneHome((prev) => prev ? { ...prev, hasSentRequest: true } : prev);
         setOneOnOneActionNotice(buildOneOnOneRequestSentMessage(candidateName));
-        await reloadOneOnOneHome();
+        // Keep the deck mounted. Only the server-confirmed request leaves it;
+        // the separate match read still owns all relationship/contact state.
+        if (onSent) {
+          setOneOnOneRecommendations(current => removeSentCandidate(current, candidateCardId));
+          onSent();
+          void reloadOneOnOneHome(true, false, true);
+        } else {
+          await reloadOneOnOneHome();
+        }
       } catch (error) {
+        if (oneOnOneReplaceIdentityRef.current !== draftUserId) return;
         alert(error instanceof Error ? error.message : "매칭 요청을 보내지 못했어요. 다시 시도해 주세요.");
       } finally {
+        oneOnOneRefreshLocksRef.current.delete(sourceCardId);
         setProcessingOneOnOneAutoKeys((prev) => prev.filter((key) => key !== actionKey));
       }
     },
-    [processingOneOnOneAutoKeys, reloadOneOnOneHome]
+    [draftUserId, processingOneOnOneAutoKeys, reloadOneOnOneHome]
   );
 
   const handleOneOnOneRecommendationRefresh = useCallback(
@@ -3148,7 +3172,9 @@ function OpenCardsContent() {
   const hasAnyOpenCardProfile = myOpenCards.length > 0;
   const registeredProfileServiceCount = Number(hasAnyOpenCardProfile) + Number(hasActiveOneOnOneProfile);
   const oneOnOneEntry = openCardOneOnOneEntry?.viewerId === contactNoticeViewer ? openCardOneOnOneEntry : null;
+  useOneOnOneInboxBadge(homeFeatureTab === "one_on_one" ? oneOnOneHome?.matches : undefined, oneOnOneEntry);
   const showOneOnOneContact = contactHomeNotice?.viewerId === contactNoticeViewer;
+  const previewViewer = homeProfilePresenceReady && hasActiveOneOnOneProfile ? contactNoticeViewer : null;
   const waitingForCard = Boolean(pendingOpenCard && openCardPresenceReady && !openCardPresenceError && contactNoticeViewer);
   const returningWithReply = showOneOnOneContact && contactHomeNotice?.returning && contactHomeNotice.hasReply;
   const hasProfileDraft = canResumeDatingDraft(profileDraft, { open: hasAnyOpenCardProfile, oneOnOne: hasActiveOneOnOneProfile });
@@ -3241,13 +3267,13 @@ function OpenCardsContent() {
         </div>
       </section>
       {oneOnOneEntry?.hasIncoming && !returningWithReply ? (
-        <section aria-label="받은 1:1 요청 안내" className="mb-3 flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-1">
+        <section aria-label="받은 1:1 요청 안내" className="mb-3 flex flex-wrap items-center justify-between gap-x-3 rounded-2xl border border-rose-100 bg-rose-50/70 px-3 py-2">
           <p className="min-w-0 py-1.5 text-sm font-semibold text-neutral-900">
             {oneOnOneEntry.returning ? <span className="block text-xs font-medium text-rose-700">다시 오셨네요. 여기부터 확인해 보세요</span> : null}
             받은 1:1 요청{oneOnOneEntry.incomingCount ? ` ${oneOnOneEntry.incomingCount}건` : ""}
           </p>
           <Link href={`${ONE_ON_ONE_HOME_HREF}&focus=incoming#one-on-one-incoming`} prefetch={false}
-            className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
+            className="inline-flex min-h-11 items-center rounded-xl bg-white px-3 text-sm font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
             요청 보기
           </Link>
         </section>
@@ -3274,6 +3300,20 @@ function OpenCardsContent() {
           </div>
         </section>
       ) : null}
+      <OneOnOneHomePreview key={previewViewer ?? "off"} viewer={previewViewer}
+        onOpen={id => {
+          if (!contactNoticeViewer || openCardsScopeRef.current !== `member:${contactNoticeViewer}`) return;
+          oneOnOneRecommendationsRequest.cancel();
+          setOneOnOneRecommendations([]);
+          setOneOnOneRecommendationsLoading(true);
+          setPreviewFocus(id ? { viewer: contactNoticeViewer, id } : null);
+          const url = new URL(window.location.href);
+          url.searchParams.set("tab", "one_on_one");
+          url.searchParams.delete("matchId");
+          url.searchParams.delete("focus");
+          window.history.pushState(null, "", `${url.pathname}${url.search}`);
+          setHomeFeatureTab("one_on_one");
+        }}>
       {!showOneOnOneContact && !showDraftResumeCard && !oneOnOneEntry?.hasIncoming && oneOnOneEntry?.suggestion ? (
         <section aria-label="1:1 둘러보기 안내" className="mb-3 flex flex-wrap items-center gap-x-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1">
           <p className="min-w-0 flex-1 basis-36 break-keep py-1.5 text-sm text-neutral-700">
@@ -3299,6 +3339,7 @@ function OpenCardsContent() {
           </div>
         </section>
       ) : null}
+      </OneOnOneHomePreview>
       {showDraftResumeCard && profileDraft ? <DatingDraftResumeCard draft={profileDraft} href="/onboarding/dating" /> : null}
       {showMemberOffers ? <AllPassProfileOfferBanner placement="matching_home_profile_complete" /> : null}
       {!showQuickMatchSection ? profileStartCard : null}
@@ -3702,6 +3743,7 @@ function OpenCardsContent() {
         <OneOnOneHomePanel
           profileDraftAvailable={showDraftResumeCard}
           focusedMatchId={searchParams.get("matchId")}
+          focusedCandidateId={previewFocus && previewFocus.viewer === draftUserId ? previewFocus.id : null}
           arrivedFromOnboarding={arrivedFromDatingOnboarding}
           viewerLoggedIn={viewerLoggedIn}
           profileStartHref={profileStartHref}

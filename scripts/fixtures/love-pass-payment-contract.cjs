@@ -246,7 +246,7 @@ function withoutSingleCandidateHomeChanges(source) {
       },
       commit: (items) => {
         if (oneOnOneReplaceIdentityRef.current !== draftUserId) return;
-        setOneOnOneRecommendations(items);
+        setOneOnOneRecommendations(old => items.map(item => reconcileBrowseGroup(item, old.find(g => g.source_card_id === item.source_card_id))));
         oneOnOneRefreshNeedsReloadRef.current = false;
         updated = true;
       },
@@ -309,8 +309,8 @@ function withoutSingleCandidatePanelChanges(source) {
   singleRefreshViewerId?: string | null;
   singleRefreshIdentity?: import("react").RefObject<string | null>;
 `, ''],
-    ['                     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n', ''],
-    ['disabled={!canSelect || replacing || processingAutoKeys.includes(actionKey) || favoriteBusyKeys.includes(actionKey)}', 'disabled={!canSelect || processingAutoKeys.includes(actionKey) || favoriteBusyKeys.includes(actionKey)}'],
+    ['                    const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n', ''],
+    ['disabled={!canSelect || replacing || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.includes(actionKey)}', 'disabled={!canSelect || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.includes(actionKey)}'],
     ['disabled={!canSelect || refreshing || replacing || processingAutoKeys.includes(actionKey) || favoriteBusyKeys.includes(actionKey)}', 'disabled={!canSelect || refreshing || processingAutoKeys.includes(actionKey) || favoriteBusyKeys.includes(actionKey)}'],
     ['disabled={!canSelect || refreshing || replacing || processingAutoKeys.length > 0}', 'disabled={!canSelect || refreshing || processingAutoKeys.length > 0}'],
     [`                            {!additional && onReplaceCandidate && eligibleForSingleCandidateRefresh(group, candidateId) ?
@@ -318,7 +318,7 @@ function withoutSingleCandidatePanelChanges(source) {
                                 disabled={!ageValid || Boolean(singleRefreshBusy) || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.length > 0 || Boolean(error)}
                                 onClick={() => { void onReplaceCandidate(group, candidateId, refreshAgeRange); }} /> : null}
 `, ''],
-    ['blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0}', 'blocked={!canRefresh || favoriteBusyKeys.length > 0}'],
+    ['blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0 || processingAutoKeys.length > 0}', 'blocked={!canRefresh || favoriteBusyKeys.length > 0 || processingAutoKeys.length > 0}'],
     [`                        {singleRefreshNotice?.sourceCardId === sourceCardId ? <p role="status" className="mt-2 rounded-lg bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-700">{singleRefreshNotice.message}</p> : null}
 `, ''],
     ['  const waitingSingleCandidateGroup = customizedView ? undefined : firstWaitingSingleCandidateGroup(displayedGroups, singleRefreshNotice);\n', ''],

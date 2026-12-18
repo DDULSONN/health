@@ -126,7 +126,7 @@ module.exports = async ({ browser, origin, output, ageOnly = false }) => {
     try {
       await page.goto(origin + (surface === 'home' ? '/community/dating/cards?tab=one_on_one' : '/mypage?section=matching&matching=one_on_one'));
       const replace = page.getByRole('button', { name: '새 후보', exact: true });
-      const quota = page.getByRole('button', { name: /후보 새로고침 · 2회/ }).first();
+      const quota = page.getByRole('button', { name: /다른 사람 더 보기 · 2회 남음/ }).first();
       const replaceTip = page.getByRole('complementary', { name: '개별 후보 새로고침 안내' });
       const name = display => surface === 'home' ? page.getByText(display, { exact: true }) : page.getByText(`${display} / 30세 / 서울`, { exact: true });
       await replace.waitFor(); await quota.waitFor();

@@ -95,7 +95,7 @@ module.exports=async({browser,origin,output})=>{
       assert.equal(refreshes,0,'hiding and reload cannot call the quota mutation');
       assert.ok((await page.locator('body').innerText()).includes('01000000000'));
       assert.ok((await page.locator('body').innerText()).includes('받은 요청 유지'));
-      assert.equal(await page.getByRole('button',{name:/후보 새로고침 · 2회/}).count(),1);
+      assert.equal(await page.getByRole('button',{name:/다른 사람 더 보기 · 2회 남음/}).count(),1);
       await page.getByRole('button',{name:'숨긴 후보 보기'}).click();await page.getByRole('button',{name:'숨김 해제',exact:true}).click();
       await title(main.name).waitFor();assert.equal(hidden.size,0);
       if(surface==='home'){
@@ -111,15 +111,15 @@ module.exports=async({browser,origin,output})=>{
       await hideNamed(main.name);await title(main.name).waitFor({state:'hidden'});
       await expandMain();
       assert.equal(await mainTitles('기본 숨김 후보').count(),9);
-      await page.getByRole('button',{name:/후보 새로고침 · 2회/}).click();
+      await page.getByRole('button',{name:/다른 사람 더 보기 · 2회 남음/}).click();
       const confirmation=page.getByRole('dialog',{name:'후보를 새로고침할까요?'});
       await confirmation.waitFor();assert.equal(refreshes,0);
       await confirmation.getByRole('button',{name:'새 후보 찾기',exact:true}).click();
-      await page.getByRole('button',{name:/후보 새로고침 · 1회/}).waitFor();
+      await page.getByRole('button',{name:/다른 사람 더 보기 · 1회 남음/}).waitFor();
       await expandMain();
       assert.equal(await mainTitles('새 명단 후보').count(),10);
       assert.equal(refreshes,1);
-      await page.reload();await page.getByRole('button',{name:/후보 새로고침 · 1회/}).waitFor();
+      await page.reload();await page.getByRole('button',{name:/다른 사람 더 보기 · 1회 남음/}).waitFor();
       await expandMain();
       assert.equal(await mainTitles('새 명단 후보').count(),10);
       assert.equal(await title(main.name).count(),0);

@@ -34,6 +34,8 @@ async function main() {
     res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'");
     if (/^[A-Za-z0-9_.-]+\.js$/.test(filename) && fs.existsSync(path.join(output, filename))) {
       res.setHeader('Content-Type', 'text/javascript'); res.end(fs.readFileSync(path.join(output, filename)));
+    } else if (filename === 'i/signed/dating-1on1-photos/home.png') {
+      res.setHeader('Content-Type', 'image/png'); res.end(fs.readFileSync(path.join(root, 'public/icon-192x192.png')));
     } else if (filename === 'fixture.css') { res.setHeader('Content-Type', 'text/css'); res.end(css); }
     else if (filename === 'fixture-photo.png') { res.setHeader('Content-Type', 'image/png'); res.end(fs.readFileSync(path.join(root, 'public/icon-192x192.png'))); }
     else if (filename.startsWith('api/')) { res.writeHead(500); res.end('Unmocked API'); }
@@ -48,6 +50,8 @@ async function main() {
       const context = await browser.newContext({ viewport: { width, height: 844 } });
       const page = await context.newPage(); page.setDefaultTimeout(15000);
       const hasLovePass = firstTab === 'quick_match';
+      const previewId = '00000000-0000-4000-8000-000000000084';
+      let checkPreview = firstTab === 'open_cards';
       const calls = [], chunks = [], errors = []; let blocked = 0, mutations = 0;
       const card = { id: 'fixture-one', name: '검증회원', user_id: 'fixture-member', status: 'approved', sex: 'female', age: 29, birth_year: 1998,
         region: '서울', height_cm: 165, job: '회사원', intro_text: '로컬 확인용 프로필이에요.', strengths_text: '배려해요.', preferred_partner_text: '편안한 대화', photo_signed_urls: ['/fixture-photo.png', '/fixture-photo.png'] };
@@ -70,7 +74,19 @@ async function main() {
           case '/api/dating/cards/my': body = { items: [{ id: 'open-fixture', status: 'pending', sex: 'female', display_nickname: '검증회원' }] }; break;
           case '/api/dating/1on1/write-status': body = { canWrite: false, phoneVerified: true, activeRequestStatus: 'approved' }; break;
           case '/api/dating/1on1/my': body = { items: [card], plus: { expires_at: '2099-01-01T00:00:00Z', contact_exchange_included: false } }; break;
-          case '/api/dating/1on1/recommendations/my': body = { items: [{ source_card_id: card.id, source_card_status: 'approved', refresh_limit: 2, refresh_remaining: 2,
+          case '/api/dating/1on1/recommendations/preview':
+            assert.equal(req.headers()['x-jimtul-viewer'], 'fixture-member');
+            if (checkPreview) body = { items: [1, 2, 4].map(n => ({ id: previewId.slice(0,-1) + n, age: 24+n,
+              photo: '/i/signed/dating-1on1-photos/home.png', area: '서울 영등포구', unseen: n !== 1, registeredToday: n === 4 })) };
+            break;
+          case '/api/dating/1on1/recommendations/my':
+            if (checkPreview) {
+              body = { items: [{ source_card_id: card.id, source_card_status: 'approved', refresh_limit: 1, refresh_remaining: 1,
+                refresh_used_count: 0, can_refresh: true, recommendations: [1,2,3,4].map(n => ({ ...card, id: previewId.slice(0,-1) + n,
+                  user_id: 'member-' + n, name: '미리보기상대' + n, age: 24+n, sex: 'male' })), admin_recommendations: [] }] };
+              break;
+            }
+            body = { items: [{ source_card_id: card.id, source_card_status: 'approved', refresh_limit: 2, refresh_remaining: 2,
             refresh_used_count: 0, can_refresh: true, recommendations: [{ ...card, id: 'candidate', name: '추천상대', sex: 'male' }], admin_recommendations: [] }] }; break;
           case '/api/dating/cards/queue-stats': body = { male: { public_count: 0, pending_count: 0, slot_limit: 45 }, female: { public_count: 0, pending_count: 0, slot_limit: 45 } }; break;
           case '/api/dating/cards/more-view/status': body = { loggedIn: true, male: 'none', female: 'none' }; break;
@@ -86,6 +102,8 @@ async function main() {
       const tabButton = name => page.getByRole('button', { name, exact: false }).first();
       try {
         await page.goto(origin + '/community/dating/cards?tab=' + firstTab);
+        // The standalone fixture omits the layout's sticky site header.
+        await page.addStyleTag({ content: 'body{padding-top:65px}@media(min-width:768px){body{padding-top:75px}}' });
         await page.getByRole('region', { name: '매칭 서비스 선택', exact: true }).waitFor();
         if (firstTab === 'open_cards') await page.getByRole('heading', { name: /^남자 오픈카드/ }).waitFor();
         if (firstTab === 'quick_match') await page.getByRole('heading', { name: '빠른 매칭', exact: true }).waitFor();
@@ -94,6 +112,28 @@ async function main() {
         if (firstTab !== 'open_cards') for (const endpoint of ['/api/dating/paid/list', '/api/dating/cards/queue-stats', '/api/dating/cards/more-view/status', '/api/dating/reels/listings']) assert.equal(count(endpoint), 0, firstTab + ' unexpected ' + endpoint);
         if (firstTab !== 'quick_match') assert.equal(count('/api/dating/cards/swipe'), 0);
         if (firstTab !== 'one_on_one') { assert.equal(count('/api/dating/1on1/recommendations/my'), 0); assert.equal(chunks.length, 0, 'hidden 1:1 chunk loaded'); }
+        if (checkPreview) {
+          const rail = page.getByRole('region', { name: '오늘의 1:1 추천' });
+          await rail.waitFor();
+          assert.equal(count('/api/dating/1on1/recommendations/preview'), 1);
+          assert.equal(await rail.locator('img').count(), 3);
+          assert.match(await rail.innerText(), /안 본 후보가 2명/);
+          assert.equal(await rail.getByText('오늘 등록').count(), 1);
+          assert.ok(await rail.getByText('서울 영등포구').evaluateAll(nodes =>
+            nodes.length === 3 && nodes.every(n => n.scrollWidth <= n.clientWidth + 1)));
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+          await rail.screenshot({ path: path.join(output, 'preview-' + width + '.png') });
+          await rail.getByRole('button', { name: /28세/ }).click();
+          await page.locator('[data-one-on-one-candidate-target]:focus').waitFor();
+          assert.match(await page.locator('[data-one-on-one-candidate-target]').innerText(), /미리보기상대4/);
+          assert.equal(page.url().includes(previewId), false);
+          assert.equal(count('/api/dating/1on1/recommendations/my'), 1);
+          assert.equal(count('/api/dating/1on1/recommendations/refresh'), 0);
+          checkPreview = false;
+          await tabButton('오픈카드').click();
+          await page.getByRole('heading', { name: /^남자 오픈카드/ }).waitFor();
+          assert.equal(await rail.count(), 0);
+        } else assert.equal(count('/api/dating/1on1/recommendations/preview'), 0);
         await tabButton('1대1매칭').click();
         await page.getByRole('button', { name: '매칭 요청 보내기', exact: true }).waitFor();
         assert.ok(chunks.some(name => name.includes('OneOnOneHomePanel')));

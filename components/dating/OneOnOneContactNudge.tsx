@@ -90,8 +90,9 @@ function useNudgeReadReceipt(matchId: string | undefined, item: OneOnOneContactN
   return messageRef;
 }
 
-export function ReceivedContactNudge({ item, matchId, canMarkRead = false, canReply = false }: {
+export function ReceivedContactNudge({ item, matchId, canMarkRead = false, canReply = false, onPause }: {
   item: OneOnOneContactNudgeItem; matchId?: string; canMarkRead?: boolean; canReply?: boolean;
+  onPause?: () => void;
 }) {
   const senderName = item.sender_display_name?.trim() ?? "";
   const messageRef = useNudgeReadReceipt(matchId, item, canMarkRead);
@@ -100,7 +101,7 @@ export function ReceivedContactNudge({ item, matchId, canMarkRead = false, canRe
     <p ref={messageRef} className="mt-1 break-words text-sm font-semibold leading-6 text-neutral-900">“{item.message_text}”</p>
     <p className="mt-2 text-[11px] leading-5 text-neutral-500">연락처 교환 후 잠수하거나 상대방에게 불쾌한 언행을 할 경우 제재 대상입니다.</p>
     {canMarkRead && matchId && item.id ? <p className="mt-1 text-[11px] leading-5 text-neutral-500">이 한마디를 보면 상대에게 ‘확인함’으로 표시돼요.</p> : null}
-    {matchId && item.id ? <OneOnOneContactReply key={`${matchId}:${item.id}`} matchId={matchId} nudgeId={item.id} reply={item.reply} canReply={canReply} /> : null}
+    {matchId && item.id ? <OneOnOneContactReply key={`${matchId}:${item.id}`} matchId={matchId} nudgeId={item.id} reply={item.reply} canReply={canReply} onPause={onPause} /> : null}
   </>;
 }
 
@@ -108,10 +109,10 @@ const replyDateFormat = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit",
 });
 
-export function SentContactNudgeReply({ item }: { item: OneOnOneContactNudgeItem }) {
+export function SentContactNudgeReply({ item, interested = false }: { item: OneOnOneContactNudgeItem; interested?: boolean }) {
   if (!item.reply) return null;
   const timestamp = Date.parse(item.reply.created_at);
-  return <div className="mt-2 rounded-lg border-l-2 border-neutral-300 bg-neutral-50 px-3 py-2">
+  return <div className={`mt-2 rounded-lg border-l-2 px-3 py-2 ${interested ? "border-rose-500 bg-rose-50" : "border-neutral-300 bg-neutral-50"}`}>
     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-neutral-600">
       <span className="font-semibold">상대의 답장</span>
       {Number.isFinite(timestamp) ? <time dateTime={item.reply.created_at}>{replyDateFormat.format(timestamp)} (한국 시간)</time> : null}
@@ -164,7 +165,9 @@ export default function OneOnOneContactNudge({ matchId, nudge, processing, onSen
               onClick={() => setPickerOpen((open) => !open)}
               disabled={processing}
               aria-expanded={pickerOpen}
-              className="mt-2 inline-flex min-h-[44px] items-center rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-700 disabled:opacity-50"
+              className={`inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold disabled:opacity-50 ${
+                compact && !nudge.received_from_other ? "bg-rose-600 text-white hover:bg-rose-700" : "mt-2 border border-neutral-300 bg-white text-neutral-700"
+              }`}
             >
               {processing ? "보내는 중..." : pickerOpen ? "문구 닫기" : nudge.greetings_available ? "가볍게 인사하기" : "한마디 보내기"}
             </button>

@@ -111,7 +111,7 @@ module.exports = async function expansionBrowser({ browser, origin, output }) {
         assert.equal(externals, 0); assert.deepEqual(errors, []); assert.deepEqual(alerts, []);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.ok(!(await page.locator('body').innerText()).includes('\ufffd'));
-        assert.equal(await page.getByRole('button', { name: /후보 새로고침 · 1회/ }).count(), 1);
+        assert.equal(await page.getByRole('button', { name: /다른 사람 더 보기 · 1회 남음/ }).count(), 1);
         passed++; console.log(JSON.stringify({ surface, width, scenario, reads, selected, reports, passed: true }));
       } catch (e) {
         await page.screenshot({ path: path.join(output, `failed-expansion-${surface}-${width}-${scenario}.png`), fullPage: true });

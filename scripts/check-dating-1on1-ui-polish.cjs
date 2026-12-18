@@ -71,7 +71,7 @@ if (require.main === module) {
     // Payment setup/dispatch is pinned independently below; conversion tests
     // also assert prices, disabled states, included benefits and lazy guide reads.
     const expected = name === 'OneOnOneContactOffer'
-      ? 'eb7c6af0ac8afdcfbb99249cd9aaf6258f52ef7761a32ea7389537f865473a42'
+      ? '4913ffd2cfe9b8def46b216228b4526bbbf6da5b7123dee54772c47fd13d224a'
       // Same article/children/buttons, with a visibility-only observation hook.
       // Same thumbnail URLs and action children; full photos now open in an in-page dialog.
       : name === 'OneOnOneCandidateCard' ? '92d9e722b16622dad11fe9e6c792a14ddab332b43cb4fc7c5a4c14e26d6ecdd9'
@@ -103,9 +103,11 @@ if (require.main === module) {
     // check-home-candidate-hides executes it against incoming/sent/paid states.
     bindings.activeMatches = '97d0aadcc8c126739a2bd9517c464ed7e8f06d6cd02837f0d078222ebb8033e7';
     const expected = { ...baseline.panel, bindings, callbacks: [
-      ...baseline.panel.callbacks.filter((callback, index, callbacks) =>
+      ...baseline.panel.callbacks.filter(callback =>
         callback !== 'onClick={() => setVisibleMatchCount((count) => count + 8)}' &&
-        (callback !== 'onClick={() => onAutoSelect(sourceCardId, candidateId, candidate.name)}' || callbacks.indexOf(callback) === index)),
+        callback !== 'onClick={() => onAutoSelect(sourceCardId, candidateId, candidate.name)}'),
+      'onClick={() => continueTo(c.id!)}',
+      'onClick={event => sendAndContinue(candidateId, candidate.name, event.currentTarget)}',
       'onClick={onReload}', 'onCheckUsage={onReload}', 'onExchange={onContactCheckout}', 'onNudge={onContactNudge}',
       // Profile-only retry never invokes checkout or consumes a refresh.
       'onClick={onReload}',
@@ -119,7 +121,7 @@ if (require.main === module) {
       'onUpdated={() => onFavoriteChanged(sourceCardId, candidateId, !group.favorite_candidates?.some(card => card.id === candidateId))}',
       'onUpdated={() => onFavoriteChanged(sourceCardId, candidateId, false)}',
     ].sort(), disabled: [...baseline.panel.disabled.slice(0, 1).map(value => value === 'disabled={!canSelect || processingAutoKeys.includes(actionKey)}'
-      ? 'disabled={!canSelect || processingAutoKeys.includes(actionKey) || favoriteBusyKeys.includes(actionKey)}' : value),
+      ? 'disabled={!canSelect || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.includes(actionKey)}' : value),
       'disabled={!canSelect || refreshing || processingAutoKeys.length > 0}',
       'disabled={!canSelect || refreshing || processingAutoKeys.includes(actionKey) || favoriteBusyKeys.includes(actionKey)}',
       ...Array(2).fill('disabled={busy}'),
@@ -132,7 +134,7 @@ if (require.main === module) {
   });
   test('candidate section is before profile/plus/sent history, after incoming requests', () => {
     const source = read(files.OneOnOneCandidateCard);
-    const positions = ['next-steps', 'incoming', 'recommendations', 'profile', 'matches'].map(section => source.indexOf(`data-one-on-one-section="${section}"`));
+    const positions = ['incoming', 'next-steps', 'recommendations', 'profile', 'matches'].map(section => source.indexOf(`data-one-on-one-section="${section}"`));
     assert.ok(positions.every(p => p > 0));
     assert.deepEqual([...positions].sort((a, b) => a - b), positions);
     assert.ok(source.indexOf('<OneOnOnePlusStatus ') > positions[2], 'plus remains available below candidates');

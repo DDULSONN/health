@@ -5,7 +5,7 @@ import OneOnOnePhotoPreview from "@/components/dating/OneOnOnePhotoPreview";
 import type { PayerContactChoice } from "@/lib/dating-private-contact";
 import OneOnOneExchangedContact from "@/components/dating/OneOnOneExchangedContact";
 import FriendRecommendButton from "@/components/dating/sharing/FriendRecommendButton";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import DatingReportButton, { type DatingReportTargetType, type DatingReportResult } from "@/components/DatingReportButton";
 import OneOnOneRefreshControl, { type OneOnOneRefreshNotice } from "@/components/dating/OneOnOneRefreshControl";
 import OneOnOneCandidateRegionNotice from "@/components/dating/OneOnOneCandidateRegionNotice";
@@ -42,6 +42,7 @@ import { ONE_ON_ONE_CONTACT_PRICE_KRW } from "@/lib/dating-contact-price";
 import type { OneOnOneContactNudgePresetKey, OneOnOneContactNudgeSummary } from "@/lib/dating-1on1-contact-nudge";
 
 type OneOnOneCardPreview = {
+  shared_fit_label?: string;
   recommendation_region_widened?: boolean;
   id?: string;
   user_id?: string;
@@ -63,6 +64,8 @@ type OneOnOneCardPreview = {
 };
 
 type OneOnOneRecommendationGroup = SingleCandidateRefreshFields & {
+  priority_candidate_ids?: string[];
+  daily_candidate_ids?: string[];
   starter_candidate_ids?: string[];
   hides_enabled?: boolean;
   hidden_candidate_ids?: string[];
@@ -194,6 +197,7 @@ function buildLoginRedirect(path: string) {
 
 export default function OneOnOneHomePanel({
   focusedMatchId,
+  focusedCandidateId,
   refreshNotice,
   onReported,
   onReload,
@@ -233,6 +237,7 @@ export default function OneOnOneHomePanel({
   onFavoriteChanged?: (sourceCardId: string, candidateId: string, favorite: boolean) => void;
   focusIncomingRequests?: boolean;
   focusedMatchId?: string | null;
+  focusedCandidateId?: string | null;
   arrivedFromOnboarding: boolean;
   onReported: (result: DatingReportResult) => void;
   onReload: () => void;
@@ -259,7 +264,7 @@ export default function OneOnOneHomePanel({
   ) => void;
   onContactCheckout: (matchId: string, offerId?: string, payerContact?: PayerContactChoice) => void;
   onContactNudge: (matchId: string, presetKey: OneOnOneContactNudgePresetKey) => void;
-  onAutoSelect: (sourceCardId: string, candidateCardId: string, candidateName?: string | null) => void | Promise<void>;
+  onAutoSelect: (sourceCardId: string, candidateCardId: string, candidateName?: string | null, onSent?: () => void) => void | Promise<void>;
   onRefreshRecommendations: (sourceCardId: string, ageRange?: CandidateAgeRange) => void;
   onReplaceCandidate?: (group: SingleCandidateRefreshFields, candidateId: string, ageRange?: CandidateAgeRange) => Promise<void>;
   singleRefreshBusy?: { sourceCardId: string; candidateId: string } | null;
@@ -273,6 +278,7 @@ export default function OneOnOneHomePanel({
   const [plusGuideOpen, setPlusGuideOpen] = useState(false);
   const [matchGuideOpen, setMatchGuideOpen] = useState(false);
   const [allCandidatesVisible, setAllCandidatesVisible] = useState(false);
+  const [browseTarget, setBrowseTarget] = useState<{ key: string; id: string } | null>(null);
   const [candidateView, setCandidateView] = useState<{ key: string; options: CandidateViewOptions } | null>(null);
   const [favoriteBusyKeys, setFavoriteBusyKeys] = useState<string[]>([]);
   const [actionNow] = useState(() => Date.now());
@@ -281,6 +287,8 @@ export default function OneOnOneHomePanel({
   const scrolledMatchId = useRef<string | null>(null);
   const profileSectionRef = useRef<HTMLDetailsElement>(null);
   const recommendationSectionRef = useRef<HTMLDivElement>(null);
+  const focusedCandidateRef = useRef<HTMLDivElement>(null);
+  const scrolledCandidateId = useRef<string | null>(null);
   const incomingSectionRef = useRef<HTMLDivElement>(null);
   const nextStepsSectionRef = useRef<HTMLDivElement>(null);
   const matchesSectionRef = useRef<HTMLDivElement>(null);
@@ -323,9 +331,19 @@ export default function OneOnOneHomePanel({
     !arrivedFromOnboarding && !targetMatchId && !focusIncomingRequests
     ? getOneOnOneMobileAction(incomingRequests.length, ongoingMatches, contactOfferAvailable, actionNow) : null;
   const starterKeys = getOneOnOneStarterKeys(recommendationGroups);
+  // A home preview is a navigation hint, never a source of profile data.
+  const targetCandidateId = !targetMatchId && !focusIncomingRequests ? normalizeOneOnOneMatchId(focusedCandidateId) : null;
+  const canFocusCandidate = viewerLoggedIn && !shortcutsDisabled && !profileError && data?.status?.phoneVerified === true &&
+    !recommendationsLoading && !recommendationsError && hasOneOnOneCard;
+  const targetSourceId = canFocusCandidate && targetCandidateId && !hiddenCandidateIds.has(targetCandidateId)
+    ? recommendationGroups.find(group => group.source_card_id && activeCards.some(card => card.id === group.source_card_id && !card.archived) &&
+      [...(group.recommendations ?? []), ...(group.admin_recommendations ?? [])].some(card =>
+        card.id === targetCandidateId && !card.archived && card.status !== "rejected"))?.source_card_id
+    : null;
   const firstVisit = arrivedFromOnboarding || (data?.hasSentRequest === false && activeMatches.length === 0 &&
     recommendationGroups.some(group => group.starter_candidate_ids?.length && !group.refresh_used_at));
   const starterPreview = firstVisit && !allCandidatesVisible && !targetMatchId && !focusIncomingRequests &&
+    (!targetSourceId || starterKeys.has(`${targetSourceId}:${targetCandidateId}`)) &&
     !refreshNotice && !singleRefreshNotice && starterKeys.size > 0;
   const firstBrowse = firstVisit && viewerLoggedIn && hasOneOnOneCard && !shortcutsDisabled &&
     !targetMatchId && !focusIncomingRequests && !profileError && !recommendationsLoading && !recommendationsError &&
@@ -359,6 +377,7 @@ export default function OneOnOneHomePanel({
   useEffect(() => {
     if (!focusIncomingRequests) { incomingFocused.current = false; return; }
     if (targetMatchId || loading || sessionError || error || !viewerLoggedIn || !incomingSectionRef.current || incomingFocused.current) return;
+    incomingSectionRef.current.querySelector<HTMLButtonElement>(':scope > section > button[aria-expanded="false"]')?.click();
     incomingSectionRef.current.scrollIntoView({ block: "start", behavior: "auto" });
     incomingSectionRef.current.focus({ preventScroll: true });
     incomingFocused.current = true;
@@ -369,6 +388,19 @@ export default function OneOnOneHomePanel({
     section.scrollIntoView({ block: "start", behavior: "auto" });
     section.focus({ preventScroll: true });
   }
+  useLayoutEffect(() => {
+    if (!browseTarget || browseTarget.key !== viewKey) return;
+    const cards = recommendationSectionRef.current?.querySelectorAll<HTMLElement>("[data-browse-key]");
+    const target = Array.from(cards ?? []).find(card => card.dataset.browseKey === browseTarget.id);
+    if (target) jumpToSection(target);
+  }, [browseTarget, viewKey]);
+  useEffect(() => {
+    if (!targetCandidateId) { scrolledCandidateId.current = null; return; }
+    if (!canFocusCandidate || scrolledCandidateId.current === targetCandidateId) return;
+    // Consume a stale hint too: later refreshes must not pull focus away.
+    scrolledCandidateId.current = targetCandidateId;
+    jumpToSection(focusedCandidateRef.current ?? recommendationSectionRef.current);
+  }, [targetCandidateId, canFocusCandidate]);
   function jumpToProfile() {
     if (profileSectionRef.current) profileSectionRef.current.open = true;
     jumpToSection(profileSectionRef.current);
@@ -414,7 +446,7 @@ export default function OneOnOneHomePanel({
     const refreshing = refreshingRecommendationIds.includes(sourceCardId);
     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;
     const canRefresh = Boolean(sourceCardId && group.can_refresh);
-    return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0}
+    return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0 || processingAutoKeys.length > 0}
       onCheckUsage={onReload}
       plusOffer={{ cardId: sourceCardId, active: plusActive }}
       notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}
@@ -584,14 +616,6 @@ export default function OneOnOneHomePanel({
               <p>{profileError} 매칭 내역은 아래에서 확인할 수 있어요.</p>
               <button type="button" onClick={onReload} className="min-h-[44px] font-semibold text-neutral-800 underline underline-offset-2">프로필 정보 다시 불러오기</button>
             </div> : null}
-            <div ref={nextStepsSectionRef} tabIndex={-1} data-one-on-one-section="next-steps" className="scroll-mt-40 rounded-xl outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-rose-300">
-              <OneOnOneNextSteps matches={activeMatches} renderContact={contactOfferAvailable ? (match) => (
-                <OneOnOneContactOffer compact matchId={match.id} name={match.counterparty_card?.name}
-                  included={plusContactExchangeIncluded} processing={processingContactIds.includes(match.id)}
-                  nudge={match.contact_nudge} nudgeProcessing={processingNudgeIds.includes(match.id)}
-                  onExchange={onContactCheckout} onNudge={onContactNudge} />
-              ) : undefined} homePreview focusedMatchId={focusedMatch?.id} presentationNow={actionNow} />
-            </div>
             <div id="one-on-one-incoming" ref={incomingSectionRef} tabIndex={-1} data-one-on-one-section="incoming" className="scroll-mt-40 rounded-xl outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-rose-300">
             {focusIncomingRequests && incomingRequests.length === 0 ? <p role="status" className="mb-3 rounded-xl bg-neutral-50 p-3 text-sm leading-6 text-neutral-600">현재 응답할 요청이 없어요. 이미 응답했거나 상대가 요청을 취소한 경우 목록이 달라질 수 있어요.</p> : null}
             <OneOnOneIncomingRequests key={singleRefreshViewerId} processingIds={processingMatchIds}
@@ -623,6 +647,14 @@ export default function OneOnOneHomePanel({
                 <button type="button" onClick={onReload} className="mt-1 min-h-[44px] underline underline-offset-2">명단 다시 불러오기 · 횟수 차감 없음</button>
               </div>
             )} />
+            </div>
+            <div ref={nextStepsSectionRef} tabIndex={-1} data-one-on-one-section="next-steps" className="scroll-mt-40 rounded-xl outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-rose-300">
+              <OneOnOneNextSteps matches={activeMatches} renderContact={contactOfferAvailable ? (match) => (
+                <OneOnOneContactOffer compact matchId={match.id} name={match.counterparty_card?.name}
+                  included={plusContactExchangeIncluded} processing={processingContactIds.includes(match.id)}
+                  nudge={match.contact_nudge} nudgeProcessing={processingNudgeIds.includes(match.id)}
+                  onExchange={onContactCheckout} onNudge={onContactNudge} />
+              ) : undefined} homePreview focusedMatchId={focusedMatch?.id} presentationNow={actionNow} />
             </div>
             <OneOnOneFavorites items={favorites} renderCandidate={({ group, card }) => {
               const sourceCardId = group.source_card_id!, candidateId = card.id!;
@@ -682,25 +714,51 @@ export default function OneOnOneHomePanel({
                     const recommendations = candidateViews[groupIndex]?.regular ?? group.recommendations ?? [];
                     const adminRecommendations = candidateViews[groupIndex]?.additional ?? group.admin_recommendations ?? [];
                     const refreshing = refreshingRecommendationIds.includes(sourceCardId);
-                     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;
-                    const remainingCount = !firstVisit && refreshNotice?.sourceCardId !== sourceCardId && singleRefreshNotice?.sourceCardId !== sourceCardId
+                    const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;
+                    const dailyIds = new Set(Array.isArray(group.daily_candidate_ids) ? group.daily_candidate_ids : []);
+                    const daily = !customizedView && canFocusCandidate && sourceCard && !sourceCard.archived && groupIndex === 0
+                      ? recommendations.filter(c => c.id && dailyIds.has(c.id) && !hiddenCandidateIds.has(c.id) && !c.archived && c.status !== "rejected").slice(0, 3)
+                      : [];
+                    const remainingCount = !firstVisit && !allCandidatesVisible && refreshNotice?.sourceCardId !== sourceCardId && singleRefreshNotice?.sourceCardId !== sourceCardId
                       ? Math.max(0, recommendations.length + adminRecommendations.length - INITIAL_BROWSE_COUNT)
                       : 0;
                     const firstRecommendations = remainingCount ? recommendations.slice(0, INITIAL_BROWSE_COUNT) : recommendations;
                     const firstAdditional = remainingCount
                       ? adminRecommendations.slice(0, INITIAL_BROWSE_COUNT - firstRecommendations.length)
                       : adminRecommendations;
+                    const focusId = targetSourceId === sourceCardId ? targetCandidateId : null;
+                    function continueTo(id: string) {
+                      setAllCandidatesVisible(true);
+                      setBrowseTarget({ key: viewKey, id: `${sourceCardId}:${id}` });
+                    }
+                    function sendAndContinue(candidateId: string, name: string | null | undefined, button: HTMLButtonElement) {
+                      // Include cards below the fold even on the first, three-card visit.
+                      const full = starterPreview ? recommendationGroups.find(g => g.source_card_id === sourceCardId) : null;
+                      const ordered = [...(full?.recommendations ?? recommendations), ...(full?.admin_recommendations ?? adminRecommendations)];
+                      const index = ordered.findIndex(c => c.id === candidateId);
+                      const next = index >= 0 ? ordered[index + 1]?.id : undefined;
+                      return onAutoSelect(sourceCardId, candidateId, name, () => {
+                        const rect = button.getBoundingClientRect();
+                        if (!button.isConnected || rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+                        if (next) continueTo(next);
+                        else setAllCandidatesVisible(true);
+                      });
+                    }
+                    const expandForFocus = Boolean(focusId && remainingCount && (
+                      recommendations.slice(firstRecommendations.length).some(card => card.id === focusId) ||
+                      adminRecommendations.slice(firstAdditional.length).some(card => card.id === focusId)));
                     function renderCandidate(candidate: OneOnOneCardPreview, additional = false) {
                       const candidateId = String(candidate.id ?? "");
                       const actionKey = `${sourceCardId}:${candidateId}`;
                       const canSelect = Boolean(sourceCardId && candidateId);
-                      return (
+                      const card = (
                         <OneOnOneCandidateCard
                           compact
                           browseCandidate
                           impressionTicket={group.impression_ticket}
                           key={`${sourceCardId}:${additional ? "admin:" : ""}${candidateId || getOneOnOneDisplayName(candidate)}`}
                           card={candidate}
+                          note={candidate.shared_fit_label || undefined}
                           reportTarget={{ type: "one_on_one_card", id: candidateId }}
                           onReported={onReported}
                           badge={additional ? "추가 후보" : eligibleForSingleCandidateRefresh(group, candidateId) ? "이미 본 후보"
@@ -709,8 +767,8 @@ export default function OneOnOneHomePanel({
                         >
                           <button
                             type="button"
-                            disabled={!canSelect || replacing || processingAutoKeys.includes(actionKey) || favoriteBusyKeys.includes(actionKey)}
-                            onClick={() => onAutoSelect(sourceCardId, candidateId, candidate.name)}
+                            disabled={!canSelect || replacing || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.includes(actionKey)}
+                            onClick={event => sendAndContinue(candidateId, candidate.name, event.currentTarget)}
                             className="mt-2 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#f0003d] px-4 text-sm font-semibold text-white hover:bg-[#d90037] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {processingAutoKeys.includes(actionKey) ? "요청 보내는 중..." : "매칭 요청 보내기"}
@@ -735,6 +793,9 @@ export default function OneOnOneHomePanel({
                           </div>
                         </OneOnOneCandidateCard>
                       );
+                      return <div key={actionKey} ref={candidateId === focusId ? focusedCandidateRef : undefined}
+                        tabIndex={-1} data-browse-key={actionKey} data-one-on-one-candidate-target={candidateId === focusId || undefined}
+                        className="scroll-mt-40 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-rose-300">{card}</div>;
                     }
                     function renderAdditional(candidates: OneOnOneCardPreview[], continuing = false) {
                       if (!candidates.length) return null;
@@ -756,6 +817,18 @@ export default function OneOnOneHomePanel({
                           </div>
                         </div>
                         {!starterPreview && group !== primaryRefreshGroup ? renderRefreshControl(group) : null}
+                        {daily.length ? <nav aria-label="오늘의 추천" className="mt-2 rounded-xl bg-rose-50/60 px-3 py-2">
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                            <span className="text-sm font-semibold text-neutral-900">오늘의 추천 {daily.length}명</span>
+                            <span className="text-xs text-neutral-600">새로고침 차감 없이 보기</span>
+                          </div>
+                          <div className="mt-1.5 flex gap-1.5">
+                            {daily.map(c => <button key={c.id} type="button" onClick={() => continueTo(c.id!)}
+                              className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-rose-100 bg-white px-1 text-xs font-semibold text-neutral-800 focus-visible:outline-rose-600">
+                              <span className="truncate">{getOneOnOneDisplayName(c)}</span><span aria-hidden="true">›</span>
+                            </button>)}
+                          </div>
+                        </nav> : null}
                         {singleRefreshNotice?.sourceCardId === sourceCardId ? <p role="status" className="mt-2 rounded-lg bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-700">{singleRefreshNotice.message}</p> : null}
                         {group === waitingSingleCandidateGroup && viewerLoggedIn && !sessionError && !singleRefreshBusy && !refreshingRecommendationIds.length &&
                           !processingAutoKeys.length && !processingMatchIds.length && !processingContactIds.length &&
@@ -770,7 +843,7 @@ export default function OneOnOneHomePanel({
                           hidesEnabled={group.hides_enabled === true && Boolean(onCandidateHidden)} onHidden={onCandidateHidden}
                           onSelect={(candidateId, name) => onAutoSelect(sourceCardId, candidateId, name)} onReported={onReported} />
                         <div className="mt-3 space-y-3">
-                          {remainingCount > 0 ? <OneOnOneCandidateMore count={remainingCount} initial={<>
+                          {remainingCount > 0 ? <OneOnOneCandidateMore key={focusId} initiallyExpanded={expandForFocus} count={remainingCount} initial={<>
                             {firstRecommendations.map(candidate => renderCandidate(candidate))}
                             {renderAdditional(firstAdditional)}
                           </>}>
@@ -941,22 +1014,43 @@ export default function OneOnOneHomePanel({
   );
 }
 
-function OneOnOneCandidateMore({ count, initial, children }: { count: number; initial: ReactNode; children: ReactNode }) {
-  const [expanded, setExpanded] = useState(false);
+function OneOnOneCandidateMore({ count, initial, children, initiallyExpanded }: {
+  count: number; initial: ReactNode; children: ReactNode; initiallyExpanded: boolean;
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const listId = useId();
+  const more = useRef<HTMLButtonElement>(null);
+  const manual = useRef(initiallyExpanded);
+  // Expand only on a downward browse, never on mount, layout changes or after
+  // the user has intentionally collapsed the list. No extra API call.
+  useEffect(() => {
+    if (expanded || manual.current || !more.current || typeof IntersectionObserver === "undefined") return;
+    const start = window.scrollY;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting || manual.current || window.scrollY <= start) return;
+      observer.disconnect();
+      setExpanded(true);
+    }, { rootMargin: "0px 0px 64px 0px" });
+    observer.observe(more.current);
+    return () => observer.disconnect();
+  }, [expanded]);
+  function toggle() {
+    manual.current = true;
+    setExpanded(open => !open);
+  }
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-neutral-50 px-3">
         <p className="text-xs font-medium text-neutral-600">먼저 보는 후보 3명</p>
         <button type="button" aria-expanded={expanded} aria-controls={listId}
-          onClick={() => setExpanded(open => !open)}
+          onClick={toggle}
           className="min-h-11 shrink-0 px-1 text-xs font-semibold text-neutral-800 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
           {expanded ? "처음 3명만 보기" : "전체 후보 펼치기"}
         </button>
       </div>
       {initial}
-      <button type="button" aria-expanded={expanded} aria-controls={listId}
-        onClick={() => setExpanded(open => !open)}
+      <button ref={more} type="button" aria-expanded={expanded} aria-controls={listId}
+        onClick={toggle}
         className="min-h-11 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-sm font-semibold text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
         {expanded ? "추가로 본 후보 접기" : `후보 ${count}명 더 보기`}
       </button>

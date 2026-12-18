@@ -64,7 +64,8 @@ test('OTP mutations, profile submission and upload handlers remain byte-identica
   // LF-normalized c22d36b handlers; works in shallow/no-Git deployment builds too.
   for (const [file, start, end, hash] of [
     ['app/phone-verification/page.tsx', '  const sendCode =', '\n  if (checking)', 'ebe190d836898a7caf65ea1eefed6adac07b8a8227f75ba423acc8f30c89769e'],
-    ['app/onboarding/dating/page.tsx', '  const importOpenCard =', '\n  if (checking)', 'fd9d533dd719c82c1c5e111971352b9934bb4be2fd3173252df9d62185c3caac'],
+    // Explicit open-card import now prepares a review-only shortcut; validation through submit is unchanged.
+    ['app/onboarding/dating/page.tsx', '  const importOpenCard =', '\n  if (checking)', '6ce142d79c790399bebfaf792cd2896a56f34eaf9b5d34fb55a5010d51920f1b'],
   ]) {
     const slice = source => { assert.ok(source.includes(start)); return source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start))); };
     // Only the separately tested post-success friend destination is new. The

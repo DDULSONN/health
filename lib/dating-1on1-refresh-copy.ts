@@ -85,14 +85,17 @@ export function formatOneOnOneNextRefresh(value?: string | null): string | null 
 
 export function getOneOnOneRefreshCopy(usage?: OneOnOneRefreshUsage | null) {
   const limit = count(usage?.refresh_limit, 1);
-  const remaining = count(usage?.refresh_remaining)
+  const reportedRemaining = count(usage?.refresh_remaining);
+  const remaining = reportedRemaining
     ?? (typeof usage?.can_refresh === "boolean" ? (usage.can_refresh ? 1 : 0) : null);
   const next = formatOneOnOneNextRefresh(usage?.next_refresh_at);
   const bonus = Math.min(count(usage?.refresh_bonus_remaining) ?? 0, remaining ?? 0);
+  const label = usage?.can_refresh === true ? "다른 사람 더 보기"
+    : remaining === 0 ? "다음 이용 대기" : "이용 상태 확인 중";
   return {
-    button: usage?.can_refresh === true
-      ? `후보 새로고침 · ${remaining ?? 1}회`
-      : remaining === 0 ? "다음 이용 대기" : "이용 상태 확인 중",
+    label,
+    reportedRemaining,
+    button: usage?.can_refresh === true && reportedRemaining !== null ? `${label} · ${reportedRemaining}회 남음` : label,
     summary: remaining === null ? "새로고침 이용 상태를 불러오는 중이에요."
       : bonus > 0 ? `일반 ${remaining - bonus}회 + 보상 ${bonus}회 남았어요. 보상은 사용 전까지 유지돼요.`
       : limit !== null ? `최근 24시간 기준 ${limit}회 중 ${remaining}회 남았어요.`

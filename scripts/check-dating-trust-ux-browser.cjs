@@ -43,7 +43,7 @@ const id = '00000000-0000-4000-8000-000000000001';
       await page.getByText('차단 성공 · 목록 재조회 실패 상황에서도 상대 제거', { exact: false }).waitFor();
       assert.equal(await page.getByRole('article').count(), 1);
       assert.equal(await page.getByRole('button', { name: '미리보기 회원 신고', exact: true }).count(), 0);
-      assert.equal(await page.getByRole('button', { name: '후보 새로고침 · 1회', exact: true }).count(), 1);
+      assert.equal(await page.getByRole('button', { name: '다른 사람 더 보기 · 1회 남음', exact: true }).count(), 1);
       await page.goto(f.origin + '/?mode=contact');
       const exchange = page.getByRole('button', { name: '연락처 교환하기', exact: true });
       const price = page.getByText('18,000원', { exact: true }); await exchange.waitFor();

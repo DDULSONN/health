@@ -12,6 +12,10 @@ async function main(){
     const open=async()=>{await page.goto(s.origin+'/?role=recipient');await page.getByRole('button',{name:'짧게 답하기',exact:true}).click();};
     for(const width of [320,390,768]){
       await s.reset();await page.setViewportSize({width,height:844});await open();
+      const reply=page.getByRole('button',{name:'답장 닫기',exact:true});
+      const exchange=page.getByRole('button',{name:'연락처 교환하기',exact:true});
+      assert.ok((await reply.boundingBox()).y<(await exchange.boundingBox()).y);
+      assert.equal(await page.locator('[data-contact-intent]').count(),0);
       assert.equal(await page.getByRole('button',{name:'좋아요, 연락 나눠봐요.',exact:true}).count(),1);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       await page.screenshot({path:path.join(s.out,`reply-options-${width}.png`),fullPage:true});
@@ -24,10 +28,12 @@ async function main(){
     assert.equal(await page.getByRole('button',{name:'이번 주에 연락 가능해요.',exact:true}).isDisabled(),true);
     assert.equal(await page.getByRole('button',{name:'연락처 교환하기',exact:true}).isEnabled(),true,'reply pending must not gate checkout');
     await page.getByText('내가 보낸 답장',{exact:true}).waitFor();assert.equal(s.replyPosts(),1);
+    assert.equal(await page.locator('[data-contact-intent]').count(),0,'my own willingness is not the other person’s consent');
     await page.reload();await page.getByText('내가 보낸 답장',{exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:'짧게 답하기',exact:true}).count(),0);
     await page.getByRole('link',{name:'보낸 사람 화면'}).click();await page.getByText('상대의 답장',{exact:true}).waitFor();
     await page.getByText('“좋아요, 연락 나눠봐요.”',{exact:true}).waitFor();
+    await page.locator('[data-contact-intent="interested"]').waitFor();
     const replyTime=page.locator('time').filter({hasText:'한국 시간'});
     const savedAt=await replyTime.getAttribute('datetime');
     assert.ok(Number.isFinite(Date.parse(savedAt)));
@@ -39,6 +45,7 @@ async function main(){
     await page.getByRole('alert').waitFor();assert.equal(await page.getByText('내가 보낸 답장',{exact:true}).count(),0);
     s.flags.failAfterSave=false;await page.getByRole('button',{name:'지금은 어려울 것 같아요.',exact:true}).click();
     await page.getByText('내가 보낸 답장',{exact:true}).waitFor();await page.getByText('이번 주에 연락 가능해요.',{exact:true}).waitFor();
+    assert.equal(await page.locator('[data-contact-intent]').count(),0,'authoritative reply overrides a failed/retried selection');
     assert.equal((await s.r.db.query('select count(*)::int n from dating_1on1_contact_nudge_replies')).rows[0].n,1);
     // Failure leaves checkout usable; stale UI after cancellation cannot save.
     await s.reset();s.flags.failReply=true;await open();await page.getByRole('button',{name:'좋아요, 연락 나눠봐요.',exact:true}).click();
@@ -51,13 +58,19 @@ async function main(){
     await s.reset();await page.setViewportSize({width:390,height:844});await open();
     await page.getByRole('button',{name:'지금은 어려울 것 같아요.',exact:true}).click();
     await page.getByText('내가 보낸 답장',{exact:true}).waitFor();
+    await page.locator('[data-contact-intent="paused"]').waitFor();
+    assert.equal(await page.getByRole('button',{name:'가볍게 인사하기'}).count(),0);
     await page.getByRole('link',{name:'보낸 사람 화면'}).click();
     const negative=page.getByText('“지금은 어려울 것 같아요.”',{exact:true});await negative.waitFor();
+    await page.locator('[data-contact-intent="paused"]').waitFor();
+    assert.equal(await page.getByRole('button',{name:'연락처 교환하기',exact:true}).isEnabled(),true);
     assert.ok((await negative.boundingBox()).y<(await page.getByRole('button',{name:'연락처 교환하기',exact:true}).boundingBox()).y);
     await page.screenshot({path:path.join(s.out,'sender-negative.png'),fullPage:true});
     // New optional greeting goes through the actual send API and SQL; provider adapters are offline.
     await s.reset();await page.goto(s.origin+'/?role=recipient');
     await page.getByRole('button',{name:'가볍게 인사하기',exact:true}).waitFor();
+    assert.ok((await page.getByRole('button',{name:'짧게 답하기'}).boundingBox()).y<
+      (await page.getByRole('button',{name:'가볍게 인사하기'}).boundingBox()).y);
     await page.screenshot({path:path.join(s.out,'greeting-closed-390.png'),fullPage:true});
     await page.getByRole('button',{name:'가볍게 인사하기',exact:true}).click();
     for(const message of ['반가워요. 편하게 이야기 나눠보고 싶어요 🙂','처음엔 가볍게 커피 한잔하면 좋겠어요 ☕','운동 이야기부터 나눠봐도 좋겠네요!'])assert.equal(await page.getByRole('button',{name:message,exact:true}).count(),1);

@@ -268,7 +268,9 @@ const movedFunctions = {
   // The same three match views pass the existing read-only reload into the pending state.
   // First browse: candidate continuation and signup target. Match/checkout handlers pinned separately.
   // Verified first three, filter-aware refresh, and stable inbox during a response.
-  OneOnOneHomePanel: 'c61fde8a33a32bd47c9561a9fe2621e2ed5b1b7200704eff0f4f5c4c54578095',
+  // Home preview scrolls to a candidate only after the regular authorized list is ready.
+  // Inbox-first, daily shortcuts and confirmed-request continuation are exercised in --engagement.
+  OneOnOneHomePanel: '21a0af96d097a5369c8d9f54125998b632a837458d8c90f30713ecead69ce4d9',
   // Only the two photo triggers changed; the browser suite checks Back, focus, URL and scroll.
   OneOnOneCandidateCard: '4eb40f324029d159fa555224109d714fcbbc05dd6c1ee51747de5842ab3e73f6',
   OneOnOneMatchActions: '3e03f1a2e76d0b9c75f95cd9c2552e78f8d7ce4523436fcab946007dbf5b2c5d',
@@ -329,7 +331,7 @@ function withoutPrimaryRefreshPlacement(source) {
     const refreshing = refreshingRecommendationIds.includes(sourceCardId);
     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;
     const canRefresh = Boolean(sourceCardId && group.can_refresh);
-    return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0}
+    return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0 || processingAutoKeys.length > 0}
       onCheckUsage={onReload}
       plusOffer={{ cardId: sourceCardId, active: plusActive }}
       notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}
@@ -340,10 +342,10 @@ function withoutPrimaryRefreshPlacement(source) {
     ['  const refreshShortcut = primaryRefreshGroup ? <div data-one-on-one-primary-refresh>{renderRefreshControl(primaryRefreshGroup)}</div> : null;\n', ''],
     ['      {!firstBrowse || !starterPreview ? refreshShortcut : null}\n\n', ''],
     ['            {firstBrowse && starterPreview ? refreshShortcut : null}\n', ''],
-    ['\n                     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n',
-      '\n                     const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n                    const canRefresh = Boolean(sourceCardId && group.can_refresh);\n'],
+    ['\n                    const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n',
+      '\n                    const replacing = singleRefreshBusy?.sourceCardId === sourceCardId;\n                    const canRefresh = Boolean(sourceCardId && group.can_refresh);\n'],
     [`                        {!starterPreview && group !== primaryRefreshGroup ? renderRefreshControl(group) : null}
-`, `                        {!starterPreview ? <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0}
+`, `                        {!starterPreview ? <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0 || processingAutoKeys.length > 0}
                           onCheckUsage={onReload}
                           plusOffer={{ cardId: sourceCardId, active: plusActive }}
                           notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}

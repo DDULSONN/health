@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { OPEN_CARDS_HOME_HREF, ONE_ON_ONE_HOME_HREF, isOneOnOneDestination } from "@/lib/dating-navigation";
+import { OPEN_CARDS_HOME_HREF, ONE_ON_ONE_HOME_HREF, isDatingHomePath, isOneOnOneDestination } from "@/lib/dating-navigation";
+import { useOneOnOneInboxCount } from "@/lib/use-one-on-one-inbox-badge";
 
 type TabItem = {
   href: string;
@@ -89,6 +90,7 @@ export default function MobileBottomTabBar() {
 function MobileBottomTabBarContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const incoming = useOneOnOneInboxCount();
   const [chatBadge, setChatBadge] = useState<ChatBadgeState>({ unreadCount: 0, availableCount: 0 });
 
   const loadChatBadge = useCallback(async (options?: { force?: boolean }) => {
@@ -162,11 +164,23 @@ function MobileBottomTabBarContent() {
         {TABS.map((tab) => {
           const active = isActive(pathname, tab.href, searchParams.get("tab"));
           const chatBadgeCount = tab.href === "/chat" ? chatBadge.unreadCount + chatBadge.availableCount : 0;
+          const inbox = tab.href === ONE_ON_ONE_HOME_HREF && isDatingHomePath(pathname) ? incoming : 0;
           return (
             <Link
               key={tab.href}
-              href={tab.href}
+              href={inbox ? `${ONE_ON_ONE_HOME_HREF}&focus=incoming#one-on-one-incoming` : tab.href}
               aria-current={active ? "page" : undefined}
+              prefetch={inbox ? false : undefined}
+              aria-label={inbox ? (inbox === "dot" ? "1:1, 받은 요청 있음" : `1:1, 받은 요청 ${inbox}건`) : undefined}
+              onClick={inbox && active && searchParams.get("focus") === "incoming" && !searchParams.has("matchId") ? event => {
+                if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                const section = document.getElementById("one-on-one-incoming");
+                if (!section) return;
+                event.preventDefault();
+                section.querySelector<HTMLButtonElement>(':scope > section > button[aria-expanded="false"]')?.click();
+                section.scrollIntoView({ block: "start" });
+                section.focus({ preventScroll: true });
+              } : undefined}
               className={`relative flex flex-col items-center justify-center gap-1 rounded-2xl text-[11px] font-semibold transition ${
                 active ? "text-rose-600" : "text-neutral-400 hover:text-neutral-700"
               }`}
@@ -180,6 +194,13 @@ function MobileBottomTabBarContent() {
                 {chatBadgeCount > 0 ? (
                   <span className="absolute right-3 top-2 inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow-sm">
                     {chatBadgeCount > 99 ? "99+" : chatBadgeCount}
+                  </span>
+                ) : null}
+                {inbox ? (
+                  <span aria-hidden="true" className={`absolute left-[calc(50%+6px)] top-1.5 rounded-full bg-rose-600 ring-1 ring-white ${inbox === "dot"
+                    ? "h-2.5 w-2.5"
+                    : "min-w-[18px] px-1 text-center text-[10px] font-bold leading-[18px] text-white"}`}>
+                    {inbox === "dot" ? null : inbox > 99 ? "99+" : inbox}
                   </span>
                 ) : null}
                 {tab.icon}

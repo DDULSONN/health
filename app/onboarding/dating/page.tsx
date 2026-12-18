@@ -51,6 +51,10 @@ type OpenPhotoAssets = {
 };
 
 const STEP_LABELS = ["기본 정보", "소개", "생활 정보", "사진", "확인"] as const;
+const REVIEW_STEP = STEP_LABELS.length - 1;
+const QUICK_FIELDS = ["sex", "name", "birthYear", "heightCm", "job", "region", "introText", "strengthsText", "preferredPartnerText"] as const;
+const SMOKING_OPTIONS = [["non_smoker", "비흡연"], ["occasional", "가끔"], ["smoker", "흡연"]] as const;
+const WORKOUT_OPTIONS = [["none", "안함"], ["1_2", "주 1-2회"], ["3_4", "주 3-4회"], ["5_plus", "주 5회+"]] as const;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const PHOTO_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
 const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
@@ -183,6 +187,7 @@ export default function DatingOnboardingPage() {
   const [hasReusableOpenCard, setHasReusableOpenCard] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importNotice, setImportNotice] = useState("");
+  const [quickFields, setQuickFields] = useState<ReadonlySet<OnboardingField> | null>(null);
   const importController = useRef<AbortController | null>(null);
 
   const [draftUserId, setDraftUserId] = useState<string | null>(null);
@@ -387,6 +392,17 @@ export default function DatingOnboardingPage() {
         setOneOnOnePhotoPaths(null);
       }
       const missing = [0, 1].filter(slot => !photos[slot] && !imported[slot]).length;
+      if (!targets.open && !continueToInstantOpenCard) {
+        // Snapshot the completed fields once. Never collapse an input while its owner is typing.
+        const invalid = { ...validateStep(0), ...validateStep(1) };
+        setQuickFields(new Set(QUICK_FIELDS.filter(key => fields[key]?.trim() ? !invalid[key] : Boolean(values[key]))));
+        setStep(0);
+        setInfo("");
+        setImportNotice(missing
+          ? `오픈카드 내용을 가져왔어요. 사진 ${missing}장은 아래에서 직접 선택해 주세요.`
+          : "오픈카드 내용을 가져왔어요. 이미 작성한 내용은 그대로 뒀어요.");
+        return;
+      }
       setImportNotice(missing
         ? `오픈카드 내용을 가져왔어요. 사진 ${missing}장은 가져오지 못했으니 사진 단계에서 직접 선택해 주세요. 기존 오픈카드는 그대로 유지돼요.`
         : "오픈카드 내용을 가져왔어요. 이름·출생연도·자기소개와 나머지 항목을 확인해 주세요. 기존 오픈카드는 그대로 유지돼요.");
@@ -636,7 +652,26 @@ export default function DatingOnboardingPage() {
     : !available.open && !available.oneOnOne;
   const canChooseOneOnly = !continueToInstantOpenCard && targets.open && targets.oneOnOne &&
     available.open && available.oneOnOne && !completed.open && !completed.oneOnOne;
-  const compactTargets = step > 0 && step < STEP_LABELS.length - 1;
+  const quick = quickFields !== null && targets.oneOnOne && !targets.open && !continueToInstantOpenCard;
+  const quickForm = quick && step < REVIEW_STEP;
+  const isFilled = (key: OnboardingField) => quickForm && quickFields?.has(key) && !fieldErrors[key];
+  const compactTargets = quick || (step > 0 && step < REVIEW_STEP);
+  const reviewQuickProfile = () => {
+    if (importController.current || photoPreparation.isProcessing()) return;
+    for (let index = 0; index < REVIEW_STEP; index++) {
+      const errors = validateStep(index);
+      if (Object.keys(errors).length) { showStepErrors(index, errors); return; }
+    }
+    setError("");
+    setStep(REVIEW_STEP);
+    window.scrollTo({ top: 0 });
+  };
+  const editQuickProfile = () => {
+    setQuickFields(new Set());
+    setStep(0);
+    setError("");
+    window.scrollTo({ top: 0 });
+  };
 
   return (
     <main className="min-h-screen bg-neutral-50 px-4 py-6 text-neutral-950 sm:py-9">
@@ -672,20 +707,23 @@ export default function DatingOnboardingPage() {
               </details>
         )}
         {nothingAvailable && error && <p role="alert" className="mt-4 text-sm text-rose-700">{error}</p>}
-        {hasReusableOpenCard && available.oneOnOne && targets.oneOnOne && !completed.oneOnOne && !nothingAvailable && !draft.pendingDraft && (step === 0 || step === 3) && (
-          <section aria-label="오픈카드 내용 가져오기" className="mt-4 rounded-xl border border-neutral-200 bg-white p-4">
+        {hasReusableOpenCard && available.oneOnOne && targets.oneOnOne && !completed.oneOnOne && !nothingAvailable && !draft.pendingDraft && (step === 0 || step === 3 || (!targets.open && step < REVIEW_STEP)) && (
+          <section aria-label="오픈카드 내용 가져오기" className={quickForm ? "mt-3" : "mt-4 rounded-xl border border-neutral-200 bg-white p-4"}>
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-bold leading-5 text-neutral-900">오픈카드 내용 가져오기</p>
+              {quickForm && importNotice
+                ? <p role="status" className="break-keep text-xs leading-5 text-neutral-600">{importNotice}</p>
+                : <p className="break-keep text-sm font-bold leading-5 text-neutral-900">{targets.open ? "오픈카드 내용 가져오기" : "내 오픈카드로 시작"}</p>}
               {importing ? <button type="button" onClick={() => importController.current?.abort()} className="min-h-11 shrink-0 px-2 text-xs text-neutral-500 underline">취소</button>
                 : <button type="button" aria-label="오픈카드 내용 가져오기" disabled={submitting || photoPreparation.busy || !draft.ready} onClick={() => void importOpenCard()} className="min-h-11 shrink-0 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 disabled:opacity-50">{importNotice ? "다시 가져오기" : "가져오기"}</button>}
             </div>
             {importing ? <p role="status" className="mt-1 text-xs leading-5 text-neutral-500">내용과 사진을 가져오고 있어요…</p>
-              : !importNotice && <p className="mt-1 text-xs leading-5 text-neutral-500">기존 카드의 사진·지역·키·직업·강점·이상형을 빈 항목에 채워요. 기존 오픈카드는 변경되지 않아요.</p>}
-            {importNotice && <p role="status" className="mt-2 text-xs leading-5 text-neutral-600">{importNotice}</p>}
+              : !importNotice && <p className="mt-1 text-xs leading-5 text-neutral-500">사진·성별·지역·키·직업·강점·이상형을 빈칸에만 채워요. {targets.open ? "기존 카드는 바뀌지 않아요." : "나머지만 작성하고 확인한 뒤 등록하세요."}</p>}
+            {!quickForm && importNotice && <p role="status" className="mt-2 text-xs leading-5 text-neutral-600">{importNotice}</p>}
           </section>
         )}
         <fieldset disabled={submitting || importing || Boolean(draft.pendingDraft) || !draft.ready} aria-busy={submitting || importing} className="min-w-0">
         <section id={onboardingFieldId("targets")} tabIndex={-1} aria-describedby={fieldErrors.targets ? `${onboardingFieldId("targets")}-error` : undefined} className={compactTargets ? "mt-3" : "mt-5 rounded-2xl border border-neutral-200 bg-white p-4"}>
+          {!(quick && completed.open) && <>
           <p className="mb-2 text-xs font-semibold text-neutral-700">어디에 올릴까요?{available.open && available.oneOnOne && !completed.open && !completed.oneOnOne && !continueToInstantOpenCard && <span className="font-normal text-neutral-400"> · 둘 다 선택 가능</span>}</p>
           <div className="grid grid-cols-2 gap-2">
             {(["open", "oneOnOne"] as TargetKey[]).map((key) => {
@@ -699,7 +737,11 @@ export default function DatingOnboardingPage() {
                   type="button"
                   aria-pressed={selected}
                   disabled={!enabled}
-                  onClick={() => setTargets((current) => ({ ...current, [key]: !current[key] }))}
+                  onClick={() => {
+                    if (quick) setStep(0);
+                    setQuickFields(null);
+                    setTargets((current) => ({ ...current, [key]: !current[key] }));
+                  }}
                   className={`${compactTargets ? "min-h-11 py-2" : "min-h-16 py-3"} rounded-xl border px-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 ${selected ? "border-neutral-400 bg-neutral-50 text-neutral-900" : "border-neutral-200 bg-white text-neutral-500"} disabled:border-neutral-200 disabled:bg-neutral-50 disabled:text-neutral-400`}
                 >
                   <span className="flex items-center justify-between gap-1 text-sm font-semibold">{done ? `${label} 등록됨` : label}<span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? "border-rose-600 bg-rose-600 text-white" : "border-neutral-300 text-neutral-400"}`}><svg viewBox="0 0 16 16" fill="none" className={`h-3 w-3 ${selected || done ? "" : "invisible"}`}><path d="m4 8 2.5 2.5L12 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span></span>
@@ -710,6 +752,8 @@ export default function DatingOnboardingPage() {
           </div>
           {!compactTargets && entry === "one_on_one" && available.open && <p className="mt-2 px-1 text-xs leading-5 text-neutral-500">오픈카드는 선택 사항이에요. 1:1만 등록하면 인스타그램 아이디가 필요 없어요.</p>}
           {!compactTargets && <p className="mt-2 px-1 text-xs leading-5 text-neutral-600">프로필을 등록해도 연락처는 바로 공개되지 않아요.</p>}
+          </>}
+          {quick && <p className="mt-2 text-xs leading-5 text-neutral-600">1:1 추천 후보로 사진과 소개가 보여요. 기존 오픈카드는 바뀌지 않고, 연락처는 교환 전까지 공개되지 않아요.</p>}
         </section>
 
         <FieldError id={onboardingFieldId("targets")} error={fieldErrors.targets} />
@@ -735,6 +779,16 @@ export default function DatingOnboardingPage() {
           </section>
         ) : (
           <>
+            {quick ? (
+              <div className="mt-5 rounded-t-2xl border-x border-t border-neutral-200 bg-white px-4 pt-4 sm:px-5">
+                <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
+                  <span>{quickForm ? "프로필 작성" : "확인 및 동의"}</span><span>{quickForm ? "1" : "2"} / 2</span>
+                </div>
+                <div className="mt-2 h-1 overflow-hidden rounded-full bg-neutral-100" role="progressbar" aria-label="프로필 작성 진행" aria-valuemin={1} aria-valuemax={2} aria-valuenow={quickForm ? 1 : 2}>
+                  <div className={`h-full rounded-full bg-rose-600 ${quickForm ? "w-1/2" : "w-full"}`} />
+                </div>
+              </div>
+            ) : (
             <nav className="mt-5 rounded-t-2xl border-x border-t border-neutral-200 bg-white px-4 pt-4 sm:px-5" aria-label="작성 단계">
               <div className="h-1 overflow-hidden rounded-full bg-neutral-100" role="progressbar" aria-label="프로필 작성 진행" aria-valuemin={1} aria-valuemax={STEP_LABELS.length} aria-valuenow={step + 1} aria-valuetext={`${STEP_LABELS.length}단계 중 ${step + 1}단계, ${STEP_LABELS[step]}`}>
                 <div
@@ -765,14 +819,21 @@ export default function DatingOnboardingPage() {
                 ))}
               </div>
             </nav>
+            )}
 
             <section className="rounded-b-2xl border-x border-b border-neutral-200 bg-white px-4 pb-5 pt-3 sm:px-5">
-              {step === 0 && (
+              {quickForm && Boolean(quickFields?.size) && (
+                <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-neutral-50 px-3 py-2">
+                  <p className="min-w-0 text-sm font-medium text-neutral-800">작성된 항목 {quickFields?.size}개</p>
+                  <button type="button" onClick={editQuickProfile} className="min-h-11 shrink-0 text-sm font-semibold underline underline-offset-4">모두 수정</button>
+                </div>
+              )}
+              {(step === 0 || quickForm) && (
                 <div>
-                  <StepHeading title="기본 정보" description="상대에게 보여줄 나의 기본 정보예요." />
+                  {!quickForm && <StepHeading title="기본 정보" description="상대에게 보여줄 나의 기본 정보예요." />}
                   <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-5">
                     {!nicknameSaved && <TextField {...fieldProps("nickname")} value={nickname} onChange={(value) => setNickname(normalizeNickname(value).slice(0, 12))} label="닉네임" placeholder="사이트에서 사용할 닉네임" className="col-span-2" maxLength={12} />}
-                    <div className="col-span-2">
+                    <div className="col-span-2" hidden={isFilled("sex")}>
                       <FieldLabel>성별 (필수)</FieldLabel>
                       <div id={onboardingFieldId("sex")} tabIndex={-1} aria-describedby={fieldErrors.sex ? `${onboardingFieldId("sex")}-error` : undefined} className="grid grid-cols-2 gap-2" role="group" aria-label="성별 선택">
                         <Choice active={sex === "male"} onClick={() => setSex("male")}>남자</Choice>
@@ -780,42 +841,42 @@ export default function DatingOnboardingPage() {
                       </div>
                       <FieldError {...fieldProps("sex")} />
                     </div>
-                    {targets.oneOnOne && <TextField {...fieldProps("name")} value={name} onChange={setName} label="이름" placeholder="1:1 프로필에 표시되는 이름" className="col-span-2" maxLength={30} />}
-                    <TextField {...fieldProps("birthYear")} value={birthYear} onChange={(value) => setBirthYear(value.replace(/\D/g, "").slice(0, 4))} label="출생연도" placeholder="예: 1996" inputMode="numeric" />
-                    <TextField {...fieldProps("heightCm")} value={heightCm} onChange={(value) => setHeightCm(value.replace(/\D/g, "").slice(0, 3))} label="키(cm)" placeholder="예: 175" inputMode="numeric" />
-                    <div className="col-span-2">
+                    {targets.oneOnOne && !isFilled("name") && <TextField {...fieldProps("name")} value={name} onChange={setName} label="이름" placeholder="1:1 프로필에 표시되는 이름" className="col-span-2" maxLength={30} />}
+                    {!isFilled("birthYear") && <TextField {...fieldProps("birthYear")} value={birthYear} onChange={(value) => setBirthYear(value.replace(/\D/g, "").slice(0, 4))} label="출생연도" placeholder="예: 1996" inputMode="numeric" className={isFilled("heightCm") ? "col-span-2" : ""} />}
+                    <TextField {...fieldProps("heightCm")} value={heightCm} onChange={(value) => setHeightCm(value.replace(/\D/g, "").slice(0, 3))} label="키(cm)" placeholder="예: 175" inputMode="numeric" className={isFilled("heightCm") ? "hidden" : ""} />
+                    <div className="col-span-2" hidden={isFilled("job")}>
                       <TextField {...fieldProps("job")} value={job} onChange={setJob} label="직업" placeholder="예: IT 서비스 개발자, 병원 간호사" maxLength={targets.open ? 50 : 80} />
                       <p className="mt-1 text-xs leading-5 text-neutral-500">회사명은 적지 않아도 괜찮아요. 어떤 일을 하는지 알려주세요.</p>
                     </div>
-                    <TextField {...fieldProps("region")} value={region} onChange={setRegion} label="지역" placeholder="예: 서울 마포구" className="col-span-2" maxLength={targets.open ? 30 : 80} />
+                    <TextField {...fieldProps("region")} value={region} onChange={setRegion} label="지역" placeholder="예: 서울 마포구" className={isFilled("region") ? "hidden" : "col-span-2"} maxLength={targets.open ? 30 : 80} />
                   </div>
                 </div>
               )}
 
-              {step === 1 && (
+              {(step === 1 || quickForm) && (
                 <div>
-                  <StepHeading title="내 소개" description="질문마다 한 문장씩만 적어도 충분해요." />
+                  {!quickForm && <StepHeading title="내 소개" description="질문마다 한 문장씩만 적어도 충분해요." />}
                   <div className="mt-3 space-y-2">
-                    {targets.oneOnOne && <GuidedIntroductionField {...fieldProps("introText")} value={introText} onChange={setIntroText} label="평소 어떻게 지내세요?" hint="일상이나 취미 중 나다운 모습 하나를 떠올려 보세요." placeholder="평일의 일상, 주말에 하는 일, 요즘 좋아하는 것" example="평일에는 일하고, 주말에는 산책하며 새로운 카페를 찾아다녀요. 집에서 영화 보는 날도 좋아해요." maxLength={2000} />}
-                    <GuidedIntroductionField {...fieldProps("strengthsText")} value={strengthsText} onChange={setStrengthsText} label="내가 생각하는 내 장점은?" hint="성격이나 상대를 대하는 태도를 적어 주세요." placeholder="친구들이 말해 주는 내 성격, 내가 잘 챙기는 것" example="작은 약속도 잘 지키는 편이에요. 상대의 이야기를 듣고, 좋아하는 걸 기억해 두는 걸 좋아해요." maxLength={targets.open ? 150 : 1000} />
-                    <GuidedIntroductionField {...fieldProps("preferredPartnerText")} value={preferredPartnerText} onChange={setPreferredPartnerText} label="어떤 사람과 잘 맞나요?" hint="함께하고 싶은 일이나 편한 대화 방식을 적어 주세요." placeholder="잘 맞는 성격, 서로에게 바라는 점, 함께하고 싶은 일" example="서로의 시간을 존중하면서 소소한 일상을 나눌 수 있는 분이면 좋겠어요. 주말에 같이 맛있는 것도 먹으러 가고 싶어요." maxLength={1000} />
+                    {targets.oneOnOne && !isFilled("introText") && <GuidedIntroductionField {...fieldProps("introText")} value={introText} onChange={setIntroText} label="평소 어떻게 지내세요?" hint="일상이나 취미 중 나다운 모습 하나를 떠올려 보세요." placeholder="평일의 일상, 주말에 하는 일, 요즘 좋아하는 것" example="평일에는 일하고, 주말에는 산책하며 새로운 카페를 찾아다녀요. 집에서 영화 보는 날도 좋아해요." maxLength={2000} />}
+                    {!isFilled("strengthsText") && <GuidedIntroductionField {...fieldProps("strengthsText")} value={strengthsText} onChange={setStrengthsText} label="내가 생각하는 내 장점은?" hint="성격이나 상대를 대하는 태도를 적어 주세요." placeholder="친구들이 말해 주는 내 성격, 내가 잘 챙기는 것" example="작은 약속도 잘 지키는 편이에요. 상대의 이야기를 듣고, 좋아하는 걸 기억해 두는 걸 좋아해요." maxLength={targets.open ? 150 : 1000} />}
+                    {!isFilled("preferredPartnerText") && <GuidedIntroductionField {...fieldProps("preferredPartnerText")} value={preferredPartnerText} onChange={setPreferredPartnerText} label="어떤 사람과 잘 맞나요?" hint="함께하고 싶은 일이나 편한 대화 방식을 적어 주세요." placeholder="잘 맞는 성격, 서로에게 바라는 점, 함께하고 싶은 일" example="서로의 시간을 존중하면서 소소한 일상을 나눌 수 있는 분이면 좋겠어요. 주말에 같이 맛있는 것도 먹으러 가고 싶어요." maxLength={1000} />}
                     {targets.open && <p className="text-xs leading-5 text-neutral-500">내 강점과 원하는 상대 내용은 오픈카드에도 공개됩니다.</p>}
                   </div>
                 </div>
               )}
 
-              {step === 2 && (
+              {(step === 2 || quickForm) && (
                 <div>
-                  <StepHeading title="생활 정보" description={targets.open ? "인스타그램 아이디는 오픈카드에만 필요해요." : "평소 생활에 가까운 쪽을 골라 주세요."} />
+                  {!quickForm && <StepHeading title="생활 정보" description={targets.open ? "인스타그램 아이디는 오픈카드에만 필요해요." : "평소 생활에 가까운 쪽을 골라 주세요."} />}
                   {targets.oneOnOne && (
                     <div className="mt-5">
                       <FieldLabel>흡연</FieldLabel>
                       <div className="grid grid-cols-3 gap-2">
-                        {([['non_smoker', '비흡연'], ['occasional', '가끔'], ['smoker', '흡연']] as const).map(([value, label]) => <Choice key={value} active={smoking === value} onClick={() => setSmoking(value)}>{label}</Choice>)}
+                        {SMOKING_OPTIONS.map(([value, label]) => <Choice key={value} active={smoking === value} onClick={() => setSmoking(value)}>{label}</Choice>)}
                       </div>
                       <FieldLabel className="mt-5">운동 빈도</FieldLabel>
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        {[["none", "안함"], ["1_2", "주 1-2회"], ["3_4", "주 3-4회"], ["5_plus", "주 5회+"]].map(([value, label]) => <Choice key={value} active={workoutFrequency === value} onClick={() => setWorkoutFrequency(value)}>{label}</Choice>)}
+                        {WORKOUT_OPTIONS.map(([value, label]) => <Choice key={value} active={workoutFrequency === value} onClick={() => setWorkoutFrequency(value)}>{label}</Choice>)}
                       </div>
                     </div>
                   )}
@@ -835,16 +896,17 @@ export default function DatingOnboardingPage() {
                       )}
                     </div>
                   )}
-                  {targets.oneOnOne && !targets.open && available.open && !completed.open && (
+                  {!quickForm && targets.oneOnOne && !targets.open && available.open && !completed.open && (
                     <p role="status" className="mt-4 text-xs leading-5 text-neutral-600">1:1만 선택했어요. 오픈카드에도 올리려면 위에서 다시 선택해 주세요.</p>
                   )}
                 </div>
               )}
 
-              {step === 3 && (
-                <div>
-                  <StepHeading title="사진 두 장" description="마지막에 등록을 완료하면 선택한 서비스에 사진이 저장돼요." />
-                  <div className="mt-5 grid grid-cols-2 gap-3">
+              {(step === 3 || quickForm) && (
+                <div className={quickForm ? "mt-5" : ""}>
+                  {quickForm ? <h2 className="text-sm font-medium">사진 두 장 <span className="text-xs font-normal text-neutral-500">눌러서 변경</span></h2>
+                    : <StepHeading title="사진 두 장" description="마지막에 등록을 완료하면 선택한 서비스에 사진이 저장돼요." />}
+                  <div className={`grid grid-cols-2 gap-3 ${quickForm ? "mt-2 max-w-64" : "mt-5"}`}>
                     {[0, 1].map((index) => (
                       <div key={index} className="min-w-0"><label className="relative flex aspect-[4/5] cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-neutral-300 bg-neutral-50 focus-within:ring-2 focus-within:ring-rose-500">
                         {previewUrls[index] ? <NextImage src={previewUrls[index] ?? ""} alt={`사진 ${index + 1} 미리보기`} fill sizes="(max-width: 640px) 45vw, 250px" unoptimized className="object-contain" /> : <span className="text-sm font-bold text-neutral-500">사진 {index + 1} 선택</span>}
@@ -885,8 +947,9 @@ export default function DatingOnboardingPage() {
 
               {step === 4 && (
                 <div>
-                  <StepHeading title="마지막 확인" description="등록되는 서비스와 개인정보 안내를 확인해 주세요." />
+                  {quick ? <h2 className="sr-only">마지막 확인</h2> : <StepHeading title="마지막 확인" description="등록되는 서비스와 개인정보 안내를 확인해 주세요." />}
                   <p className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-3 text-sm font-semibold text-neutral-900">등록할 서비스: {[targets.open && !completed.open ? "오픈카드" : "", targets.oneOnOne && !completed.oneOnOne ? "1:1 매칭" : ""].filter(Boolean).join(" · ") || "등록 완료"}</p>
+                  {quick && <QuickProfileReview fields={fields} previews={previewUrls} onEdit={editQuickProfile} />}
                   <div className="mt-5 space-y-3">
                     {targets.open && (
                       <Consent {...fieldProps("consentOpenCard")} checked={consentOpenCard} onChange={setConsentOpenCard}>오픈카드의 소개·강점·사진 공개 범위를 확인했고, 수락 후 인스타그램 아이디가 상대에게 공개되는 것에 동의합니다.</Consent>
@@ -910,8 +973,10 @@ export default function DatingOnboardingPage() {
               {progress && <p className="mt-3 text-center text-xs font-semibold text-neutral-500">{progress}</p>}
 
               <div className="mt-6 grid grid-cols-[auto_1fr] gap-2">
-                <button type="button" disabled={submitting || step === 0} onClick={() => setStep((current) => Math.max(0, current - 1))} className="h-12 rounded-xl border border-neutral-300 bg-white px-5 text-sm font-bold text-neutral-700 disabled:opacity-30">이전</button>
-                {step < STEP_LABELS.length - 1 ? (
+                {!quickForm && <button type="button" disabled={submitting || step === 0} onClick={quick ? editQuickProfile : () => setStep((current) => Math.max(0, current - 1))} className="h-12 rounded-xl border border-neutral-300 bg-white px-5 text-sm font-bold text-neutral-700 disabled:opacity-30">이전</button>}
+                {quickForm ? (
+                  <button type="button" data-onboarding-next disabled={photoPreparation.busy} onClick={reviewQuickProfile} className="col-span-2 min-h-12 rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50">등록 내용 확인</button>
+                ) : step < STEP_LABELS.length - 1 ? (
                   <button type="button" data-onboarding-next disabled={photoPreparation.busy} onClick={moveNext} className="min-h-12 rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50">{["소개 작성하기", "생활 정보 입력하기", "사진 선택하기", "등록 내용 확인"][step]}</button>
                 ) : allSelectedDone ? (
                   <button
@@ -931,6 +996,31 @@ export default function DatingOnboardingPage() {
         </fieldset>
       </div>
     </main>
+  );
+}
+
+function QuickProfileReview({ fields, previews, onEdit }: { fields: DraftFields; previews: (string | null)[]; onEdit: () => void }) {
+  const smoking = SMOKING_OPTIONS.find(([value]) => value === fields.smoking)?.[1];
+  const workout = WORKOUT_OPTIONS.find(([value]) => value === fields.workoutFrequency)?.[1];
+  return (
+    <section aria-label="1:1 프로필 미리보기" className="mt-3 break-words rounded-xl border border-neutral-200 p-3 text-sm leading-6 text-neutral-800 [overflow-wrap:anywhere]">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-bold">{fields.name} · {fields.birthYear}년생</h3>
+        <button type="button" onClick={onEdit} className="min-h-11 shrink-0 font-semibold underline underline-offset-4">내용 수정</button>
+      </div>
+      <p>{fields.sex === "male" ? "남자" : "여자"} · {fields.heightCm}cm · {fields.region} · {fields.job}</p>
+      <p>{smoking}{workout ? ` · 운동 ${workout}` : ""}</p>
+      <div className="mt-3 grid max-w-64 grid-cols-2 gap-2">
+        {previews.map((url, index) => url && <div key={url} className="relative aspect-[4/5] overflow-hidden rounded-lg bg-neutral-50">
+          <NextImage src={url} alt={`등록 사진 ${index + 1}`} fill sizes="124px" unoptimized className="object-contain" />
+        </div>)}
+      </div>
+      <dl>
+        {[["자기소개", fields.introText], ["장점", fields.strengthsText], ["이상형", fields.preferredPartnerText]].map(([label, value]) => (
+          <div key={label} className="mt-3"><dt className="text-xs text-neutral-500">{label}</dt><dd className="whitespace-pre-line">{value}</dd></div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

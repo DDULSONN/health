@@ -98,7 +98,7 @@ module.exports = async ({ browser, origin }) => {
         .locator(surface === 'home' ? 'xpath=ancestor::article[1]' :
           'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " border-neutral-200 ") and contains(concat(" ", normalize-space(@class), " "), " p-3 ")][1]'));
       await viewCard(0);
-      const refresh = page.getByRole('button', { name: /후보 새로고침 · 2회/ }).first();
+      const refresh = page.getByRole('button', { name: /다른 사람 더 보기 · 2회 남음/ }).first();
       await refresh.evaluate(el => el.click());
       const modal = page.getByRole('dialog', { name: '후보를 새로고침할까요?' }); await modal.waitFor();
       await modal.getByRole('button', { name: '새 후보 찾기', exact: true }).click();

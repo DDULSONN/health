@@ -126,7 +126,7 @@ async function runCase(browser, origin, output, width, scenario) {
   try {
     const home = origin + "/community/dating/cards?tab=one_on_one";
     await page.goto(home);
-    const refresh = page.getByRole("button", { name: /후보 새로고침 · 1회/ }).first();
+    const refresh = page.getByRole("button", { name: /다른 사람 더 보기 · 1회 남음/ }).first();
     const panel = page.getByRole("region", { name: "후보 범위 넓히기" });
     const more = panel.getByRole("button", { name: "후보 넓혀보기" });
     const seasonal = panel.getByText("겨울 동네 소개", { exact: true });

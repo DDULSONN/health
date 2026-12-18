@@ -43,17 +43,39 @@ for (const view of ['all', 'received', 'applied', 'one_on_one', 'quick']) {
   });
 }
 function Link({ children, ...props }) { return React.createElement('a', props, children); }
-for (const tab of ['open_cards', 'one_on_one', 'quick_match']) test(`real bottom navigation markup: ${tab}`, () => {
+function bottomNavigation(tab, incoming = 0, pathname = '/community/dating/cards') {
   const Component = evaluate(read('components/MobileBottomTabBar.tsx'), {
-    'next/link': { default: Link },
-    'next/navigation': { usePathname: () => '/community/dating/cards', useSearchParams: () => new URLSearchParams({ tab }) },
+    'next/link': { default: ({ prefetch, ...props }) => {
+      if (props.href.includes('focus=incoming')) assert.equal(prefetch, false);
+      return Link(props);
+    } },
+    'next/navigation': { usePathname: () => pathname, useSearchParams: () => new URLSearchParams({ tab }) },
     '@/lib/dating-navigation': nav,
+    '@/lib/private-chat-inbox-client': { PRIVATE_CHAT_UPDATED: 'fixture-chat-updated' },
+    '@/lib/use-one-on-one-inbox-badge': { useOneOnOneInboxCount: () => incoming },
   }).default;
-  const markup = renderToStaticMarkup(React.createElement(Component));
+  return renderToStaticMarkup(React.createElement(Component));
+}
+for (const tab of ['open_cards', 'one_on_one', 'quick_match']) test(`real bottom navigation markup: ${tab}`, () => {
+  const markup = bottomNavigation(tab);
   assert.equal((markup.match(/aria-current="page"/g) || []).length, 1);
   const activeHref = tab === 'one_on_one' ? nav.ONE_ON_ONE_HOME_HREF : nav.OPEN_CARDS_HOME_HREF;
   assert.ok(markup.includes(`href="${activeHref}" aria-current="page"`));
   assert.ok(markup.includes(`href="${nav.ONE_ON_ONE_HOME_HREF}"`));
+});
+test('real bottom navigation markup: only a scoped pending request changes the 1:1 destination', () => {
+  const direct = `href="${nav.ONE_ON_ONE_HOME_HREF}&amp;focus=incoming#one-on-one-incoming"`;
+  const pending = bottomNavigation('one_on_one', 120);
+  assert.ok(pending.includes(`${direct} aria-current="page" aria-label="1:1, 받은 요청 120건"`));
+  assert.ok(pending.includes('>99+</span>'));
+  assert.equal((pending.match(/aria-current="page"/g) || []).length, 1);
+  assert.ok(pending.includes('href="/chat"'));
+  const partial = bottomNavigation('open_cards', 'dot');
+  assert.ok(partial.includes(`${direct} aria-label="1:1, 받은 요청 있음"`));
+  assert.ok(partial.includes(`href="${nav.OPEN_CARDS_HOME_HREF}" aria-current="page"`));
+  const unrelated = bottomNavigation('one_on_one', 5, '/mypage');
+  assert.ok(unrelated.includes(`href="${nav.ONE_ON_ONE_HOME_HREF}"`));
+  assert.doesNotMatch(unrelated, /받은 요청|focus=incoming/);
 });
 for (const tab of ['open_cards', 'one_on_one', 'quick_match']) test(`desktop and mobile header share the same destination: ${tab}`, () => {
   const Component = evaluate(read('components/Header.tsx'), {
@@ -76,9 +98,10 @@ function findUrlEffect(node) {
 findUrlEffect(homeTree);
 for (const search of ['?tab=one_on_one', '?tab=open_cards', '?tab=quick_match', '', '?tab=invalid', '?tab=one_on_one&from=onboarding#one-on-one-candidates']) test(`actual URL effect handles refresh/back/forward state: ${search}`, () => {
   const url = new URL('https://fixture.invalid/community/dating/cards' + search);
-  let selected, arrived = false, replacement;
-  const run = evaluate(`const {window, setHomeFeatureTab, setArrivedFromDatingOnboarding, parseHomeFeatureTab} = require('fixture'); module.exports = ${urlEffect.getText(homeTree)};`, {
+  let selected, arrived = false, replacement, previewFocus = 'fixture-candidate';
+  const run = evaluate(`const {window, setHomeFeatureTab, setArrivedFromDatingOnboarding, parseHomeFeatureTab, setPreviewFocus} = require('fixture'); module.exports = ${urlEffect.getText(homeTree)};`, {
     fixture: {
+      setPreviewFocus: value => { previewFocus = value; },
       window: { location: { href: url.href }, history: { state: { __NA: true }, replaceState(state, unused, target) { assert.equal(state, null); replacement = target; } } },
       setHomeFeatureTab: value => { selected = value; }, setArrivedFromDatingOnboarding: value => { arrived = value; },
       parseHomeFeatureTab: value => ['open_cards', 'one_on_one', 'quick_match', 'love_fortune'].includes(value) ? value : null,
@@ -86,6 +109,7 @@ for (const search of ['?tab=one_on_one', '?tab=open_cards', '?tab=quick_match', 
   });
   run();
   assert.equal(selected, ['open_cards', 'one_on_one', 'quick_match'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : 'open_cards');
+  assert.equal(previewFocus, selected === 'one_on_one' ? 'fixture-candidate' : null);
   if (url.searchParams.has('from')) {
     assert.equal(arrived, true);
     assert.equal(replacement, '/community/dating/cards?tab=one_on_one#one-on-one-candidates');
@@ -145,15 +169,22 @@ test('adjacent tab changes notify the Next router without reusing internal histo
     ts.forEachChild(node, visit);
   }
   visit(homeTree);
-  let selected, historyArgs;
-  const fn = evaluate(`const {window, setHomeFeatureTab} = require('fixture'); module.exports = ${handler.getText(homeTree)};`, {
-    fixture: { setHomeFeatureTab: value => { selected = value; }, window: {
+  let selected, historyArgs, recommendations = ['previous'], loading = false;
+  const fn = evaluate(`const {window, homeFeatureTab, setHomeFeatureTab, setPreviewFocus, setOneOnOneRecommendations, setOneOnOneRecommendationsLoading} = require('fixture'); module.exports = ${handler.getText(homeTree)};`, {
+    fixture: {
+      homeFeatureTab: 'open_cards',
+      setPreviewFocus: () => assert.fail('Entering 1:1 must preserve the selected preview'),
+      setOneOnOneRecommendations: value => { recommendations = value; },
+      setOneOnOneRecommendationsLoading: value => { loading = value; },
+      setHomeFeatureTab: value => { selected = value; }, window: {
       location: { href: 'https://fixture.invalid/community/dating/cards?source=home#anchor' },
       history: { state: { __NA: true }, replaceState(...args) { historyArgs = args; } },
     } },
   });
   fn('one_on_one');
   assert.equal(selected, 'one_on_one');
+  assert.deepEqual(recommendations, []);
+  assert.equal(loading, true);
   assert.deepEqual(historyArgs, [null, '', '/community/dating/cards?source=home&tab=one_on_one#anchor']);
 });
 for (const state of [{ loading: true }, { error: '불러오지 못했습니다.' }]) test(`loading/error never invites duplicate registration: ${JSON.stringify(state)}`, () => {

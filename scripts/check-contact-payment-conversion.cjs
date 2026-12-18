@@ -90,6 +90,21 @@ test('optional received greeting appears exactly once before checkout; no receiv
   assert.ok(!offer().includes(received.message_text));
   assert.ok(!offer({ nudge: { ...summary, available: false } }).includes(received.message_text));
 });
+test('first greetings are optional and precede checkout; a read receipt is not a positive reply', () => {
+  const first = { ...summary, received_from_other: null, can_send: true, greetings_available: true };
+  const firstHtml = offer({ nudge: first });
+  assert.equal(firstHtml.split('가볍게 인사하기').length, 2);
+  assert.ok(firstHtml.indexOf('가볍게 인사하기') < firstHtml.indexOf('연락처 교환하기'));
+  const readOnly = offer({ nudge: { ...first, read_receipts_available: true,
+    sent_by_me: { ...received, read_at: new Date().toISOString() } } });
+  assert.ok(readOnly.includes('상대가 확인함'));
+  assert.doesNotMatch(readOnly, /data-contact-intent|가볍게 인사하기/);
+  const paused = offer({ nudge: { ...first, replies_available: true,
+    received_from_other: { ...received, id: 'received', reply: { preset_key: 'not_right_now', message_text: '지금은 어려울 것 같아요.' } },
+    sent_by_me: { ...received, reply: { preset_key: 'happy_to_talk', message_text: '좋아요, 연락 나눠봐요.' } } } });
+  assert.match(paused, /data-contact-intent="paused"/);
+  assert.doesNotMatch(paused, /짧게 답하기|가볍게 인사하기|data-contact-intent="interested"/);
+});
 test('legacy included exchanges stay free and pending checkout disables its only payment button', () => {
   const html = offer({ included: true, processing: true, nudge: summary });
   assert.ok(html.includes('교환 중...')); assert.ok(html.includes('disabled=""'));
@@ -112,6 +127,7 @@ test('actual replies including negative intent precede checkout, once; no missin
   for (const preset of replies) {
     const html = offer({ nudge: { ...summary, sent_by_me: { ...received, reply: { preset_key:preset.key, message_text:preset.message, created_at:new Date().toISOString() } } } });
     assert.equal(html.split(preset.message).length-1, 1);
+    assert.ok(html.includes(`data-contact-intent="${preset.key === 'not_right_now' ? 'paused' : 'interested'}"`));
     assert.ok(html.indexOf(preset.message) < html.indexOf('연락처 교환하기'));
     assert.doesNotMatch(html, /disabled=""/);
   }

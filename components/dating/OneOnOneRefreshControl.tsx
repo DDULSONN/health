@@ -73,8 +73,7 @@ export default function OneOnOneRefreshControl({ usage, busy, blocked = false, n
   const copy = getOneOnOneRefreshCopy(usage);
   const newCandidateCopy = getOneOnOneNewCandidateCopy(usage);
   const ready = usage?.can_refresh === true;
-  const remaining = typeof usage?.refresh_remaining === "number" && Number.isSafeInteger(usage.refresh_remaining) && usage.refresh_remaining >= 0
-    ? usage.refresh_remaining : null;
+  const remaining = copy.reportedRemaining;
   const buttonDisabled = !ready || busy || blocked;
   return <div className="mt-3 space-y-2">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -84,7 +83,7 @@ export default function OneOnOneRefreshControl({ usage, busy, blocked = false, n
           ? "bg-neutral-100 text-neutral-600"
           : "bg-[#c60035] text-white hover:bg-[#a9002d]"}`}>
         <span aria-hidden="true" className="text-base leading-none">↻</span>
-        <span>{busy ? "새로고침 중..." : ready ? "후보 새로고침" : copy.button}</span>
+        <span>{busy ? "새로고침 중..." : copy.label}</span>
         {!busy && remaining !== null ? <span aria-hidden="true"
           className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${buttonDisabled ? "bg-white text-neutral-600" : "bg-white/15 text-white"}`}>{remaining}회 남음</span> : null}
       </button>

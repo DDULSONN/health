@@ -10,6 +10,7 @@ import {
   normalizePhoneForOneOnOneBlock,
 } from "@/lib/dating-1on1-phone-blocks";
 import { getDatingBlockedUserIds } from "@/lib/dating-blocks";
+import { previewArea, selectHomePreview, type HomeCandidate } from "@/lib/dating-1on1-home-preview";
 import {
   getDatingContactBlockMapForUsers,
   isDatingContactPhoneBlockedPair,
@@ -65,9 +66,11 @@ import { getRegionDistanceMeta } from "@/lib/region-distance";
 import { candidateHideUserIdsAt, readCandidateHides } from "@/lib/dating-candidate-hides";
 import { getOneOnOneNewCandidateNotice } from "@/lib/dating-1on1-new-candidate-notice";
 import { isRecentStarterDate, selectOneOnOneStarterIds } from "@/lib/dating-1on1-starter-server";
+import { oneOnOneDisplayHints, sharedWorkoutLabel } from "@/lib/dating-1on1-priority";
 import { getOneOnOneCandidateAvailability } from "@/lib/dating-1on1-candidate-availability";
 import { partialRecommendationPage, type PartialRefreshChange } from "@/lib/dating-1on1-partial-refresh";
 import { preferredFitDistance, preferredFitDonors, preferredFitOverlay } from "@/lib/dating-1on1-preferred-fit";
+import { dailyRotationAt, isDailyRotationEnabled } from "@/lib/dating-1on1-daily";
 import { rankBalancedSingleCandidateReplacements } from "@/lib/dating-1on1-best-fit";
 import {
   applySingleCandidateSwaps, rankUnseenSingleCandidates, readSingleCandidateSwaps, repeatSingleCandidateIds,
@@ -188,8 +191,8 @@ type RecommendationExpansion = { candidateIds?: readonly string[]; winter?: { so
 // Both display and consumption use exactly the same safety filters and ranking.
 export async function loadOneOnOneRecommendations(admin: ReturnType<typeof createAdminClient>, user: { id: string },
   refreshPlan?: { sourceCardId: string; at: string; partialRepair?: boolean; ageRange?: CandidateAgeRange }, expansion?: RecommendationExpansion,
-  singleRefresh?: SingleCandidateRefreshRequest) {
-  if ([refreshPlan, expansion, singleRefresh].filter(Boolean).length > 1) throw new Error("Conflicting recommendation actions.");
+  singleRefresh?: SingleCandidateRefreshRequest, display?: "home") {
+  if ([refreshPlan, expansion, singleRefresh, display].filter(Boolean).length > 1) throw new Error("Conflicting recommendation actions.");
   const nowMs = refreshPlan ? Date.parse(refreshPlan.at) : singleRefresh ? Date.parse(singleRefresh.plannedAt) : Date.now();
   const availabilityOnly = singleRefresh?.mode === "availability";
   const winter = expansion?.winter;
@@ -666,6 +669,14 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       // Candidates hidden before this page formed were never available to it.
       const main = canonicalMain.filter(card => !hiddenAtGeneration.has(card.user_id));
       if (Number.isFinite(pageAt) && pageAt <= nowMs && pageAt >= nowMs - preferredFitHistoryMs && main.length > 0) {
+        // A display-only cutoff, never a new page, quota or manual-swap generation.
+        // The saved receipt itself is NOT evidence that its occupants were viewed.
+        const cutoff = dailyRotationAt(nowMs);
+        const daily = hasSavedPage && pageAt < cutoff && isDailyRotationEnabled(user.id) ? {
+          at: cutoff,
+          viewed: new Set(preferredFitObservations.filter(row =>
+            row.at >= nowMs - preferredFitHistoryMs && row.at < cutoff).map(row => row.userId)),
+        } : undefined;
         if (preferredFitDeliveries) {
           // Assess repetition on the canonical deck, not on the result of a
           // manual swap. Keep its selected seat and recipient out of the auto
@@ -675,7 +686,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
           const changes = preferredFitOverlay(sourceCard, main, [...adminRecommendations, ...favoriteCandidates],
             replayCandidates.filter(card => !handledUserIds.has(card.user_id) && !protectedRecipients.has(card.user_id) &&
               profiles.get(card.user_id)?.phone),
-            { deliveries: preferredFitDeliveries, observations: preferredFitObservations, pageAt, now: nowMs })
+            { deliveries: preferredFitDeliveries, observations: preferredFitObservations, pageAt, now: nowMs, daily })
             .filter(change => !protectedDonors.has(change.from.id) && notHidden(change.from));
           const replacements = new Map(changes.map(change => [change.from.id, change.to]));
           preferredFitFallbacks.set(sourceCard.id, new Map(changes.filter(change => notHidden(change.to)).map(change =>
@@ -686,11 +697,14 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         } else {
           // First build is a no-I/O probe. Most lists don't need extra history.
           // A stored older page can prove repeat exposure even across revisions.
-          const prior = new Set(preferredFitObservations.filter(row => row.at >= nowMs - preferredFitHistoryMs && row.at < pageAt).map(row => row.userId));
-          const earlierCards = new Set(recentPages?.filter(page => page.at < pageAt && page.at >= nowMs - preferredFitHistoryMs)
-            .flatMap(page => page.ids) ?? []);
-          for (const card of main) if (earlierCards.has(card.id)) prior.add(card.user_id);
-          if (preferredFitDonors(sourceCard, main, prior).length) {
+          const prior = daily?.viewed ?? new Set(preferredFitObservations.filter(row =>
+            row.at >= nowMs - preferredFitHistoryMs && row.at < pageAt).map(row => row.userId));
+          if (!daily) {
+            const earlierCards = new Set(recentPages?.filter(page => page.at < pageAt && page.at >= nowMs - preferredFitHistoryMs)
+              .flatMap(page => page.ids) ?? []);
+            for (const card of main) if (earlierCards.has(card.id)) prior.add(card.user_id);
+          }
+          if (preferredFitDonors(sourceCard, main, prior, !!daily).length) {
             shouldReadPreferredFit = true;
             if (refreshPlan) for (const card of selectionCandidates)
               if (!handledUserIds.has(card.user_id) && preferredFitDistance(sourceCard, card, true) != null) uncertainFitPeople.add(card.user_id);
@@ -876,6 +890,36 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       const item = items[0];
       return NextResponse.json({ source_card_id: item?.source_card_id ?? null,
         repeated: item?.winter_repeated === true, count: item?.expansion_candidates?.length ?? 0 });
+    }
+    if (display === "home") {
+      // No cross-member cache and no writes. Fail closed if we cannot check
+      // hides, recent decisions or the current profile. Never hydrate the full
+      // list or issue a view receipt just for a thumbnail on the home feed.
+      if (!hiddenCandidates.available || favoriteRowsRes.error || recoveryRes.error || !profiles.get(user.id)?.phone ||
+          !savedPageResult.available || !singleSwaps) return NextResponse.json({ items: [] });
+      const seen = impressionResult?.available ? new Set(impressionResult.rows
+        .filter(row => Date.parse(row.first_seen_at) >= nowMs - 30 * 86400000)
+        .map(row => row.candidate_user_id)) : null;
+      const deck = (items[0]?.recommendations ?? []).filter(card =>
+        !handledUserIds.has(card.user_id) && profiles.get(card.user_id)?.phone && notHidden(card));
+      const generation = singleRefreshGenerations.get(mySourceCards[0].id);
+      const { priority_candidate_ids: first } = oneOnOneDisplayHints(mySourceCards[0], deck, {
+        nowMs, pageAt: pageGenerationTimes.get(mySourceCards[0].id),
+        observations: impressionResult?.available ? preferredFitObservations : null, handled: handledUserIds, recentResponders,
+        swappedIn: new Set(singleSwaps.filter(row => row.generation_key === generation).map(row => row.to_candidate_card_id)),
+      });
+      const rank = new Map(first.map((id, index) => [id, index]));
+      deck.sort((a, b) => (rank.get(a.id) ?? first.length) - (rank.get(b.id) ?? first.length));
+      const picks = selectHomePreview(deck, seen, nowMs);
+      const details = await fetchRecommendationDetails(admin, picks.map(({ card }) => card.id));
+      const preview = picks.flatMap(({ card, unseen, registeredToday }): HomeCandidate[] => {
+        const current = details.get(card.id);
+        const photo = current?.photo_signed_urls[0];
+        if (!current || current.age == null || current.user_id !== card.user_id || recommendationSourceKey(current) !== recommendationSourceKey(card) ||
+            !photo?.startsWith("/i/signed/dating-1on1-photos/")) return [];
+        return [{ id: current.id, age: current.age, area: previewArea(current.region), photo, unseen, registeredToday }];
+      });
+      return NextResponse.json({ items: preview });
     }
     const details = await fetchRecommendationDetails(admin, availabilityOnly ? [] : winter
       ? items.flatMap(item => (item.expansion_candidates ?? []).map(card => card.id)) : [
@@ -1189,13 +1233,25 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       // Add presentation metadata only after the final status/identity check.
       // No extra queries or client-side region database, and no exact locations.
       const withRegionNotice = (cards: ReturnType<typeof hydrate>) => cards.map(card => ({
-        ...card, recommendation_region_widened: source
+        ...card, shared_fit_label: source ? sharedWorkoutLabel(source, card) : undefined,
+        recommendation_region_widened: source
           ? isWiderRecommendationRegion(source, card) || widenedPreferredFit(card) ||
             (swappedIn.has(card.id) && singleCandidateWidened(source, card)) : false,
         }));
       const recommendations = withRegionNotice(hydrateCurrentMain(item.recommendations, item.source_card_id));
       const adminRecommendations = withRegionNotice(hydrate(item.admin_recommendations));
       const visibleCandidates = [...recommendations, ...adminRecommendations];
+      // The private summary is used for display ranking only. Do not change the
+      // stored order, send activity fields, or promote a stale detail fallback.
+      const signals = new Map(item.recommendations.map(card => [card.id, card]));
+      const hints = source && hiddenCandidates.available && !favoriteRowsRes.error && !recoveryRes.error && singleSwaps &&
+        recommendations.every(card => signals.get(card.id)?.user_id === card.user_id)
+        ? oneOnOneDisplayHints(source, recommendations.map(card => ({
+          ...signals.get(card.id)!, age: card.age, region: card.region, workout_frequency: card.workout_frequency,
+        })), {
+          nowMs, pageAt: pageGenerationTimes.get(item.source_card_id), handled: handledUserIds, swappedIn, recentResponders,
+          observations: impressionResult?.available ? preferredFitObservations : null,
+        }) : {};
       const newcomerNotice = source && impressionResult?.available ? getOneOnOneNewCandidateNotice({
         source, visible: recommendations, observations, pages: recentPages ?? undefined,
         pageAt: pageGenerationTimes.get(item.source_card_id) ?? NaN, nowMs,
@@ -1208,6 +1264,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       return {
         ...item,
         favorite_candidates: hydrate(item.favorite_candidates),
+        ...hints,
         recommendations,
         admin_recommendations: adminRecommendations,
         ...(starterActiveUsers && source ? { starter_candidate_ids: selectOneOnOneStarterIds(

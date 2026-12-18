@@ -122,6 +122,7 @@ for (const surface of ['home', 'mypage']) for (const outcome of ['resolve', 'rej
   const file = surface === 'home' ? 'app/community/dating/cards/page.tsx' : 'app/mypage/page.tsx';
   const name = surface === 'home' ? 'reloadOneOnOneHome' : 'reloadOneOnOneRecommendations';
   const gate = createLatestRequest();
+  const homeCommits = [], viewerCommits = [];
   const bindings = {
     ...evaluate(read('lib/dating-1on1-refresh-response.ts')),
     oneOnOneRefreshNeedsReloadRef: { current: false },
@@ -132,12 +133,23 @@ for (const surface of ['home', 'mypage']) for (const outcome of ['resolve', 'rej
     setOneOnOneRefreshReadError: () => {},
     fetch: async () => { calls++; const batch = fetchBatch; await queues[batch].promise; return { ok: true, json: async () => ({ items: [{ source_card_id: `source-${batch}`, recommendations: [] }], canWrite: true }) }; },
   };
+  if (surface === 'home') {
+    bindings.draftUserId = 'fixture-member';
+    bindings.setOneOnOneHomeViewerId = id => viewerCommits.push(id);
+    bindings.setOneOnOneHome = home => homeCommits.push(home?.matches);
+    bindings.resolveOneOnOneHomeReads = evaluate(read('lib/dating-read-recovery.ts')).resolveOneOnOneHomeReads;
+    bindings.orderBrowseGroup = evaluate(read('lib/dating-1on1-browse.ts')).orderBrowseGroup;
+  }
   bindings.fetchClientJson = async (url, init) => { const response = await bindings.fetch(url, init); return { response, body: await response.json() }; };
   const reload = evaluate('exports.reload = ' + initializer(file, name), bindings).reload;
   const old = reload(false); await tick(); fetchBatch = 1;
   const newer = reload(); await tick(); queues[1].resolve(); await newer;
   queues[0][outcome](outcome === 'resolve' ? undefined : Error('obsolete')); await old;
   assert.deepEqual(value, [{ source_card_id: 'source-1', recommendations: [] }]); assert.equal(error, ''); assert.equal(loading, false);
+  if (surface === 'home') {
+    assert.deepEqual(viewerCommits, ['fixture-member'], 'only the current viewer can receive a committed home read');
+    assert.deepEqual(homeCommits, [[{ source_card_id: 'source-1', recommendations: [] }]]);
+  }
   assert.equal(calls, surface === 'home' ? 8 : 2);
 });
 test('registration payloads and photo code remain unchanged from deployed photo-fix baseline', () => {

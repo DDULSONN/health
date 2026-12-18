@@ -34,6 +34,7 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
   const [shareInstagram, setShareInstagram] = useState(false);
   const [instagram, setInstagram] = useState("");
   const [contactError, setContactError] = useState("");
+  const [pausedGreeting, setPausedGreeting] = useState<string | null>(null);
   const instagramId = useId();
   // A delayed benefit/quote must not reset an explicit privacy choice.
   useEffect(() => { setShareInstagram(false); setInstagram(""); setContactError(""); setInstagramAvailable(false); }, [matchId]);
@@ -74,18 +75,31 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
   const checkStatus = offerCheck.matchId === matchId ? offerCheck.status : "checking";
   const showInstagramChoice = !included && instagramAvailable && !discount;
   const { buttonRef, trackClick } = useContactPaymentTracking(matchId, amount, !included && !processing);
+  // A read receipt or my own positive reply is not interest from the other person.
+  const greeting = nudge?.available ? nudge.received_from_other : null;
+  const greetingKey = greeting?.id ? `${matchId}:${greeting.id}` : null;
+  const theirReply = nudge?.available && nudge.replies_available !== false ? nudge.sent_by_me?.reply?.preset_key : null;
+  const paused = nudge?.sent_by_me?.reply?.preset_key === "not_right_now" || greeting?.reply?.preset_key === "not_right_now"
+    || (greetingKey !== null && pausedGreeting === greetingKey);
+  const interested = !paused && (theirReply === "happy_to_talk" || theirReply === "available_this_week");
+  const greetFirst = !greeting && !theirReply;
+  const greetingControl = !paused || nudge?.sent_by_me ? (
+    <OneOnOneContactNudge matchId={matchId} nudge={nudge} hideReceived hideReply compact processing={nudgeProcessing} onSend={onNudge} />
+  ) : null;
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-contact-intent={paused ? "paused" : interested ? "interested" : undefined}>
       <p className="break-words text-sm font-semibold text-neutral-900">
         {name?.trim() ? `${name.trim()}님도 매칭을 수락했어요` : "서로 매칭을 수락했어요"}
       </p>
-      {nudge?.available && nudge.replies_available !== false && nudge.sent_by_me?.reply ? <SentContactNudgeReply item={nudge.sent_by_me} /> : null}
-      {nudge?.available && nudge.received_from_other ? (
+      {theirReply && nudge?.sent_by_me ? <SentContactNudgeReply item={nudge.sent_by_me} interested={interested} /> : null}
+      {greeting && nudge ? (
         <div className="mt-2 rounded-lg border-l-2 border-neutral-200 bg-neutral-50 px-3 py-2">
-          <ReceivedContactNudge item={nudge.received_from_other} matchId={matchId} canMarkRead={nudge.read_receipts_available && nudge.can_mark_read} canReply={nudge.replies_available && nudge.can_reply} />
+          <ReceivedContactNudge item={greeting} matchId={matchId} canMarkRead={nudge.read_receipts_available && nudge.can_mark_read}
+            canReply={!paused && nudge.replies_available && nudge.can_reply} onPause={() => setPausedGreeting(greetingKey)} />
         </div>
       ) : null}
-      <p className="mt-1 text-xs leading-5 text-neutral-600">
+      {greetFirst ? greetingControl : null}
+      <p className="mt-3 text-xs leading-5 text-neutral-600">
         {included ? "기존 플러스 혜택으로 추가 결제 없이 연락처를 교환할 수 있어요." : "교환 비용은 두 분 중 한 분만 결제하면 돼요."}
       </p>
       {/* Payment and contact sharing never depend on a greeting or a reply. */}
@@ -128,7 +142,13 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         trackClick();
         onExchange(matchId, discount?.offerId, useInstagram && normalized ? { mode: "instagram", instagram: normalized } : undefined);
       }}
-        className="mt-3 inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center rounded-xl bg-[#e00039] px-3 py-3 text-base font-bold text-white hover:bg-[#c90033] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50">
+        className={`mt-3 inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center rounded-xl px-3 py-3 text-base font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50 ${
+          paused ? "border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50"
+            : interested ? "bg-[#e00039] text-white ring-2 ring-rose-100 ring-offset-2 hover:bg-[#c90033]"
+              : nudge?.available && (nudge.can_send || nudge.sent_by_me || greeting)
+                ? "border border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
+                : "bg-[#e00039] text-white hover:bg-[#c90033]"
+        }`}>
         {processing ? (included ? "교환 중..." : "결제 준비 중...") : included ? "무료로 번호교환" : "연락처 교환하기"}
       </button>
       {!included ? <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2 text-xs leading-5 text-neutral-600">
@@ -146,7 +166,7 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         </details>
       ) : null}
       {!included ? <div className="mt-1"><ContactCarePanel key={matchId} matchId={matchId} guideOnly /></div> : null}
-      <OneOnOneContactNudge matchId={matchId} nudge={nudge} hideReceived hideReply compact processing={nudgeProcessing} onSend={onNudge} />
+      {!greetFirst ? greetingControl : null}
     </div>
   );
 }

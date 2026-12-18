@@ -64,7 +64,7 @@ module.exports=async({browser,origin,output})=>{
       assert.equal(await restoreEntry.getAttribute('aria-expanded'),'false');
       assert.ok((await restoreEntry.boundingBox()).height>=44,'mobile touch target');
       const unchanged=async()=>{
-        await page.getByRole('button',{name:/후보 새로고침 · 2회/}).waitFor();
+        await page.getByRole('button',{name:/다른 사람 더 보기 · 2회 남음/}).waitFor();
         const text=await page.locator('body').innerText();assert.ok(text.includes('01000000000'));assert.ok(text.includes('받은 요청 유지'));
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       };
@@ -94,7 +94,7 @@ module.exports=async({browser,origin,output})=>{
       assert.equal(await page.getByText(/지금 추천 가능한 후보는/).count(),0);
       mode='no-hides';await page.reload();await availability.getByText('지금 새로 추천할 후보가 없어요.',{exact:true}).waitFor();
       assert.equal(await availability.getByRole('button',{name:'숨긴 후보 보기'}).count(),0,'empty pool without hidden rows does not suggest recovery');
-      mode='disabled';await page.reload();await page.getByRole('button',{name:/후보 새로고침 · 2회/}).waitFor();
+      mode='disabled';await page.reload();await page.getByRole('button',{name:/다른 사람 더 보기 · 2회 남음/}).waitFor();
       assert.equal(await page.getByRole('button',{name:'숨긴 후보 보기'}).count(),0);
       assert.equal(mutations.filter(p=>p.endsWith('/candidate-hides')).length,2,'only the explicit failed attempt and successful retry were written');
       assert.ok(mutations.every(p=>p.endsWith('/candidate-hides')||p.endsWith('/impressions')),'no refresh, matching, payment or contact mutations');

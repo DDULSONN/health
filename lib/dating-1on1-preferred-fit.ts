@@ -15,24 +15,25 @@ export function preferredFitDistance(source: Person, card: Person, allowWider = 
   return km != null && Number.isFinite(km) && km <= (allowWider ? WIDENED_KM : LOCAL_KM) ? km : null;
 }
 
-// Replace age outliers if we can improve them safely. A repeat is a weaker
-// reason to displace a compatible card, so only count those on mostly seen lists.
-export function preferredFitDonors<T extends Person>(source: Person, main: T[], seenBefore: ReadonlySet<string>) {
+// Normal repeat tuning needs a mostly seen list. The daily pilot accepts one
+// actual view but only swaps a compatible incumbent for an equally close fit.
+export function preferredFitDonors<T extends Person>(source: Person, main: T[], seenBefore: ReadonlySet<string>, daily = false) {
   const threshold = Math.ceil(main.length / 2);
   const donors = main.map((card, index) => ({
     card, index, repeat: seenBefore.has(card.user_id), outsideAge: !isCandidateInSourceAgeRange(source, card),
   }));
-  const repeating = main.length >= MIN_MAIN && donors.filter(row => row.repeat).length >= threshold;
+  const repeating = daily || (main.length >= MIN_MAIN && donors.filter(row => row.repeat).length >= threshold);
   return donors.filter(row => row.outsideAge || (repeating && row.repeat));
 }
 
 export function preferredFitOverlay<T extends Person>(source: Person, main: T[], other: Person[], pool: T[],
-  evidence: { deliveries: readonly Exposure[]; observations: readonly Exposure[]; pageAt: number; now: number }) {
-  const { deliveries, observations, pageAt, now } = evidence;
+  evidence: { deliveries: readonly Exposure[]; observations: readonly Exposure[]; pageAt: number; now: number;
+    daily?: { at: number; viewed: ReadonlySet<string> } }) {
+  const { deliveries, observations, pageAt, now, daily } = evidence;
   if (!Number.isFinite(pageAt) || pageAt > now || now - pageAt > HISTORY_MS) return [];
   const inWindow = ({ at }: Exposure) => Number.isFinite(at) && at >= now - HISTORY_MS && at <= now;
-  const prior = new Set([...deliveries, ...observations].filter(row => inWindow(row) && row.at < pageAt).map(row => row.userId));
-  const donors = preferredFitDonors(source, main, prior);
+  const prior = daily?.viewed ?? new Set([...deliveries, ...observations].filter(row => inWindow(row) && row.at < pageAt).map(row => row.userId));
+  const donors = preferredFitDonors(source, main, prior, !!daily);
   if (!donors.length) return [];
   const occupied = new Set([...main, ...other].map(card => card.user_id));
   // An explicit delivery always rules a person out, including a batch opened
@@ -58,12 +59,16 @@ export function preferredFitOverlay<T extends Person>(source: Person, main: T[],
     .filter(row => !allowWider || row.outsideAge || row.km == null || row.km > LOCAL_KM)
     .sort((a, b) => Number(b.outsideAge) - Number(a.outsideAge) ||
       (b.km ?? Infinity) - (a.km ?? Infinity) || a.index - b.index)
-    .slice(0, MAX_REPLACEMENTS).sort((a,b) => a.index - b.index);
+    .slice(0, MAX_REPLACEMENTS)
+    .sort((a, b) => (daily ? Number(b.outsideAge) - Number(a.outsideAge) : 0) || a.index - b.index);
   const changes: { from: T; to: T }[] = [];
   for (const slot of slots) {
     if (changes.length >= MAX_REPLACEMENTS) break;
-    const best = eligible.find(({ card }) => !drawn.has(card.user_id));
-    if (!best) break;
+    // Newer registrations still use the normal arrival path. Keep the daily
+    // draw fixed through acknowledgements and never widen for a daily swap.
+    const best = eligible.find(({ card, created, km }) => !drawn.has(card.user_id) &&
+      (!daily || slot.outsideAge || (created <= daily.at && slot.km != null && km <= LOCAL_KM && km <= slot.km)));
+    if (!best) continue;
     drawn.add(best.card.user_id);
     changes.push({ from: slot.card, to: best.card });
   }

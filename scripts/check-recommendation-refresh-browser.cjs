@@ -165,7 +165,7 @@ async function main() {
         });
         const url = origin + (surface === 'home' ? '/community/dating/cards?tab=one_on_one' : '/mypage?section=matching&matching=one_on_one');
         await page.goto(url);
-        const refresh = page.getByRole('button', { name: /후보 새로고침 · 2회/ }).first();
+        const refresh = page.getByRole('button', { name: /다른 사람 더 보기 · 2회 남음/ }).first();
         try {
           if (scenario === 'quota-stale') {
             const check = page.getByRole('button', { name: '횟수 다시 확인', exact: true });
@@ -184,12 +184,13 @@ async function main() {
             return getComputedStyle(el).backgroundColor;
           });
           assert.equal(accent, 'rgb(198, 0, 53)');
-          assert.equal(await page.getByRole('button', { name: /후보 새로고침 · 2회/ }).count(), 1);
+          assert.equal(await page.getByRole('button', { name: /다른 사람 더 보기 · 2회 남음/ }).count(), 1);
           if (surface === 'home') {
-            assert.equal(await page.locator('[data-one-on-one-primary-refresh]').getByRole('button', { name: /후보 새로고침 · 2회/ }).count(), 1);
+            assert.equal(await page.locator('[data-one-on-one-primary-refresh]').getByRole('button', { name: /다른 사람 더 보기 · 2회 남음/ }).count(), 1);
             const { y, height } = await refresh.boundingBox();
             assert.ok(y >= 0 && y + height <= 844, 'the primary refresh action is visible without scrolling');
           }
+          assert.equal(await refresh.getByText('다른 사람 더 보기', { exact: true }).count(), 1);
           assert.equal(await refresh.getByText('2회 남음', { exact: true }).count(), 1);
           await page.getByText('아직 새로고침이 남아 있어요 👀 어떤 분이 나올지 살펴볼까요?',{exact:true}).waitFor();
           assert.equal(posts,0,'unused hint is read-only');
@@ -268,7 +269,7 @@ async function main() {
             await recovery.click();
           }
           await page.getByText(noChange ? '이전 후보' : repeatRotation ? '다른 기존 후보' : '새 후보', { exact: false }).first().waitFor();
-          await page.getByRole('button', { name: noCharge ? /후보 새로고침 · 2회/ : /후보 새로고침 · 1회/ }).first().waitFor();
+          await page.getByRole('button', { name: noCharge ? /다른 사람 더 보기 · 2회 남음/ : /다른 사람 더 보기 · 1회 남음/ }).first().waitFor();
           assert.equal(posts, 1, 'GET recovery cannot consume an additional refresh');
           if (filtered) {
             await page.getByRole('status').filter({ hasText: '설정한 나이대에 새로 보여드릴 후보가 없어 횟수를 사용하지 않았어요.' }).waitFor();
@@ -279,13 +280,13 @@ async function main() {
           }
           if (scenario === 'sequence-rotation') {
             for (let round = 2; round <= 5; round++) {
-              await page.getByRole('button', { name: /후보 새로고침 · 2회/ }).first().click();
+              await page.getByRole('button', { name: /다른 사람 더 보기 · 2회 남음/ }).first().click();
               await confirmation.waitFor();
               await confirmation.getByRole('button', { name: '새 후보 찾기', exact: true }).click();
               await confirmation.waitFor({ state: 'hidden' });
               await page.getByText(`다른 기존 후보 ${round}`, { exact: false }).first().waitFor();
               assert.equal(await page.getByText(`다른 기존 후보 ${round - 1}`, { exact: false }).count(), 0);
-              await page.getByRole('button', { name: /후보 새로고침 · 2회/ }).first().waitFor();
+              await page.getByRole('button', { name: /다른 사람 더 보기 · 2회 남음/ }).first().waitFor();
               assert.equal(posts, round);
             }
           }

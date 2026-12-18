@@ -4,13 +4,15 @@ const assert=require('node:assert/strict'),path=require('node:path');
 module.exports=async({browser,origin,output})=>{
   let passed=0;
   const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-  for(const width of [390,1280])for(const scenario of ['favorites','onboarding','direct-new','few','empty','missing','inbox','inbox-empty']){
+  for(const width of [390,1280])for(const scenario of ['browse','favorites','onboarding','direct-new','few','empty','missing','inbox','inbox-empty']){
     const context=await browser.newContext({viewport:{width,height:844}}),page=await context.newPage();page.setDefaultTimeout(12000);
     const errors=[],mutations=[];let external=0,failFavorite=true,reads=0,favoriteDelay=null;
     const own={id:id(1),user_id:id(101),name:'검증 본인',sex:'female',age:29,status:'approved',region:'서울'};
     const card=n=>({id:id(n),user_id:id(n+100),name:`가상 후보 ${n}`,sex:'male',age:30,region:'서울',height_cm:180,job:'회사원',intro_text:'서로 배려하며 편안하게 대화하고 싶어요.',photo_signed_urls:['/fixture-photo.png']});
     let main=scenario==='empty'||scenario==='missing'?[]:Array.from({length:scenario==='few'?1:6},(_,i)=>card(i+2));
     const extra=scenario==='few'||scenario==='empty'||scenario==='missing'?[]:[card(20),card(21)];
+    const hints=scenario==='browse'?{priority_candidate_ids:[id(6),id(5),id(7)],daily_candidate_ids:[id(7),id(6),id(999)]}:{};
+    if(scenario==='browse')main[4].shared_fit_label='둘 다 주 3~4회 운동해요';
     const saved=scenario==='favorites'?[card(30),card(31),card(32),card(33)]:[];
     const matches=scenario==='inbox'?[{id:id(50),role:'candidate',state:'source_selected',contact_exchange_status:'none',source_card_id:id(70),counterparty_card:card(70),action_required:true}]:[];
     if(scenario==='favorites')matches.push({id:id(51),role:'source',state:'mutual_accepted',contact_exchange_status:'approved',source_card_id:own.id,counterparty_card:card(71),counterparty_phone:'01000000000',contact_exchange_approved_at:new Date().toISOString()});
@@ -44,7 +46,7 @@ module.exports=async({browser,origin,output})=>{
         case '/api/dating/1on1/my':body={items:scenario==='missing'?[]:[own],has_sent_request:scenario==='direct-new'?matches.length>0:null};break;
         case '/api/dating/1on1/write-status':body={canWrite:scenario==='missing',phoneVerified:true,writeStatus:'approved',activeRequestStatus:'approved'};break;
         case '/api/dating/1on1/matches/my':body={items:matches};break;
-        case '/api/dating/1on1/recommendations/my':reads++;body={items:scenario==='missing'?[]:[{source_card_id:own.id,source_card_status:'approved',starter_candidate_ids:scenario==='direct-new'?[id(4),id(7),id(20)]:undefined,recommendations:main,admin_recommendations:extra,favorite_candidates:saved,hides_enabled:false,refresh_limit:2,refresh_used_count:0,refresh_remaining:2,can_refresh:true}]};break;
+        case '/api/dating/1on1/recommendations/my':reads++;body={items:scenario==='missing'?[]:[{...hints,source_card_id:own.id,source_card_status:'approved',starter_candidate_ids:scenario==='direct-new'?[id(4),id(7),id(20)]:undefined,recommendations:main,admin_recommendations:extra,favorite_candidates:saved,hides_enabled:false,refresh_limit:2,refresh_used_count:0,refresh_remaining:2,can_refresh:true}]};break;
         case '/api/dating/cards/viewer-sex':body={status:'resolved',viewerSex:'female',targetSex:'male',source:'one_on_one',canSwitchSex:false,requiresSexSelection:false};break;
         case '/api/dating/cards/my/swipe-status':body={outgoing_likes:[],incoming_likes:[],summary:{incoming_pending:0,outgoing_pending:0}};break;
         case '/api/dating/cards/write-enabled':body={enabled:true};break;
@@ -59,7 +61,35 @@ module.exports=async({browser,origin,output})=>{
       await page.addStyleTag({content:':root { --font-korean-sans: "Malgun Gothic"; --font-geist-sans: Arial; }'});
       const panel=page.locator('#one-on-one-candidates'),recommendations=panel.locator('[data-one-on-one-section="recommendations"]');
       const favorites=page.getByRole('region',{name:'찜한 후보',exact:true});
-      if(scenario==='favorites'){
+      if(scenario==='browse'){
+        const nav = recommendations.getByRole('navigation',{name:'오늘의 추천'});
+        await nav.getByText('오늘의 추천 2명').waitFor();
+        const initialReads=reads;
+        await recommendations.locator('article').first().getByText(main[4].shared_fit_label).waitFor();
+        await recommendations.scrollIntoViewIfNeeded();
+        await page.screenshot({path:path.join(output,`daily-${width}.png`)});
+        const bottom = recommendations.getByRole('button',{name:'후보 5명 더 보기'});
+        await bottom.evaluate(el=>el.scrollIntoView({block:'center'}));
+        await recommendations.locator('article').nth(7).waitFor();
+        await recommendations.getByRole('button',{name:'추가로 본 후보 접기'}).click();
+        await bottom.waitFor();
+        assert.equal(await recommendations.locator('article').count(),3);
+        const focus = n=>page.waitForFunction(key=>document.activeElement?.dataset.browseKey===key,own.id+':'+id(n));
+        await nav.getByRole('button',{name:'가상 후보 7'}).click();
+        await focus(7);
+        assert.equal(mutations.length,0);
+        const request = recommendations.locator('article').filter({hasText:'가상 후보 7'}).getByRole('button',{name:'매칭 요청 보내기'});
+        await request.click();
+        await focus(2);
+        await page.getByText(/매칭 요청을 보냈어요|요청이 전달됐어요|요청을 보냈어요/).first().waitFor();
+        assert.equal(await nav.getByRole('button').count(),1);
+        assert.equal(await recommendations.locator('article').count(),7);
+        assert.equal(await request.count(),0);
+        assert.equal(reads,initialReads);
+        assert.deepEqual(mutations,['/api/dating/1on1/matches/auto']);
+        assert.equal(matches[0].counterparty_card.id,id(7));
+        await page.screenshot({path:path.join(output,`engagement-browse-${width}.png`)});
+      }else if(scenario==='favorites'){
         const header=favorites.getByRole('button',{name:/찜한 후보 4명/});await header.waitFor();assert.equal(await header.getAttribute('aria-expanded'),'false');
         await favorites.screenshot({path:path.join(output,`engagement-favorites-collapsed-${width}.png`)});
         assert.equal(await favorites.locator('article').count(),0);const initialReads=reads;
@@ -78,7 +108,7 @@ module.exports=async({browser,origin,output})=>{
         assert.equal(mutations.filter(p=>p.endsWith('/matches/auto')).length,1);assert.equal(saved.length,3);
         // Success copy precedes the existing reload; assert after the contact
         // returns, rather than sampling the temporary loading view (WebKit).
-        await panel.getByText('01000000000',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:/후보 새로고침 · 2회/}).count(),1);
+        await panel.getByText('01000000000',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:/다른 사람 더 보기 · 2회 남음/}).count(),1);
       }else if(scenario==='onboarding'||scenario==='few'||scenario==='direct-new'){
         const expand = panel.getByRole('button',{name:scenario==='few'?'후보 보기 설정':'후보 모두 보기 · 8명',exact:true});
         await expand.waitFor();
@@ -87,7 +117,7 @@ module.exports=async({browser,origin,output})=>{
           assert.equal(await panel.getByText('1:1 신청서 작성 완료',{exact:true}).count(),0);
           for (const n of [4,7,20]) await recommendations.getByText(card(n).name,{exact:true}).waitFor();
         }
-        assert.equal(await recommendations.getByRole('button',{name:/후보 새로고침/}).count(),0);
+        assert.equal(await recommendations.getByRole('button',{name:/다른 사람 더 보기/}).count(),0);
         assert.equal(await panel.locator('[data-one-on-one-primary-refresh]').count(),1);
         assert.ok(await recommendations.evaluate(el=>el.getBoundingClientRect().top < document.querySelector('[data-one-on-one-primary-refresh]').getBoundingClientRect().top));
         const continueBelow=panel.getByRole('button',{name:'나머지 5명 이어서 보기',exact:true});
