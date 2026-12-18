@@ -115,6 +115,9 @@ async function main() {
         }
       }
 
+      // Don't carry the previous pending-card state into the generic banner
+      // scenario. A pending member gets the dedicated queue shortcut instead.
+      cardStatus = 'public';
       for (const title of ['1대1 매칭은 대기가 없어요!', '1:1 매칭은 대기가 없어요!']) {
         ad = { enabled: true, title, linkUrl: supportUrl };
         await page.goto(fixture.origin + home);

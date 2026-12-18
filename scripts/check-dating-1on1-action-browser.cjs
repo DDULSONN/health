@@ -350,7 +350,7 @@ async function main() {
               assert.ok((await first.boundingBox()).height >= 44);
             }
             const order = await page.locator('[data-one-on-one-section]').evaluateAll(nodes => nodes.map(n => n.dataset.oneOnOneSection));
-            assert.deepEqual(order, ['next-steps', 'incoming', 'recommendations', 'profile', 'matches']);
+            assert.deepEqual(order, ['incoming', 'next-steps', 'recommendations', 'profile', 'matches']);
             if (width === 390 && scenario === 'polish-incoming') { await page.evaluate(() => scrollTo(0, 0)); await page.screenshot({ path: path.join(output, 'ui-polish-top-mobile.png') }); }
             await shortcuts.getByRole('button', { name: /추천 후보/ }).click();
             assert.equal(await page.evaluate(() => document.activeElement?.dataset.oneOnOneSection), 'recommendations');
