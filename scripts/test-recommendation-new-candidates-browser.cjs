@@ -16,7 +16,7 @@ function load(name) {
   return mod.exports;
 }
 const { getOneOnOneNewCandidateNotice } = load('@/lib/dating-1on1-new-candidate-notice');
-module.exports = async function newCandidatesBrowser({ browser, origin, output }) {
+module.exports = async function newCandidatesBrowser({ browser, mockPreview, origin, output }) {
   let passed = 0;
   for (const surface of ['home', 'mypage']) for (const width of [360, 1280]) {
     for (const scenario of ['waiting', 'arrives', 'ordinary', 'legacy', 'quota-empty', 'quota-empty-arrives',
@@ -67,6 +67,7 @@ module.exports = async function newCandidatesBrowser({ browser, origin, output }
         await route.fulfill({ json: body });
       });
       try {
+        await mockPreview(page, profile.id);
         await page.goto(origin + (surface === 'home' ? '/community/dating/cards?tab=one_on_one' : '/mypage?section=matching&matching=one_on_one'));
         await page.getByText(/^기존 후보(?: \/|$)/).first().waitFor();
         const notice = page.getByTestId('new-candidate-notice');

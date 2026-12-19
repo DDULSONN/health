@@ -154,6 +154,17 @@ test('waiting status uses a real rank only and never invents a position or deadl
  for(const rank of [undefined,null,0,-1,1.5,NaN]) assert.equal(m.openCardWaitDescription(rank),'순서가 되면 무료로 공개돼요.');
  assert.equal(m.openCardWaitDescription(1123),'대기 1123번째예요. 순서가 되면 무료로 공개돼요.');
 });
+test('free wait range uses full matching capacity only and never promises a publication date',()=>{
+ const m={};new Function('exports',ts.transpileModule(read('lib/open-card-wait-description.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(m);
+ const live={slot_limit:40,public_count:40,pending_count:360};
+ assert.match(m.openCardWaitDescription(40,live),/무료 공개 예상: 24시간 이내/);
+ assert.match(m.openCardWaitDescription(41,live),/약 1~2일 뒤.*달라질/);
+ assert.match(m.openCardWaitDescription(81,live),/약 2~3일 뒤/);
+ for(const patch of [{slot_limit:null},{slot_limit:'40'},{public_count:39},{public_count:41},{pending_count:40},{pending_count:null},{slot_limit:0,public_count:0}]) {
+   assert.equal(m.openCardWaitDescription(41,{...live,...patch}),m.openCardWaitDescription(41));
+ }
+ for(const pos of [null,-1,1.2,'41',281])assert.equal(m.openCardWaitDescription(pos,live),m.openCardWaitDescription(pos));
+});
 test('rank is scoped to the card and same-sex waiting queue; read failures never invent a rank',async()=>{
  const m={};new Function('exports',ts.transpileModule(read('lib/open-card-queue-position.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(m);
  const priority='2026-11-04T10:00:00+00:00',time='2026-11-05T10:00:00+00:00',id='00000000-0000-4000-8000-000000000005';

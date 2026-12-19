@@ -15,7 +15,7 @@ async function main() {
   const duplicatesOnly = process.argv.includes('--duplicates');
   const inboxOnly = process.argv.includes('--inbox-refresh');
   const incomingOnly = process.argv.includes('--incoming');
-  const incomingScenarios = ['incoming-accept', 'incoming-reject', 'incoming-failure', 'incoming-many', 'incoming-progress', 'incoming-none', 'incoming-read-error', 'incoming-missing-profile'];
+  const incomingScenarios = ['incoming-accept', 'incoming-reject', 'incoming-failure', 'incoming-many', 'incoming-progress', 'incoming-none', 'incoming-read-error', 'incoming-missing-profile', 'incoming-review'];
   const inboxScenarios = ['inbox-delayed-open', 'inbox-revisit', 'inbox-bfcache', 'inbox-tab-return', 'inbox-retry', 'inbox-retain', 'inbox-malformed', 'inbox-timeout', 'inbox-auth'];
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gymtools-action-copy-browser-'));
   const adapter = path.join(__dirname, 'fixtures/recommendation-refresh-adapters.tsx');
@@ -28,6 +28,7 @@ async function main() {
       } },
       plugins: [new webpack.DefinePlugin({
         'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined',
+        'process.env.NEXT_PUBLIC_SAJU_VISIBLE': JSON.stringify(process.env.NEXT_PUBLIC_SAJU_VISIBLE || 'false'),
         // Mirror Next's compile-time flag; the synthetic journey can opt in.
         'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': JSON.stringify(process.env.SPOTLIGHT_JOURNEY_FIXTURE === '1' ? '1' : '0'),
       })],
@@ -99,7 +100,8 @@ async function main() {
         return { id, role, state, contact_exchange_status, source_card_id: role === 'source' ? profile.id : candidate.id,
           candidate_card_id: role === 'candidate' ? profile.id : candidate.id, created_at: now,
           source_card: role === 'source' ? profile : candidate, candidate_card: role === 'candidate' ? profile : candidate,
-          counterparty_card: scenario === 'incoming-missing-profile' && id === 'incoming' ? null : { ...candidate, name }, action_required: role === 'candidate' && state === 'source_selected',
+          counterparty_card: scenario === 'incoming-missing-profile' && id === 'incoming' ? null : { ...candidate, name,
+            ...(scenario === 'incoming-review' && id === 'incoming' ? { region: '부산' } : {}) }, action_required: role === 'candidate' && state === 'source_selected',
           matched_at: state === 'mutual_accepted' ? now : null, contact_exchanged_at: contact_exchange_status === 'approved' ? now : null };
       }
       page.on('pageerror', error => errors.push(error.message));
@@ -202,7 +204,7 @@ async function main() {
             body = { items: [
             ...(scenario === 'incoming-none' || (['inbox-revisit', 'inbox-bfcache', 'inbox-tab-return'].includes(scenario) && !incomingArrived) ? [] : [match('incoming', 'candidate',
               responses.get('incoming') ?? 'source_selected', '요청한회원')]),
-            ...(['incoming-many', 'incoming-progress', 'incoming-failure'].includes(scenario) ? Array.from({ length: 8 }, (_, i) =>
+            ...(['incoming-many', 'incoming-progress', 'incoming-failure', 'incoming-review'].includes(scenario) ? Array.from({ length: 8 }, (_, i) =>
               match('more-' + i, 'candidate', responses.get('more-' + i) ?? 'source_selected', '추가요청회원' + i)) : []),
             match('waiting', 'source', 'source_selected', '기다리는회원'),
             match('complete', 'source', 'mutual_accepted', '교환완료회원', 'approved'),
@@ -500,7 +502,21 @@ async function main() {
             const later = inbox.getByRole('button', { name: '나중에', exact: true });
             const previous = inbox.getByRole('button', { name: '이전 요청', exact: true });
             const next = inbox.getByRole('button', { name: '다음 요청', exact: true });
-            if (scenario === 'incoming-many') {
+            if (scenario === 'incoming-review') {
+              assert.match(await details.innerText(), /요청한회원/);
+              const nearby = inbox.getByRole('button', { name: '가까운 지역순' });
+              await nearby.click();
+              assert.equal(await nearby.getAttribute('aria-pressed'), 'true');
+              assert.match(await details.innerText(), /추가요청회원0/);
+              await later.click();
+              await inbox.getByRole('button', { name: '나중에 볼 요청 1건 보기' }).waitFor();
+              await page.reload();
+              await inbox.getByRole('button', { name: '나중에 볼 요청 1건 보기' }).click();
+              assert.match(await details.innerText(), /추가요청회원0/);
+              await inbox.getByRole('button', { name: '안 본 요청 보기' }).click();
+              assert.doesNotMatch(await details.innerText(), /추가요청회원0/);
+              assert.equal(await inbox.getByRole('button', { name: '수락', exact: true }).count(), 1);
+            } else if (scenario === 'incoming-many') {
               assert.equal(await tiles.count(), 3);
               assert.equal(await tiles.locator('img').count(), 3);
               assert.match(await tiles.first().innerText(), /29세 · 서울/);

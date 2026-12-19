@@ -2,7 +2,7 @@
 // Actual home/mypage components; all services are mocked and external requests blocked.
 const assert = require('node:assert/strict');
 const path = require('node:path');
-module.exports = async function regionNoticeBrowser({ browser, origin, output }) {
+module.exports = async function regionNoticeBrowser({ browser, mockPreview, origin, output }) {
   const notice = '주변 새 후보가 적어 지역을 넓혔어요. 가까운 새 후보는 우선 추천해요.';
   let passed = 0;
   for (const surface of ['home', 'mypage']) for (const width of [360, 1280]) {
@@ -44,6 +44,7 @@ module.exports = async function regionNoticeBrowser({ browser, origin, output })
         await route.fulfill({ json: body });
       });
       try {
+        await mockPreview(page, profile.id);
         await page.goto(origin + (surface === 'home' ? '/community/dating/cards?tab=one_on_one' : '/mypage?section=matching&matching=one_on_one'));
         await page.getByText(/넓은 지역 후보|주변 후보/).first().waitFor();
         const copy = page.getByText(notice, { exact: true });

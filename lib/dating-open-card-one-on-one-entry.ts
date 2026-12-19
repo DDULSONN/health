@@ -24,6 +24,7 @@ export type OpenCardOneOnOneEntry = {
   returning?: true;
   hasIncoming: boolean;
   incomingCount: number | null;
+  recentIncomingCount?: number;
   suggestion: "nearby" | "profile" | null;
 };
 
@@ -44,6 +45,7 @@ type Incoming = {
   candidate_user_id: string;
   source_card_id: string;
   candidate_card_id: string;
+  source_selected_at?: string | null;
 };
 type QueryResult<T> = { data: T; error: unknown };
 function requireData<T>(result: QueryResult<T>) {
@@ -77,7 +79,7 @@ async function confirmEntryAccounts(db: SupabaseClient, ids: string[], now: numb
 // a canceled/blocked/missing/invalid profile just because a notification exists.
 async function readIncoming(db: SupabaseClient, viewer: string, now: number) {
   const result = await db.from("dating_1on1_match_proposals")
-    .select("id,source_user_id,candidate_user_id,source_card_id,candidate_card_id")
+    .select("id,source_user_id,candidate_user_id,source_card_id,candidate_card_id,source_selected_at")
     .eq("candidate_user_id", viewer).eq("state", "source_selected")
     .neq("source_user_id", viewer)
     .order("source_selected_at", { ascending: false }).order("id", { ascending: false })
@@ -102,7 +104,17 @@ async function readIncoming(db: SupabaseClient, viewer: string, now: number) {
   const accounts = await confirmEntryAccounts(db, peers.slice(0, INCOMING_ACCOUNT_CAP), now);
   const valid = new Set(eligible.filter(row => accounts.get(row.source_user_id) === true).map(row => row.id));
   const exact = raw.length <= INCOMING_CAP && peers.length <= INCOMING_ACCOUNT_CAP && ![...accounts.values()].includes(null);
-  return { hasIncoming: valid.size > 0, incomingCount: exact ? valid.size : null };
+  // Never advertise a notification as an open request. Use only confirmed rows,
+  // and never send individual timestamps, actors or match IDs to the home feed.
+  const recent = new Set<string>();
+  if (exact) {
+    for (const row of eligible) {
+      const selected = Date.parse(row.source_selected_at ?? "");
+      if (valid.has(row.id) && selected > now - DAY && selected <= now) recent.add(row.id);
+    }
+  }
+  return { hasIncoming: valid.size > 0, incomingCount: exact ? valid.size : null,
+    ...(recent.size ? { recentIncomingCount: recent.size } : {}) };
 }
 
 async function hasRecentOpenConnection(db: SupabaseClient, viewer: string, now: number) {

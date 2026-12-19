@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { fetchClientJson } from "@/lib/client-json-request";
 
 type MemberPass = {
@@ -8,16 +8,22 @@ type MemberPass = {
   verified: boolean;
   saleAvailable: boolean;
   purchaseEligible: boolean;
-  pass: object | null;
-  ownCard?: { id: string } | null;
+  pass: { publicationsRemaining?: number } | null;
+  canPublish?: boolean;
+  ownCard?: { id: string; status?: "pending" | "public" } | null;
 };
+
+// undefined = outside the open-card page; null = do not advertise until verified.
+export const OpenCardPassContext = createContext<MemberPass | null | undefined>(undefined);
 
 // Only run for a relevant offer. A sale flag by itself says nothing about
 // the signed-in member's existing benefits or eligibility.
-export function useHomePassEligibility(enabled: boolean) {
+export function useHomePassEligibility(enabled: boolean, viewerId?: string | null) {
+  const shared = useContext(OpenCardPassContext);
+  const shouldFetch = enabled && shared === undefined;
   // Callers are keyed by viewer. Turning an offer off and back on also needs a
   // new read, even for the same viewer; never display the previous result.
-  const request = useMemo(() => ({ enabled }), [enabled]);
+  const request = useMemo(() => ({ enabled: shouldFetch, viewerId }), [shouldFetch, viewerId]);
   const [result, setResult] = useState<{ request: typeof request; status: MemberPass } | null>(null);
   useEffect(() => {
     if (!request.enabled) return;
@@ -40,5 +46,7 @@ export function useHomePassEligibility(enabled: boolean) {
       controller.abort();
     };
   }, [request]);
-  return enabled && result?.request === request ? result.status : null;
+  if (!enabled) return null;
+  if (shared !== undefined) return shared;
+  return result?.request === request ? result.status : null;
 }

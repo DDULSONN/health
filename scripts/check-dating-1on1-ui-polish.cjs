@@ -71,13 +71,13 @@ if (require.main === module) {
     // Payment setup/dispatch is pinned independently below; conversion tests
     // also assert prices, disabled states, included benefits and lazy guide reads.
     const expected = name === 'OneOnOneContactOffer'
-      ? '4913ffd2cfe9b8def46b216228b4526bbbf6da5b7123dee54772c47fd13d224a'
+      ? 'a8abe5944f13a22e33aede4991b507efa901ef4e4011420f893286e3aa53f8e7'
       // Same article/children/buttons, with a visibility-only observation hook.
       // Same thumbnail URLs and action children; full photos now open in an in-page dialog.
       : name === 'OneOnOneCandidateCard' ? '92d9e722b16622dad11fe9e6c792a14ddab332b43cb4fc7c5a4c14e26d6ecdd9'
-      // Local review navigation and deferral still render one action subtree.
+      // Local review history, distance order and deferral still render one action subtree.
       // The incoming browser cases verify each response ID on both pages.
-      : name === 'OneOnOneIncomingRequests' ? 'b691048e9ebbb33b93d3f9772ca6defa42f92deefd1eb4998d77daa30b34f0bf' : baseline.functions[name];
+      : name === 'OneOnOneIncomingRequests' ? '4072a3c839e91d53cad2985317b957657f271ee727f7ca4fde2b8f81057329a0' : baseline.functions[name];
     let source = read(file);
     if (name === 'OneOnOneCandidateCard') {
       // The small, read-only region notice is tested separately. Keep the
@@ -107,6 +107,7 @@ if (require.main === module) {
         callback !== 'onClick={() => setVisibleMatchCount((count) => count + 8)}' &&
         callback !== 'onClick={() => onAutoSelect(sourceCardId, candidateId, candidate.name)}'),
       'onClick={() => continueTo(c.id!)}',
+      'onClick={() => setBrowseTarget({ key: viewKey, id: `${sourceCardId}:${following}` })}',
       'onClick={event => sendAndContinue(candidateId, candidate.name, event.currentTarget)}',
       'onClick={onReload}', 'onCheckUsage={onReload}', 'onExchange={onContactCheckout}', 'onNudge={onContactNudge}',
       // Profile-only retry never invokes checkout or consumes a refresh.
@@ -123,6 +124,7 @@ if (require.main === module) {
     ].sort(), disabled: [...baseline.panel.disabled.slice(0, 1).map(value => value === 'disabled={!canSelect || processingAutoKeys.includes(actionKey)}'
       ? 'disabled={!canSelect || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.includes(actionKey)}' : value),
       'disabled={!canSelect || refreshing || processingAutoKeys.length > 0}',
+      'disabled={replacing || refreshing || processingAutoKeys.length > 0}',
       'disabled={!canSelect || refreshing || processingAutoKeys.includes(actionKey) || favoriteBusyKeys.includes(actionKey)}',
       ...Array(2).fill('disabled={busy}'),
       'disabled={processingMatchIds.includes(match.id) || refreshingRecommendationIds.length > 0}',

@@ -8,7 +8,7 @@ const listPath = '/api/dating/1on1/recommendations/my';
 const availabilityWait = 180_010;
 const checkedThrough = '1795700000000';
 
-module.exports = async ({ browser, origin, output, ageOnly = false }) => {
+module.exports = async ({ browser, mockPreview, origin, output, ageOnly = false }) => {
   let passed = 0;
   for (const surface of ['home', 'mypage']) for (const scenario of ['success', 'seen-fallback', 'core-outage', 'empty', 'empty-age', 'limit', 'slow-down', 'stale', 'unknown', 'identity-change', 'access-lost', 'availability-stock', 'availability-reload', 'availability-identity', 'availability-ineligible']) {
     const filtered = scenario === 'empty-age';
@@ -124,6 +124,7 @@ module.exports = async ({ browser, origin, output, ageOnly = false }) => {
       return route.fulfill({ json: body });
     });
     try {
+      await mockPreview(page, () => newIdentity ? nextOwn.id : own.id);
       await page.goto(origin + (surface === 'home' ? '/community/dating/cards?tab=one_on_one' : '/mypage?section=matching&matching=one_on_one'));
       const replace = page.getByRole('button', { name: '새 후보', exact: true });
       const quota = page.getByRole('button', { name: /다른 사람 더 보기 · 2회 남음/ }).first();

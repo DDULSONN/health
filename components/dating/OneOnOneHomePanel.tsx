@@ -278,7 +278,7 @@ export default function OneOnOneHomePanel({
   const [plusGuideOpen, setPlusGuideOpen] = useState(false);
   const [matchGuideOpen, setMatchGuideOpen] = useState(false);
   const [allCandidatesVisible, setAllCandidatesVisible] = useState(false);
-  const [browseTarget, setBrowseTarget] = useState<{ key: string; id: string } | null>(null);
+  const [browseTarget, setBrowseTarget] = useState<{ key: string; id: string; afterFirst?: boolean } | null>(null);
   const [candidateView, setCandidateView] = useState<{ key: string; options: CandidateViewOptions } | null>(null);
   const [favoriteBusyKeys, setFavoriteBusyKeys] = useState<string[]>([]);
   const [actionNow] = useState(() => Date.now());
@@ -448,6 +448,7 @@ export default function OneOnOneHomePanel({
     const canRefresh = Boolean(sourceCardId && group.can_refresh);
     return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0 || processingAutoKeys.length > 0}
       onCheckUsage={onReload}
+      range={refreshAgeRange} resetAge={() => setCandidateView({ key: viewKey, options: { ...viewOptions, minAge: "", maxAge: "" } })}
       plusOffer={{ cardId: sourceCardId, active: plusActive }}
       notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}
       onRequest={() => onRefreshRecommendations(sourceCardId, refreshAgeRange)} />;
@@ -619,6 +620,7 @@ export default function OneOnOneHomePanel({
             <div id="one-on-one-incoming" ref={incomingSectionRef} tabIndex={-1} data-one-on-one-section="incoming" className="scroll-mt-40 rounded-xl outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-rose-300">
             {focusIncomingRequests && incomingRequests.length === 0 ? <p role="status" className="mb-3 rounded-xl bg-neutral-50 p-3 text-sm leading-6 text-neutral-600">현재 응답할 요청이 없어요. 이미 응답했거나 상대가 요청을 취소한 경우 목록이 달라질 수 있어요.</p> : null}
             <OneOnOneIncomingRequests key={singleRefreshViewerId} processingIds={processingMatchIds}
+              viewerId={singleRefreshViewerId} sourceRegion={activeCards[0]?.region}
               requests={incomingRequests} renderRequest={(match) => match.counterparty_card ? (
               <OneOnOneCandidateCard
                 compact
@@ -674,7 +676,7 @@ export default function OneOnOneHomePanel({
             {hasOneOnOneCard ? <div ref={recommendationSectionRef} tabIndex={-1} data-one-on-one-section="recommendations" className="scroll-mt-40 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-base font-bold text-neutral-900">추천 후보</p>
+                  <p className="text-base font-bold text-neutral-900">{firstBrowse && starterPreview ? "먼저 만나볼 분들" : "추천 후보"}</p>
                   {!starterPreview ? <p className="mt-1 text-xs leading-5 text-neutral-600">
                     프로필을 보고 무료로 요청을 보내세요. 서로 수락하면 연락처를 교환할 수 있어요.
                   </p> : null}
@@ -740,7 +742,10 @@ export default function OneOnOneHomePanel({
                       return onAutoSelect(sourceCardId, candidateId, name, () => {
                         const rect = button.getBoundingClientRect();
                         if (!button.isConnected || rect.bottom <= 0 || rect.top >= window.innerHeight) return;
-                        if (next) continueTo(next);
+                        if (next && firstBrowse) {
+                          setAllCandidatesVisible(true);
+                          setBrowseTarget({ key: viewKey, id: `${sourceCardId}:${next}`, afterFirst: true });
+                        } else if (next) continueTo(next);
                         else setAllCandidatesVisible(true);
                       });
                     }
@@ -751,6 +756,9 @@ export default function OneOnOneHomePanel({
                       const candidateId = String(candidate.id ?? "");
                       const actionKey = `${sourceCardId}:${candidateId}`;
                       const canSelect = Boolean(sourceCardId && candidateId);
+                      const starterCards = firstBrowse && starterPreview ? [...recommendations, ...adminRecommendations] : [];
+                      const starterIndex = starterCards.findIndex(card => card.id === candidateId);
+                      const following = starterIndex >= 0 ? starterCards[starterIndex + 1]?.id : null;
                       const card = (
                         <OneOnOneCandidateCard
                           compact
@@ -765,6 +773,11 @@ export default function OneOnOneHomePanel({
                             : candidate.recommendation_region_widened ? "지역 범위 넓힘" : getSharedCandidateMunicipality(sourceCard?.region, candidate.region)}
                           badgeClassName="bg-neutral-100 text-neutral-600"
                         >
+                          <div className="flex items-end gap-2">
+                          {following ? <button type="button"
+                            className="min-h-11 shrink-0 rounded-xl border border-neutral-200 px-3 text-sm font-medium text-neutral-700 disabled:opacity-50"
+                            disabled={replacing || refreshing || processingAutoKeys.length > 0}
+                            onClick={() => setBrowseTarget({ key: viewKey, id: `${sourceCardId}:${following}` })}>다음 후보</button> : null}
                           <button
                             type="button"
                             disabled={!canSelect || replacing || refreshing || processingAutoKeys.length > 0 || favoriteBusyKeys.includes(actionKey)}
@@ -773,6 +786,7 @@ export default function OneOnOneHomePanel({
                           >
                             {processingAutoKeys.includes(actionKey) ? "요청 보내는 중..." : "매칭 요청 보내기"}
                           </button>
+                          </div>
                           {firstBrowse || showFirstRequest ? (
                             <p className="mt-1.5 text-center text-xs leading-5 text-neutral-600">요청은 무료예요. 연락처 교환은 별도예요.</p>
                           ) : null}
@@ -795,7 +809,10 @@ export default function OneOnOneHomePanel({
                       );
                       return <div key={actionKey} ref={candidateId === focusId ? focusedCandidateRef : undefined}
                         tabIndex={-1} data-browse-key={actionKey} data-one-on-one-candidate-target={candidateId === focusId || undefined}
-                        className="scroll-mt-40 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-rose-300">{card}</div>;
+                        className="scroll-mt-40 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
+                        {browseTarget?.afterFirst && browseTarget.key === viewKey && browseTarget.id === actionKey && !refreshNotice && !singleRefreshNotice ?
+                          <p role="status" className="mb-2 text-sm text-neutral-700">첫 요청을 보냈어요. 답을 기다리는 동안 다른 분도 살펴보세요.</p> : null}
+                        {card}</div>;
                     }
                     function renderAdditional(candidates: OneOnOneCardPreview[], continuing = false) {
                       if (!candidates.length) return null;

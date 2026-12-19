@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const assert = require('node:assert/strict');
-module.exports = async ({ browser, origin }) => {
+module.exports = async ({ browser, mockPreview, origin }) => {
   let passed = 0;
   for (const width of [360, 1280]) for (const mode of ['normal','hidden','unsupported','failure']) {
     const context = await browser.newContext({ viewport: { width, height: 844 } });
@@ -85,6 +85,7 @@ module.exports = async ({ browser, origin }) => {
       await route.fulfill({ json: body });
     });
     try {
+      await mockPreview(page, profile.id);
       await page.goto(origin+(surface === 'home' ? '/community/dating/cards?tab=one_on_one' : '/mypage?section=matching&matching=one_on_one'));
       const viewCardElement = async card => {
         await card.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));

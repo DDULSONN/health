@@ -1,4 +1,5 @@
 import { normalizeFailureOrderId } from "@/lib/payment-guidance";
+import { recordCheckoutObservation } from "@/lib/growth-analytics";
 
 // This is not an acknowledgement from Toss. Do not include the checkout URL,
 // referrer (which may contain paymentKey), contact details or a matching ID.
@@ -24,8 +25,18 @@ export function observeContactRedirect(orderId: unknown) {
   try {
     if (!normalizeFailureOrderId(orderId)) return;
     void observeContactCheckout(orderId, "redirect_requested");
-    const leaving = () => { void observeContactCheckout(orderId, "page_left"); };
+    let left = false;
+    const leaving = (event: PageTransitionEvent) => {
+      left = true;
+      void observeContactCheckout(orderId, "page_left");
+      if (event?.persisted) window.addEventListener("pageshow", (ev) => {
+        if (ev.persisted) recordCheckoutObservation("back_from_redirect");
+      }, { once: true });
+    };
     window.addEventListener("pagehide", leaving, { once: true });
-    window.setTimeout(() => window.removeEventListener("pagehide", leaving), 10000);
+    window.setTimeout(() => {
+      window.removeEventListener("pagehide", leaving);
+      if (!left && document.visibilityState === "visible") recordCheckoutObservation("still_visible_10s");
+    }, 10000);
   } catch { /* No browser diagnostics dependency on the purchase path. */ }
 }

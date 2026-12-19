@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchClientJson } from "@/lib/client-json-request";
 import { OPEN_QUICK_PASS } from "@/lib/dating-open-quick-pass";
 import { getPassDailyLabel } from "@/lib/contextual-paid-offers";
+import { usePaidOfferTracking } from "@/lib/use-paid-offer-tracking";
+import { trackCheckoutStarted } from "@/lib/payment-analytics";
 import LovePassBenefits from "@/components/dating/LovePassBenefits";
 import { BenefitIcon, PassPriceComparison, PassTicket, nextArrow } from "@/components/dating/LovePassDesign";
 import type { LovePassNearbyItem, LovePassOwnCard, LovePassStatus } from "@/lib/dating-love-pass-access";
@@ -13,7 +15,7 @@ const passPath = "/dating/love-pass";
 const { priceKrw, durationDays, instantPublishes, instantCooldownDays, extraApplications, dailyLikes, maxPreferredAreas } = OPEN_QUICK_PASS;
 const dailyLabel = getPassDailyLabel(OPEN_QUICK_PASS);
 const dateLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
-type Status = { loggedIn: boolean; saleAvailable: boolean; purchaseEligible?: boolean; verified?: boolean; canPublish?: boolean; likesRemaining?: number | null; pass: LovePassStatus | null; ownCard?: LovePassOwnCard | null; error?: string };
+type Status = { loggedIn: boolean; saleAvailable: boolean; purchaseEligible?: boolean; verified?: boolean; canPublish?: boolean; likesRemaining?: number | null; recentApplications?: number; pass: LovePassStatus | null; ownCard?: LovePassOwnCard | null; error?: string };
 type NearbyState = { items: LovePassNearbyItem[]; error: string; loading: boolean };
 const emptyNearby: NearbyState = { items: [], error: "", loading: true };
 const nearbyFailure = "근처 오픈카드를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.";
@@ -21,6 +23,18 @@ const signInCheckFailure = "로그인 상태를 확인하지 못했어요. 잠�
 const passChanged = "패스 이용 상태가 바뀌었어요. 다시 확인해 주세요.";
 const outline = "inline-flex min-h-11 items-center justify-center rounded-xl border border-neutral-300 bg-white px-3 text-sm font-semibold text-neutral-800 disabled:opacity-50";
 const cardBox = "rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5";
+const passOffer = { itemId: "dating_love_pass_30d", itemName: "짐툴 패스", amount: priceKrw, placement: "dating_love_pass" };
+
+// Mount the observer only after the server confirms this member can buy.
+function PurchaseButton({ pending, purchase }: { pending: boolean; purchase: () => void }) {
+  const { ref, selected } = usePaidOfferTracking(passOffer.itemId, passOffer.itemName, passOffer.amount, passOffer.placement);
+  return <div ref={ref}>
+    <button type="button" disabled={pending} onClick={() => { selected(); purchase(); }}
+      className="min-h-[52px] w-full rounded-2xl bg-rose-600 px-4 text-base! font-bold! text-white hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50">
+      {pending ? "결제창 준비 중…" : "짐툴 패스 구매하기"}
+    </button>
+  </div>;
+}
 
 export default function DatingLovePassPage() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -91,6 +105,8 @@ export default function DatingLovePassPage() {
   const memberStatus = status?.loggedIn === true ? status : null;
   const pass = memberStatus?.pass;
   const verified = memberStatus?.verified;
+  const personalize = memberStatus?.saleAvailable && memberStatus.purchaseEligible && verified && !pass;
+  const recentCount = personalize && Number.isSafeInteger(memberStatus.recentApplications) ? memberStatus.recentApplications : null;
   useEffect(() => {
     if (verified && pass && pass.areas.length > 0) void loadNearby(pass);
     return () => nearbyRequest.current?.abort();
@@ -114,6 +130,7 @@ export default function DatingLovePassPage() {
     if (!response.ok || !body?.ok) throw new Error(body?.message || "결제창을 열지 못했어요. 다시 시도해 주세요.");
     if (body.alreadyActive) { await load(); return; }
     if (!body.checkoutUrl) throw new Error("결제창을 열지 못했어요.");
+    try { trackCheckoutStarted(passOffer); } catch { /* Measurement never blocks checkout. */ }
     window.location.assign(body.checkoutUrl);
   });
 
@@ -180,7 +197,15 @@ export default function DatingLovePassPage() {
               <li key={icon} className="flex items-center gap-3 py-1 min-[360px]:py-2.5">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-zinc-50"><BenefitIcon name={icon} /></span>
                 <div>
-                  <h2 className="text-[15px] font-bold tracking-tight">{name}</h2>
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <h2 className="text-[15px] font-bold tracking-tight">{name}</h2>
+                    {icon === "apply" && recentCount && recentCount > 0 ? (
+                      <span className="text-[11px] font-medium text-rose-700">최근 30일 지원 {recentCount}건</span>
+                    ) : null}
+                    {icon === "publish" && personalize && memberStatus.ownCard?.status === "pending" ? (
+                      <span className="text-[11px] font-medium text-rose-700">내 카드 대기 중</span>
+                    ) : null}
+                  </div>
                   <p className="mt-0.5 break-keep text-[13px] leading-5 text-zinc-600">{detail}</p>
                 </div>
               </li>
@@ -188,7 +213,7 @@ export default function DatingLovePassPage() {
           </ul>
           {!memberStatus.saleAvailable ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-600">지금은 판매를 준비 중이에요. 이미 결제했다면 <Link href="/mypage?section=payment" className="font-semibold underline">내 결제 내역</Link>에서 확인해 주세요.</p>
             : !memberStatus.purchaseEligible ? <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-700">휴대폰 인증과 오픈카드 등록을 마치면 구매할 수 있어요. <Link href={memberStatus.verified ? "/dating/card/new" : "/mypage"} className="font-semibold underline">{memberStatus.verified ? "오픈카드 등록" : "인증 확인"}</Link></p>
-            : <button type="button" disabled={pending} onClick={purchase} className="min-h-[52px] w-full rounded-2xl bg-rose-600 px-4 text-base! font-bold! text-white hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50">{pending ? "결제창 준비 중…" : "짐툴 패스 구매하기"}</button>}
+            : <PurchaseButton pending={pending} purchase={purchase} />}
           <p className="mt-1 text-center text-xs leading-5 text-zinc-600 min-[360px]:mt-3">자동결제 없음 · 1:1 연락처 교환 별도</p>
         </section>
       )}

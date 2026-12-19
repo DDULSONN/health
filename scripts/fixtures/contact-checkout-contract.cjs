@@ -3,8 +3,23 @@ const assert = require("node:assert/strict");
 
 // Reconstruct the original handlers for older fingerprint checks. Only the
 // exact additions exercised in check-contact-checkout-events.cjs are allowed.
-function withoutCheckoutObservations(source) {
+function withoutRequestMilestones(source) {
   source = source.replace(/\r\n/g, "\n");
+  const myPage = source.includes("const AdminTodayPaymentSummary =");
+  const indent = myPage ? "      " : "        ";
+  const parts = [
+    'import { recordRequestMilestone } from "@/lib/growth-analytics";\n',
+    indent + '  void recordRequestMilestone(matchId);\n',
+    indent + 'void recordRequestMilestone((body as { id?: unknown }).id);\n',
+  ];
+  for (const part of parts) {
+    assert.equal(source.split(part).length, 2, "Expected a single request milestone addition: " + part);
+    source = source.replace(part, "");
+  }
+  return source;
+}
+function withoutCheckoutObservations(source) {
+  source = withoutRequestMilestones(source);
   const myPage = source.includes("const AdminTodayPaymentSummary =");
   const indent = myPage ? "      " : "        ";
   const parts = [
@@ -27,4 +42,4 @@ function withoutCheckoutObservations(source) {
   assert.equal(source.split(typed).length, 2);
   return source.replace(typed, indent + "  fulfilledWithoutPayment?: boolean;");
 }
-module.exports = { withoutCheckoutObservations };
+module.exports = { withoutCheckoutObservations, withoutRequestMilestones };

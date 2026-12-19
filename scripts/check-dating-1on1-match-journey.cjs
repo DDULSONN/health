@@ -25,7 +25,45 @@ deps['@/lib/dating-1on1-contact-presentation'] = evaluate(read('lib/dating-1on1-
 deps['@/components/dating/OneOnOneContactList'] = evaluate(read('components/dating/OneOnOneContactList.tsx'), deps);
 const Steps = evaluate(read('components/dating/OneOnOneNextSteps.tsx'), deps).default;
 const Pending = evaluate(read('components/dating/OneOnOneContactPending.tsx')).default;
-const Inbox = evaluate(read('components/dating/OneOnOneIncomingRequests.tsx')).default;
+const distance = evaluate(read('lib/region-distance.ts'), {
+  '@/lib/korea-admin-division-coords': evaluate(read('lib/korea-admin-division-coords.ts')),
+  '@/lib/region-city': evaluate(read('lib/region-city.ts')),
+});
+const review = evaluate(read('lib/dating-1on1-inbox-review.ts'), { '@/lib/region-distance': distance });
+const Inbox = evaluate(read('components/dating/OneOnOneIncomingRequests.tsx'), { '@/lib/dating-1on1-inbox-review': review }).default;
+
+test('open inbox prioritizes unread requests, distance mode is opt-in, and unavailable areas never hide a request', () => {
+  const requests = ['서울 마포구', '부산 해운대구', null, '서울 용산구'].map((region, i) => ({
+    id: String(i), source_selected_at: new Date(Date.UTC(2026, 11, i + 1)).toISOString(), counterparty_card: { region },
+  }));
+  const a = review.prepareInbox(Object.freeze(requests), new Set(['3']), '서울 마포구');
+  assert.deepEqual(a.byReview.map(r => r.id), ['2', '1', '0', '3']);
+  assert.deepEqual(a.byDistance.map(r => r.id), ['0', '3', '1', '2']);
+  assert.equal(review.prepareInbox(requests, new Set(), null).byDistance, null);
+  assert.equal(review.prepareInbox([requests[2], requests[3]], new Set(), '서울').byDistance, null);
+});
+test('inbox hints are tab-local, viewer-scoped and bounded, malformed or unavailable storage is optional', () => {
+  const store = new Map();
+  const old = global.sessionStorage;
+  try {
+    global.sessionStorage = { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) };
+    review.saveInboxReview('me', new Set([...Array.from({ length: 150 }, (_, i) => 'id-' + i), 'https://example.com']), new Set(['abc']));
+    assert.equal(review.readInboxReview('me').seen.size, 120);
+    assert.equal(review.readInboxReview('me').seen.has('id-149'), true);
+    assert.equal(review.readInboxReview('me').later.has('abc'), true);
+    assert.equal(review.readInboxReview('other').later.size, 0);
+    assert.equal(store.size, 1);
+    assert.doesNotMatch([...store.values()][0], /https/);
+    store.set([...store.keys()][0], '{broken');
+    assert.equal(review.readInboxReview('me').seen.size, 0);
+    global.sessionStorage = null;
+    review.saveInboxReview('me', new Set(), new Set(['abc']));
+    assert.equal(review.readInboxReview('me').later.size, 0);
+  } finally {
+    if (old === undefined) delete global.sessionStorage;
+    else global.sessionStorage = old;
+  }
+});
 
 test('deep links accept only a UUID; malformed links always fall back to the 1:1 tab', () => {
   assert.equal(nav.normalizeOneOnOneMatchId(id.toUpperCase()), id);

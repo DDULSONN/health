@@ -23,7 +23,7 @@ type Props = {
   compact?: boolean;
 };
 
-type OfferCheck = { matchId: string; status: "checking" | "ready" | "error" };
+type OfferCheck = { matchId: string; status: "checking" | "ready" | "error"; guide?: boolean };
 
 export default function OneOnOneContactOffer({ matchId, name, included, processing, nudge, nudgeProcessing, onExchange, onNudge, help }: Props) {
   const priceDescriptionId = useId();
@@ -56,7 +56,7 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         if (disposed || request.signal.aborted) return;
         setOffer(res.ok && isContactIntroOffer(body.offer) && body.offer.matchId === matchId ? body.offer : null);
         setInstagramAvailable(res.ok && body.instagramContactAvailable === true);
-        setOfferCheck({ matchId, status: res.ok ? "ready" : "error" });
+        setOfferCheck({ matchId, status: res.ok ? "ready" : "error", guide: res.ok && body.showPurchaseGuide === true });
       } catch {
         if (disposed || controller !== request || (request.signal.aborted && !timedOut)) return;
         if (!request.signal.aborted) setOffer(null);
@@ -73,6 +73,7 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
   const discount = !included && offer?.matchId === matchId ? offer : null;
   const amount = discount?.amount ?? ONE_ON_ONE_CONTACT_PRICE_KRW;
   const checkStatus = offerCheck.matchId === matchId ? offerCheck.status : "checking";
+  const firstPurchase = !included && checkStatus === "ready" && offerCheck.guide === true;
   const showInstagramChoice = !included && instagramAvailable && !discount;
   const { buttonRef, trackClick } = useContactPaymentTracking(matchId, amount, !included && !processing);
   // A read receipt or my own positive reply is not interest from the other person.
@@ -99,9 +100,15 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         </div>
       ) : null}
       {greetFirst ? greetingControl : null}
-      <p className="mt-3 text-xs leading-5 text-neutral-600">
+      {firstPurchase && !paused ? (
+        <div data-first-purchase-guide className="mt-3 rounded-xl bg-neutral-50 px-3 py-2.5 text-[13px] leading-5 text-neutral-700">
+          <p className="font-semibold text-neutral-900">두 분 중 한 분만 결제하면 돼요.</p>
+          <p className="mt-1 break-keep">결제 후 바로 서로의 연락처를 확인할 수 있어요. 정기 결제가 아니에요.</p>
+          <p className="mt-1 break-keep text-xs leading-5 text-neutral-600">답장이 없을 땐 아래 교환권 지원 기준을 확인해 주세요. 신청 후 검토를 거쳐 지급돼요.</p>
+        </div>
+      ) : <p className="mt-3 text-xs leading-5 text-neutral-600">
         {included ? "기존 플러스 혜택으로 추가 결제 없이 연락처를 교환할 수 있어요." : "교환 비용은 두 분 중 한 분만 결제하면 돼요."}
-      </p>
+      </p>}
       {/* Payment and contact sharing never depend on a greeting or a reply. */}
       {discount ? <p className="mt-2 text-xs font-semibold text-[#f0003d]">
         {discount.active ? <>첫 교환 25% 할인 <span className="ml-1 font-normal text-neutral-400 line-through">20,000원</span>
@@ -152,7 +159,7 @@ export default function OneOnOneContactOffer({ matchId, name, included, processi
         {processing ? (included ? "교환 중..." : "결제 준비 중...") : included ? "무료로 번호교환" : "연락처 교환하기"}
       </button>
       {!included ? <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2 text-xs leading-5 text-neutral-600">
-        <p id={priceDescriptionId} className="font-semibold text-neutral-800">{amount.toLocaleString("ko-KR")}원</p>
+        <p id={priceDescriptionId} className="text-sm font-bold tabular-nums text-neutral-900">{amount.toLocaleString("ko-KR")}원</p>
         <span>이번 상대와의 연락처 교환 · 1회 결제</span>
       </div> : null}
       {!included && <PaymentCardNotice className="mt-2" compact />}

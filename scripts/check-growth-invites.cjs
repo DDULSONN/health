@@ -96,6 +96,28 @@ test('profile events separate targets, dedupe per account; completion prompt has
  s.api.dismissCompletionInvite();assert.equal(s.api.shouldShowCompletionInvite('b'),false);
  s.api.recordGrowthProfileCreated('one_on_one','b');s.advance(86400000);assert.equal(s.api.shouldShowCompletionInvite('b'),false);
 });
+test('confirmed first request and a paid landing never send click, member or match identifiers',async()=>{
+ const s=setup(), id='00000000-0000-4000-8000-000000000012';
+ s.api.setGrowthUser(s.user('private-viewer'));
+ s.api.captureGrowthCampaign('?gclid=never-copy-this');
+ s.context.AbortSignal=AbortSignal;
+ let first=false, calls=0;
+ s.context.fetch=async(url, options)=>{
+   calls++;assert.equal(url,'/api/analytics/request-milestone');
+   assert.equal(JSON.parse(options.body).id,id);
+   return {ok:true,status:200,json:async()=>({first})};
+ };
+ await s.api.recordRequestMilestone(id);
+ assert.equal(s.events.length,0);
+ first=true;
+ await s.api.recordRequestMilestone(id);
+ await s.api.recordRequestMilestone(id);
+ assert.equal(calls,2);
+ assert.equal(s.events.length,1);
+ assert.equal(s.events[0][1],'first_match_request');
+ assert.equal(s.events[0][2].growth_campaign,'gymtool_google');
+ assert.doesNotMatch(JSON.stringify(s.events),/private-viewer|never-copy-this|00000000/);
+});
 test('blocked storage, broken JSON, missing/throwing analytics never interrupt registration',()=>{
  const s=setup();s.shared.set(prefix+'events','{bad');
  s.context.localStorage={getItem(){throw Error('denied');},setItem(){throw Error('denied');},removeItem(){throw Error('denied');}};

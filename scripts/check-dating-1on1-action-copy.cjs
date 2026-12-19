@@ -185,6 +185,7 @@ for (const surface of ['home', 'mypage']) {
       const refreshLocks = new Set(scenario === 'replacement-active' ? ['source'] : ['other-source']);
       const reload = async () => { reloads++; if (scenario === 'read-failure' && surface === 'mypage') throw Error('Read failed'); };
       const handler = evaluate('exports.handler = ' + initializer(source, autoName), {
+        recordRequestMilestone() {},
         ...copy, useCallback: fn => fn, processingOneOnOneAutoKeys: [], setProcessingOneOnOneAutoKeys() {},
         oneOnOneRefreshLocksRef: { current: refreshLocks },
         draftUserId: 'viewer', oneOnOneReplaceIdentityRef: { current: 'viewer' },
@@ -227,7 +228,9 @@ for (const surface of ['home', 'mypage']) {
     let homeState = { hasSentRequest: false };
     const locks = new Set();
     const matches = [{ id: 'proposal', counterparty_card: { name: '새상대' } }];
+    const milestones = [];
     const handler = evaluate('exports.handler = ' + initializer(source, 'handleOneOnOneMatchAction'), {
+      recordRequestMilestone: id => milestones.push(id),
       ...copy, useCallback: fn => fn, oneOnOneMatchActionLocksRef: { current: locks }, setProcessingOneOnOneMatchIds() {},
       oneOnOneHome: { matches }, myOneOnOneMatches: matches, setOneOnOneActionNotice: value => { notice = value; },
       setOneOnOneHome: update => { homeState = update(homeState); },
@@ -240,6 +243,7 @@ for (const surface of ['home', 'mypage']) {
       },
     }).handler;
     await handler('proposal', 'select_candidate');
+    assert.deepEqual(milestones, ok ? ['proposal'] : []);
     if (surface === 'home') assert.equal(homeState.hasSentRequest, ok);
     assert.equal(notice, ok ? copy.buildOneOnOneRequestSentMessage('새상대') : '');
     assert.equal(locks.size, 0);

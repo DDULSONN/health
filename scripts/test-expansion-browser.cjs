@@ -2,7 +2,7 @@
 // Invoked by the existing real-page fixture host with --expansion.
 const assert = require('node:assert/strict');
 const path = require('node:path');
-module.exports = async function expansionBrowser({ browser, origin, output }) {
+module.exports = async function expansionBrowser({ browser, mockPreview, origin, output }) {
   let passed = 0;
   for (const surface of ['home', 'mypage']) for (const width of [360, 1280]) {
     for (const scenario of ['success', 'disabled', 'empty', 'error', 'malformed', 'timeout', 'select', 'report', 'expiry']) {
@@ -63,6 +63,7 @@ module.exports = async function expansionBrowser({ browser, origin, output }) {
         await route.fulfill({ json: body });
       });
       try {
+        await mockPreview(page, profile.id);
         await page.goto(origin + (surface === 'home' ? '/community/dating/cards?tab=one_on_one' : '/mypage?section=matching&matching=one_on_one'));
         await page.getByText('기본 추천', { exact: false }).first().waitFor();
         assert.equal(reads, 0, 'no expansion read on page load');

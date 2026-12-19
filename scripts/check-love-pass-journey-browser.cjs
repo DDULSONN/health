@@ -114,6 +114,17 @@ async function makeHarness() {
       } catch (e) { diagnostics.push(`${name}: ${e.message}`); return fail(e); }
     },
     from(table) {
+      if (table==='dating_card_applications') {
+        const q = {
+          select(fields, options) { assert.equal(fields,'id');assert.deepEqual(options,{head:true,count:'exact'});return q; },
+          eq(key,value) { assert.equal(key,'applicant_user_id');assert.equal(value,member);return q; },
+          in(key,states) { assert.equal(key,'status');assert.deepEqual(states,['submitted','accepted','rejected']);return q; },
+          gte(key,value) { assert.equal(key,'created_at');q.since=Date.parse(value);return q; },
+          lt(key,value) { assert.equal(key,'created_at');assert.equal(Date.parse(value)-q.since,30*86400000);return q; },
+          abortSignal(){return {count:15,error:null};},
+        };
+        return q;
+      }
       assert.ok(['toss_test_payment_orders','profiles','dating_cards'].includes(table), `Unexpected table ${table}`);
       let fields = '*', single = false, limit, offset;
       const filters = [], sort = [];
@@ -163,7 +174,7 @@ async function makeHarness() {
     },
     async getTossPayment(key) { providerCalls.push('lookup-key');return [...payments.values()].find(p=>p.paymentKey===key)??null; },
   };
-  const globals = {process:{env:{}},fetch:()=>{throw Error('Fixture prohibits upstream network');},console:{...console,warn:message=>diagnostics.push(message),error:message=>diagnostics.push(message)}};
+  const globals = {AbortSignal,process:{env:{}},fetch:()=>{throw Error('Fixture prohibits upstream network');},console:{...console,warn:message=>diagnostics.push(message),error:message=>diagnostics.push(message)}};
   const deps = {
     '@/lib/toss-payments':provider,
     '@/lib/supabase/server':{createAdminClient:()=>admin},
@@ -193,6 +204,7 @@ async function makeHarness() {
 
 async function startServer(assets, h) {
   let origin;
+  const analytics=[];
   const requests = [];
   const errors = [];
   const server = http.createServer(async (incoming,res)=>{
@@ -219,6 +231,14 @@ async function startServer(assets, h) {
         res.writeHead(303,{Location:callback.href});res.end();return;
       }
       const pathName=url.pathname;
+      if (verb==='POST'&&pathName==='/api/analytics/payment-funnel') {
+        let data='';for await(const chunk of incoming)data+=chunk;
+        const event=JSON.parse(data);
+        assert.equal(event.itemId,sku);assert.equal(event.amount,30000);assert.equal(event.placement,'dating_love_pass');
+        assert.ok(['view_item','select_item'].includes(event.eventName));
+        analytics.push(event.eventName);
+        end(503,'text/plain','analytics failure');return;
+      }
       const handler=pathName==='/api/dating/love-pass' ? h.route.pass[verb] : verb==='POST'&&pathName==='/api/payments/toss/create' ? h.route.create
         : verb==='POST'&&pathName==='/api/payments/toss/confirm' ? h.route.confirm : null;
       if (!handler) {h.unexpected.push(`${verb} ${pathName}`);end(404,'text/plain','Unexpected fixture path');return;}
@@ -242,7 +262,7 @@ async function startServer(assets, h) {
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   origin=`http://127.0.0.1:${server.address().port}`;
-  return {origin,requests,errors,close:()=>new Promise(resolve=>server.close(resolve))};
+  return {origin,requests,analytics,errors,close:()=>new Promise(resolve=>server.close(resolve))};
 }
 
 async function check(browser, assets, width) {
@@ -276,12 +296,15 @@ async function check(browser, assets, width) {
     assert.equal(await page.getByRole('link',{name:'내 결제 내역',exact:true}).getAttribute('href'),'/mypage?section=payment');
     assert.equal(await btn('짐툴 패스 구매하기').count(),0);
     assert.deepEqual(h.providerCalls,[]);
+    const offerViewed=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/analytics/payment-funnel'&&res.request().postDataJSON()?.eventName==='view_item');
     await h.sale(true);await page.reload();
     await page.getByRole('region',{name:'패스 구매'}).getByRole('strong').and(text('30,000원')).waitFor();
     await text('하루 1,000원').waitFor();
     await comparison.getByText('유사 상품 3종 합계 110,000원',{exact:true}).waitFor();
     await comparison.getByText('패스와 80,000원 차이 (약 73%)',{exact:true}).waitFor();
     await text('무료 지원 후 자동 사용 · 30일 내 사용').waitFor();
+    await text('최근 30일 지원 15건').waitFor();
+    await text('내 카드 대기 중').waitFor();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.getByRole('heading', { name: '짐툴 패스', exact: true }).waitFor();
     await page.locator('main svg[data-love-pass-icon]').waitFor();
@@ -293,6 +316,8 @@ async function check(browser, assets, width) {
     assert.ok(buyBox && buyBox.y+buyBox.height<=page.viewportSize().height-77,'Purchase must clear the mobile tab bar');
     const termsBox=await text('자동결제 없음 · 1:1 연락처 교환 별도').boundingBox();
     assert.ok(termsBox && termsBox.y+termsBox.height<=page.viewportSize().height-77,'Terms must also clear the mobile tab bar');
+    await offerViewed;
+    assert.deepEqual(server.analytics,['view_item']);
     const toggle=comparison.locator('summary');
     const breakdown=comparison.locator('dl');
     assert.equal(await breakdown.isVisible(),false);
@@ -310,6 +335,7 @@ async function check(browser, assets, width) {
     assert.equal(postCount(),0,'price comparison does not start checkout');
     await btn('짐툴 패스 구매하기').click();
     await page.getByRole('heading',{name:'가상 결제창',exact:true}).waitFor();
+    assert.deepEqual(server.analytics,['view_item','select_item']);
     assert.deepEqual(server.requests.filter(r=>r.path==='/api/payments/toss/create').map(r=>r.body),[purchaseBody]);
     assert.deepEqual(h.providerCalls,['create']);
     assert.equal((await h.sql('select count(*)::int n from public.dating_love_passes')).rows[0].n,0);

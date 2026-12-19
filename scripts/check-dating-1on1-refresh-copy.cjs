@@ -268,7 +268,9 @@ test('all affected customer copy drops ambiguous calendar-day/completion wording
 
 const controlSource = ast('components/dating/OneOnOneRefreshControl.tsx');
 const controlFn = find(controlSource, n => ts.isFunctionDeclaration(n) && n.name?.text === 'OneOnOneRefreshControl');
-const renderControl = evaluate('exports.render = ' + controlFn.getText(controlSource).replace('export default ', '') + ';', { ...copy, useState: value => [value, () => {}] }).render;
+const renderControl = evaluate('exports.render = ' + controlFn.getText(controlSource).replace('export default ', '') + ';', {
+  ...copy, RefreshCandidateEstimate: 'RefreshCandidateEstimate', useState: value => [value, () => {}],
+}).render;
 
 test('compact unused hint adds no action, fetch or consent bypass; busy/error/result hides it',()=>{
   let calls=0;

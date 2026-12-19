@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Actual home page, local synthetic accounts; all external traffic is blocked.
 const assert = require('node:assert/strict'), path = require('node:path');
-module.exports = async ({ browser, origin, output }) => {
+module.exports = async ({ browser, mockPreview, origin, output }) => {
   let passed = 0;
   const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   for (const width of [360, 1280]) for (const scenario of [
@@ -59,6 +59,7 @@ module.exports = async ({ browser, origin, output }) => {
     });
     try {
       const extra = scenario === 'onboarding' ? '&from=onboarding' : scenario === 'deep-link' ? `&matchId=${id(50)}#selected-one-on-one-match` : '';
+      await mockPreview(page, own.id);
       await page.goto(origin + '/community/dating/cards?tab=one_on_one' + extra);
       await page.addStyleTag({ content: ':root { --font-korean-sans:"Malgun Gothic"; --font-geist-sans:Arial; } body,button { font-family:"Malgun Gothic",Arial,sans-serif; }' });
       const panel = page.locator('#one-on-one-candidates'), notice = page.getByRole('complementary', { name: '첫 매칭 요청 안내' });

@@ -2,14 +2,22 @@
 
 import Link from "next/link";
 import LovePassIcon from "@/components/dating/LovePassIcon";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { fetchClientJson } from "@/lib/client-json-request";
 import { getPassDailyLabel } from "@/lib/contextual-paid-offers";
 import { OPEN_QUICK_PASS } from "@/lib/dating-open-quick-pass";
-import { useHomePassEligibility } from "@/lib/use-home-pass-eligibility";
+import { OpenCardPassContext, useHomePassEligibility } from "@/lib/use-home-pass-eligibility";
 
 const dailyLabel = getPassDailyLabel(OPEN_QUICK_PASS);
 const { priceKrw, durationDays } = OPEN_QUICK_PASS;
+
+// The waiting card, relist actions and header share one member-scoped read.
+export function OpenCardPassProvider({ enabled, viewerId, children }: {
+  enabled: boolean; viewerId: string | null; children: ReactNode;
+}) {
+  const member = useHomePassEligibility(enabled && Boolean(viewerId), viewerId);
+  return <OpenCardPassContext.Provider value={enabled ? member : undefined}>{children}</OpenCardPassContext.Provider>;
+}
 
 function HomePassLink() {
   const member = useHomePassEligibility(true);
@@ -22,6 +30,9 @@ function HomePassLink() {
         <span className="flex flex-col leading-4 tracking-tight">
           <span>짐툴 패스{dailyLabel ? <span className="ml-1 text-rose-700">{dailyLabel}</span> : null}</span>
           <span className="text-[11px] font-medium text-neutral-600">{durationDays}일 {priceKrw.toLocaleString("ko-KR")}원</span>
+          {member.ownCard?.status === "pending" ? (
+            <span className="text-[11px] font-medium text-neutral-600">내 카드 바로 공개 {OPEN_QUICK_PASS.instantPublishes}회</span>
+          ) : null}
         </span>
       ) : "대기 카드 먼저 보기"}
       <span aria-hidden="true">›</span>

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const assert=require('node:assert/strict'),path=require('node:path');
-module.exports=async({browser,origin,output})=>{
+module.exports=async({browser,mockPreview,origin,output})=>{
   let passed=0;
   const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
   for(const surface of ['home','mypage'])for(const width of [320,390,1280]){
@@ -50,6 +50,7 @@ module.exports=async({browser,origin,output})=>{
       return route.fulfill({json:body});
     });
     try{
+      await mockPreview(page, own.id);
       await page.goto(origin+(surface==='home'?'/community/dating/cards?tab=one_on_one':'/mypage?section=matching&matching=one_on_one'));
       await page.getByText('지금 새로 추천할 후보가 없어요.',{exact:true}).waitFor();
       await page.getByText('이미 요청했거나 거절·차단한 상대는 추천에서 제외해요.',{exact:true}).waitFor();

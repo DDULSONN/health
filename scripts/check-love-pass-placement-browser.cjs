@@ -94,7 +94,9 @@ async function main() {
             if (!url.search || url.search === '?benefits=1') {
               return route.fulfill({ status: mode === 'error' ? 503 : 200, json: {
                 ...passStatus(), saleAvailable: mode === 'live', purchaseEligible: memberEligible,
-                ownCard: null, pass: activePass ? { id: 'fixture-pass' } : null,
+                ownCard: relist === 'pending' ? pendingOpenCard : null,
+                canPublish: activePass && relist === 'pending',
+                pass: activePass ? { id: 'fixture-pass', publicationsRemaining: 3 } : null,
               } });
             }
             assert.equal(url.search, '?availability=1');
@@ -107,6 +109,12 @@ async function main() {
           if (url.pathname === subscriptions) return route.fulfill({ json: { ...subscriptionPayload(activePass), status: plusStatus } });
           if (url.pathname === NEARBY_STATUS) return route.fulfill({ json: nearbyStatus() });
           if (url.pathname === openCards) return route.fulfill({ json: memberOpenCards });
+          if (relist === 'pending' && url.pathname === '/api/dating/cards/queue-stats') {
+            return route.fulfill({ json: {
+              male: { slot_limit: 40, public_count: 2, pending_count: 0 },
+              female: { slot_limit: 40, public_count: 40, pending_count: 24 },
+            } });
+          }
           if (relist) {
             if (url.pathname === myOpenCards) {
               if (relist === 'pending') return route.fulfill({ json: pendingCardResponse });
@@ -365,8 +373,19 @@ async function main() {
         await page.waitForLoadState('networkidle');
         assert.equal(await instantRegistration.count(), 0, 'do not upsell a second active paid card');
 
-        await page.goto(fixture.origin + PENDING_HOME);
         const waitingStatus = page.getByRole('region', { name: '내 오픈카드', exact: true });
+        activePass = true;
+        await page.goto(fixture.origin + PENDING_HOME);
+        await waitingStatus.getByText(/무료 공개 예상: 24시간 이내/).waitFor();
+        const included = waitingStatus.getByRole('link', { name: /패스로 24시간 공개하기/ });
+        await included.waitFor();
+        assert.equal(await included.getAttribute('href'), PASS);
+        assert.match(await included.innerText(), /3회 남음/);
+        assert.equal(await instantRegistration.count(), 0, 'use included publication before a standalone upsell');
+        activePass = false;
+        await page.goto(fixture.origin + PENDING_HOME);
+        await waitingStatus.getByText(/무료 공개 예상: 24시간 이내/).waitFor();
+        await waitingStatus.getByText(/결제 후 바로 36시간 공개/).waitFor();
         await waitingStatus.getByText('대기 중', { exact: true }).waitFor();
         await instantRegistration.waitFor();
         await page.waitForLoadState('networkidle');
@@ -399,6 +418,11 @@ async function main() {
             (url.pathname.startsWith('/api/') && req.method() !== 'GET' && !url.pathname.startsWith('/api/analytics/'))) {
             forbidden.push(req.method() + ' ' + url.pathname); return route.abort();
           }
+          // Unrecognized URLs in this fixture otherwise mount the signed-in
+          // Home mock, even when the guest correctly follows the login link.
+          if (url.pathname + url.search === QUICK_LOGIN && req.isNavigationRequest()) {
+            return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<main><h1>로그인</h1></main>' });
+          }
           if (url.pathname === API && url.search === '?benefits=1' && new URL(req.headers().referer || fixture.origin).pathname === PASS) {
             if (directPassGate) await directPassGate;
             return route.fulfill({ status: directPassStatus, json: directPassStatus === 200
@@ -406,7 +430,7 @@ async function main() {
               : { error: directPassStatus === 401 ? '로그인이 필요해요.' : '패스 상태를 확인하지 못했어요.' } });
           }
           if (url.pathname === API || url.pathname === subscriptions) {
-            forbidden.push(req.method() + ' ' + url.pathname); return route.fulfill({ json: { saleAvailable: true } });
+            forbidden.push(req.method() + ' ' + url.pathname + url.search + ' from ' + req.headers().referer); return route.fulfill({ json: { saleAvailable: true } });
           }
           if (url.pathname === NEARBY_STATUS) {
             if (nearbyGate) await nearbyGate;
@@ -446,6 +470,7 @@ async function main() {
         if (width === 390) await page.screenshot({ path: path.join(screenshots, 'guest-quick-match.png') });
         await page.getByRole('link', { name: '로그인하고 보기', exact: true }).click();
         await page.waitForURL(fixture.origin + QUICK_LOGIN);
+        await page.getByRole('heading', { name: '로그인', exact: true }).waitFor();
 
         const guestPass = page.getByRole('main');
         const assertNoPassMarketing = async () => {

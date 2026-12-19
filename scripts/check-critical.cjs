@@ -18,6 +18,7 @@ const unitFiles = [
   'check-open-card-one-on-one-entry.cjs',
   'check-matching-participation.cjs',
   'check-candidate-activity-balance.cjs',
+  'check-dating-1on1-recommendation-interest.cjs',
   'check-voucher-profile-ux.cjs',
   'check-onboarding-polish.cjs',
   'check-site-reliability.cjs',
@@ -223,6 +224,7 @@ if (process.argv.includes('--browser')) {
   run([path.join(__dirname, 'check-recommendation-refresh-browser.cjs'), '--new-candidates'], 10 * 60_000);
   run([path.join(__dirname, 'check-recommendation-refresh-browser.cjs'), '--profile-state'], 10 * 60_000);
   run([path.join(__dirname, 'check-recommendation-refresh-browser.cjs'), '--single-candidate'], 10 * 60_000);
+  run([path.join(__dirname, 'check-recommendation-refresh-browser.cjs'), '--preview'], 10 * 60_000);
 } else {
   const pglite = require.resolve('@electric-sql/pglite');
   for (const key of ['ACCOUNT_DELETION_PGLITE_PATH', 'PAYMENT_RECOVERY_PGLITE_PATH', 'PRIVACY_TEST_PGLITE_PATH', 'REVIEW_TEST_PGLITE_PATH', 'REFRESH_TEST_PGLITE_PATH']) env[key] = pglite;

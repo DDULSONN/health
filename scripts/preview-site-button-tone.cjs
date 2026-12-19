@@ -12,6 +12,7 @@ async function start({ port = 0, entry, adapter: customAdapter } = {}) {
         'next/link': adapter, 'next/image': adapter, 'next/navigation': adapter, '@/lib/supabase/client': adapter, '@/components/DatingAdultNotice': adapter, '@': root,
       } }, plugins: [new webpack.DefinePlugin({
         'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined',
+        'process.env.NEXT_PUBLIC_SAJU_VISIBLE': JSON.stringify(process.env.NEXT_PUBLIC_SAJU_VISIBLE || 'false'),
         'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': JSON.stringify(renderInstagramSpotlight ? '1' : '0'),
       })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: {

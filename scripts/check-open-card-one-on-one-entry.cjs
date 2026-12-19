@@ -145,6 +145,19 @@ test('canonical received rows coexist with a mutual match and outrank promotions
   assert.deepEqual(await dense.pick(), { hasIncoming: true, incomingCount: null, matchId: null, suggestion: null });
 });
 
+test('last-day count only includes distinct verified pending requests, never a timestamp or an estimated count', async () => {
+  const recent = received({ source_selected_at: new Date(now - 60_000).toISOString() });
+  const old = received({ id: uuid(120), source_selected_at: new Date(now - 86_400_000).toISOString() });
+  const future = received({ id: uuid(121), source_selected_at: new Date(now + 1).toISOString() });
+  const invalid = received({ id: uuid(122), source_selected_at: 'invalid' });
+  const result = await fixture({ rows: [recent, recent, old, future, invalid], lastActive: '2026-10-01T00:00:00Z' }).pick();
+  assert.deepEqual(result, { hasIncoming: true, incomingCount: 4, recentIncomingCount: 1, matchId: null, suggestion: null, returning: true });
+  for (const options of [{ blocked: true }, { peerAuthError: true }, { badAge: true }, { peerBanned: true }]) {
+    assert.equal((await fixture({ rows: [recent], ...options }).pick()).recentIncomingCount, undefined);
+  }
+  assert.equal((await fixture({ rows: Array.from({ length: 41 }, (_, i) => ({ ...recent, id: uuid(100 + i) })) }).pick()).recentIncomingCount, undefined);
+});
+
 test('unknown, blocked, ineligible, or wrong-account requests cannot show counts', async () => {
   for (const f of [fixture({ blocked: true, rows: [received()] }), fixture({ blockError: true, rows: [received()] }),
     fixture({ badAge: true, rows: [received()] }), fixture({ verified: false }), fixture({ banned: true })]) {

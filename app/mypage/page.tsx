@@ -59,6 +59,7 @@ import { pickLoveFortuneFaceAsset } from "@/lib/love-fortune-face-assets";
 import { PROVINCE_ORDER } from "@/lib/region-city";
 import { trackCheckoutStarted } from "@/lib/payment-analytics";
 import { observeContactRedirect } from "@/lib/contact-checkout-client";
+import { recordRequestMilestone } from "@/lib/growth-analytics";
 import type { AdminTodayPaymentData } from "@/components/admin/AdminTodayPaymentSummary";
 import type { ContactCheckoutDays } from "@/lib/admin-contact-checkout";
 import type { ContactPaymentReviewRow } from "@/lib/admin-contact-payment-review";
@@ -5541,6 +5542,7 @@ export default function MyPage() {
         );
       }
       if (action === "select_candidate") {
+        void recordRequestMilestone(matchId);
         setOneOnOneActionNotice(buildOneOnOneRequestSentMessage(myOneOnOneMatches.find((match) => match.id === matchId)?.counterparty_card?.name));
       }
       try {
@@ -5657,6 +5659,7 @@ export default function MyPage() {
         alert(body.error ?? "매칭 요청을 보내지 못했어요. 다시 시도해 주세요.");
         return;
       }
+      void recordRequestMilestone((body as { id?: unknown }).id);
       setOneOnOneActionNotice(buildOneOnOneRequestSentMessage(candidateName));
       try {
         await reloadOneOnOneAfterAction();
@@ -8593,6 +8596,8 @@ export default function MyPage() {
             <OneOnOneIncomingRequests
               key={oneOnOneReplaceViewerId}
               processingIds={processingOneOnOneMatchIds}
+              viewerId={oneOnOneReplaceViewerId}
+              sourceRegion={myOneOnOneCards.find(card => !card.archived && card.status !== "rejected")?.region}
               requests={myOneOnOneMatches.filter(isIncomingOneOnOneRequest)}
               renderRequest={(match) => {
                 const processing = processingOneOnOneMatchIds.includes(match.id);

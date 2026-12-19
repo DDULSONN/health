@@ -67,6 +67,7 @@ import { candidateHideUserIdsAt, readCandidateHides } from "@/lib/dating-candida
 import { getOneOnOneNewCandidateNotice } from "@/lib/dating-1on1-new-candidate-notice";
 import { isRecentStarterDate, selectOneOnOneStarterIds } from "@/lib/dating-1on1-starter-server";
 import { oneOnOneDisplayHints, sharedWorkoutLabel } from "@/lib/dating-1on1-priority";
+import { readDeckInterest } from "@/lib/dating-1on1-recommendation-interest";
 import { getOneOnOneCandidateAvailability } from "@/lib/dating-1on1-candidate-availability";
 import { partialRecommendationPage, type PartialRefreshChange } from "@/lib/dating-1on1-partial-refresh";
 import { preferredFitDistance, preferredFitDonors, preferredFitOverlay } from "@/lib/dating-1on1-preferred-fit";
@@ -190,7 +191,7 @@ type RecommendationExpansion = { candidateIds?: readonly string[]; winter?: { so
 // Only server code may request a plan. Public GET has no seed/preview overrides.
 // Both display and consumption use exactly the same safety filters and ranking.
 export async function loadOneOnOneRecommendations(admin: ReturnType<typeof createAdminClient>, user: { id: string },
-  refreshPlan?: { sourceCardId: string; at: string; partialRepair?: boolean; ageRange?: CandidateAgeRange }, expansion?: RecommendationExpansion,
+  refreshPlan?: { sourceCardId: string; at: string; partialRepair?: boolean; previewOnly?: boolean; ageRange?: CandidateAgeRange }, expansion?: RecommendationExpansion,
   singleRefresh?: SingleCandidateRefreshRequest, display?: "home" | "spotlight") {
   if ([refreshPlan, expansion, singleRefresh, display].filter(Boolean).length > 1) throw new Error("Conflicting recommendation actions.");
   const nowMs = refreshPlan ? Date.parse(refreshPlan.at) : singleRefresh ? Date.parse(singleRefresh.plannedAt) : Date.now();
@@ -498,6 +499,9 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
   const preferredFitAvailable = !refreshPlan?.partialRepair && !expansion && impressionResult?.available &&
     savedPageResult.available && recentPages !== undefined && singleSwaps !== null &&
     hiddenCandidates.available && !favoriteRowsRes.error && !recoveryRes.error;
+  // Missing receipts can be tolerated by legacy reads, but must never
+  // translate into a misleading stock estimate (including a false zero).
+  if (refreshPlan?.previewOnly && !preferredFitAvailable) return NextResponse.json({}, { status: 503 });
   let partialResult: ReturnType<typeof partialRecommendationPage> | undefined;
   const buildItems = (simulateRefresh = false) => mySourceCards.map((sourceCard) => {
     const handledPairIds = new Set(candidateUniverse.filter((card) => handledUserIds.has(card.user_id)).map((card) => card.id));
@@ -834,6 +838,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         preferredFitIncomplete = true;
       }
     }
+    if (refreshPlan?.previewOnly && preferredFitIncomplete) return NextResponse.json({}, { status: 503 });
     let plannedItems = refreshPlan ? buildItems(true) : [];
     const checkedCardIds = new Set<string>();
     const winterPhotoChecked = new Set<string>();
@@ -891,6 +896,10 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       return NextResponse.json({ source_card_id: item?.source_card_id ?? null,
         repeated: item?.winter_repeated === true, count: item?.expansion_candidates?.length ?? 0 });
     }
+    // Presentation-only hints for the short list, in parallel with details.
+    // Neither a refresh plan nor a quota decision depends on this optional read.
+    const deckInterest = refreshPlan || singleRefresh || expansion || !singleSwaps || !hiddenCandidates.available
+      ? {} : readDeckInterest(admin, (items[0]?.recommendations ?? []).map(c => c.user_id), nowMs).catch(() => ({}));
     if (display === "home" || display === "spotlight") {
       // No cross-member cache and no writes. Fail closed if we cannot check
       // hides, recent decisions or the current profile. Never hydrate the full
@@ -904,6 +913,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         !handledUserIds.has(card.user_id) && profiles.get(card.user_id)?.phone && notHidden(card));
       const generation = singleRefreshGenerations.get(mySourceCards[0].id);
       const { priority_candidate_ids: first } = oneOnOneDisplayHints(mySourceCards[0], deck, {
+        ...await deckInterest,
         nowMs, pageAt: pageGenerationTimes.get(mySourceCards[0].id),
         observations: impressionResult?.available ? preferredFitObservations : null, handled: handledUserIds, recentResponders,
         swappedIn: new Set(singleSwaps.filter(row => row.generation_key === generation).map(row => row.to_candidate_card_id)),
@@ -1253,6 +1263,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
       }
       return NextResponse.json({ plan });
     }
+    const interest = await deckInterest;
     return NextResponse.json({ items: items.map((item) => {
       const source = mySourceCards.find(card => card.id === item.source_card_id);
       const generationKey = singleRefreshGenerations.get(item.source_card_id);
@@ -1279,7 +1290,7 @@ export async function loadOneOnOneRecommendations(admin: ReturnType<typeof creat
         ? oneOnOneDisplayHints(source, recommendations.map(card => ({
           ...signals.get(card.id)!, age: card.age, region: card.region, workout_frequency: card.workout_frequency,
         })), {
-          nowMs, pageAt: pageGenerationTimes.get(item.source_card_id), handled: handledUserIds, swappedIn, recentResponders,
+          ...interest, nowMs, pageAt: pageGenerationTimes.get(item.source_card_id), handled: handledUserIds, swappedIn, recentResponders,
           observations: impressionResult?.available ? preferredFitObservations : null,
         }) : {};
       const newcomerNotice = source && impressionResult?.available ? getOneOnOneNewCandidateNotice({

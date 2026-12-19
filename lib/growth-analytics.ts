@@ -1,6 +1,8 @@
 // Optional client-side measurement only. Never used for eligibility, rewards or billing.
 // Fixed campaign codes avoid copying arbitrary URL parameters or personal data to events.
 export const GROWTH_CAMPAIGNS = {
+  gymtool_google: { source: "google", medium: "cpc" },
+  gymtool_instagram: { source: "instagram", medium: "paid_social" },
   ig_reel_a: { source: "instagram", medium: "organic_social" },
   ig_reel_b: { source: "instagram", medium: "organic_social" },
   ig_reel_c: { source: "instagram", medium: "organic_social" },
@@ -48,16 +50,18 @@ function campaign(value: unknown): Campaign | null {
 export function captureGrowthCampaign(search: string, now = Date.now()) {
   try {
     const params = new URLSearchParams(search);
-    const code = campaign(params.get("utm_campaign"));
+    // Classify auto-tagged visits, but never store or forward a click identifier.
+    const tagged = ["gclid", "wbraid", "gbraid"].some(key => Boolean(params.get(key)));
+    const code = tagged ? "gymtool_google" : campaign(params.get("utm_campaign"));
     if (!code) return;
     const entry = GROWTH_CAMPAIGNS[code];
-    if (params.get("utm_source") !== entry.source || params.get("utm_medium") !== entry.medium) return;
+    if (!tagged && (params.get("utm_source") !== entry.source || params.get("utm_medium") !== entry.medium)) return;
     const existing = record(read("campaign"));
     // Last tagged external entry, 30 days. A plain return visit does not reset it.
     if (existing.code !== code || !fresh(existing.at, 30 * DAY, now)) write("campaign", { code, at: now });
   } catch { /* diagnostic only */ }
 }
-function attribution() {
+export function growthAttribution() {
   const stored = record(read("campaign"));
   const code = campaign(stored.code);
   if (!code || !fresh(stored.at, 30 * DAY)) return { growth_campaign: "unattributed" };
@@ -68,7 +72,7 @@ function send(name: string, fields: Record<string, string>) {
     if (typeof window === "undefined") return false;
     const gtag = (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag;
     if (typeof gtag !== "function") return false;
-    gtag("event", name, { ...attribution(), ...fields,
+    gtag("event", name, { ...growthAttribution(), ...fields,
       // Never transmit auth callback tokens, email query strings, user/card IDs or form contents.
       page_location: window.location.origin + "/", page_referrer: "", page_title: "짐툴",
     });
@@ -136,4 +140,28 @@ export function dismissCompletionInvite() {
 }
 export function trackInviteAction(placement: InvitePlacement, action: "open" | "copy" | "share") {
   send("friend_invite_" + action, { placement });
+}
+
+// Observations, not cancellations. No order identifier, recipient or error text.
+export function recordCheckoutObservation(stage: "back_from_redirect" | "still_visible_10s") {
+  send("checkout_observation", { stage });
+}
+
+// Fire after a successful send, never on tap. Only the first-party endpoint sees the id.
+export async function recordRequestMilestone(id: unknown) {
+  try {
+    const viewer = currentUser?.id;
+    if (!viewer || typeof id !== "string" || !/^[a-f\d-]{36}$/i.test(id)) return;
+    const key = "requested-match:" + viewer;
+    if (fresh(read(key), 30 * DAY)) return;
+    const res = await fetch("/api/analytics/request-milestone", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
+      referrerPolicy: "origin", redirect: "error", signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok || res.status === 204) return;
+    const data = await res.json();
+    if (currentUser?.id !== viewer || data?.first !== true) return;
+    once(key, "first_match_request", {});
+    write(key, Date.now());
+  } catch { /* No impact on the actual match request. */ }
 }

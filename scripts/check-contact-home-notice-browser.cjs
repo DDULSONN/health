@@ -55,7 +55,7 @@ async function main() {
             incomingCount: mode === 'incoming' ? 2 : null,
             suggestion: ['nearby','profile'].includes(mode) ? mode : null };
           if (mode === 'return-reply') Object.assign(result, { returning:true, matchId:currentMatch, hasIncoming:true, hasReply:true });
-          if (mode === 'return-inbox') Object.assign(result, { returning:true, matchId:currentMatch, hasIncoming:true, incomingCount:3 });
+          if (mode === 'return-inbox') Object.assign(result, { returning:true, matchId:currentMatch, hasIncoming:true, incomingCount:3, recentIncomingCount:2 });
           if (mode === 'return-stock') Object.assign(result, { returning:true, suggestion:'nearby' });
           if (mode === 'waiting') result.suggestion='profile';
           return route.fulfill({ json: result, status: mode === 'error' ? 503 : 200 });
@@ -128,6 +128,7 @@ async function main() {
       assert.equal(await incoming.count(),0);
       await inspectHome('return-inbox',NEW_MATCH);
       await incoming.getByText(/받은 1:1 요청 3건/).waitFor();
+      await incoming.getByText('지난 24시간 동안 2건이 도착했어요.').waitFor();
       assert.equal(await notice.count(),0);
       await inspectHome('return-stock');
       await suggestion.getByText(/아직 안 본 가까운/).waitFor();

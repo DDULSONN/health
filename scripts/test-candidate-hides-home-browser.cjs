@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const assert=require('node:assert/strict'),path=require('node:path');
-module.exports=async({browser,origin,output})=>{
+module.exports=async({browser,mockPreview,origin,output})=>{
   let passed=0;
   const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
   for(const surface of ['home','mypage']) for(const width of [390,1280]) {
@@ -59,6 +59,7 @@ module.exports=async({browser,origin,output})=>{
     });
     try{
       const href=origin+(surface==='home'?'/community/dating/cards?tab=one_on_one':'/mypage?section=matching&matching=one_on_one');
+      await mockPreview(page, own.id);
       await page.goto(href);
       const article=name=>page.locator('article').filter({has:page.getByText(new RegExp(`^${name}(?: / 30세 / 서울)?$`))});
       const title=name=>surface==='home'?article(name).getByText(name,{exact:true}):page.getByText(name+' / 30세 / 서울',{exact:true});

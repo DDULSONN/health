@@ -16,6 +16,16 @@ const navigation = [
 
 const changes = {
   'app/community/dating/cards/page.tsx': [
+    ['import LovePassLink, { OpenCardPassProvider } from "@/components/dating/LovePassLink";\n', 'import LovePassLink from "@/components/dating/LovePassLink";\n'],
+    ['type MyOpenCard = {\n  id: string;\n  sex?: "male" | "female";\n', 'type MyOpenCard = {\n  id: string;\n'],
+    ['      <OpenCardPassProvider enabled={showOpenCardSection && showMemberOffers && !openCardsAudienceBlocked} viewerId={draftUserId}>\n', ''],
+    ['      </OpenCardPassProvider>\n', ''],
+    [
+      'openCardWaitDescription(pendingOpenCard.queue_position,\n' +
+      '                  pendingOpenCard.sex === "male" || pendingOpenCard.sex === "female" ? queueStats?.[pendingOpenCard.sex] : null)\n' +
+      '                  : "새로 작성하지 않고 다시 공개할 수 있어요."',
+      'openCardWaitDescription(pendingOpenCard.queue_position) : "새로 작성하지 않고 다시 공개할 수 있어요."',
+    ],
     ['import LovePassIcon from "@/components/dating/LovePassIcon";\n', ''],
     ['<LovePassIcon />패스 이용 중', '패스 이용 중'],
     ['import LovePassLink from "@/components/dating/LovePassLink";\n', ''],

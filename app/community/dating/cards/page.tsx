@@ -54,10 +54,11 @@ import { createLatestRequest } from "@/lib/latest-request";
 import { createViewerSessionRecovery, VIEWER_SESSION_ERROR } from "@/lib/viewer-session-recovery";
 import { trackCheckoutStarted } from "@/lib/payment-analytics";
 import { observeContactRedirect } from "@/lib/contact-checkout-client";
+import { recordRequestMilestone } from "@/lib/growth-analytics";
 import { readDatingJson } from "@/lib/dating-read-json";
 import { canOfferOneOnOneContact, normalizeOneOnOneMatchId, oneOnOneMatchHref } from "@/lib/dating-1on1-match-navigation";
 import DatingPlusOffers from "@/components/dating/DatingPlusOffers";
-import LovePassLink from "@/components/dating/LovePassLink";
+import LovePassLink, { OpenCardPassProvider } from "@/components/dating/LovePassLink";
 import LovePassIcon from "@/components/dating/LovePassIcon";
 import { resolveOneOnOneHomeReads } from "@/lib/dating-read-recovery";
 import AllPassProfileOfferBanner from "@/components/dating/AllPassProfileOfferBanner";
@@ -177,6 +178,7 @@ type PaidCard = {
 
 type MyOpenCard = {
   id: string;
+  sex?: "male" | "female";
   owner_user_id?: string;
   published_at?: string | null;
   expires_at?: string | null;
@@ -1697,6 +1699,25 @@ function OpenCardsContent() {
   const [openCardOneOnOneEntry, setOpenCardOneOnOneEntry] = useState<(OpenCardOneOnOneEntry & { viewerId: string }) | null>(null);
   const contactNoticeViewer = homeFeatureTab === "open_cards" && viewerSessionReady && viewerLoggedIn &&
     viewerPhoneVerified && !viewerSessionError ? draftUserId : null;
+  const [noticeVisit, setNoticeVisit] = useState(0);
+  useEffect(() => {
+    if (!contactNoticeViewer) return;
+    // A backgrounded tab can have outdated pending counts. Re-read the same
+    // lightweight, viewer-scoped endpoint on return, never poll the full inbox.
+    let lastRead = Date.now();
+    const resume = () => {
+      if (document.visibilityState !== "visible" || Date.now() - lastRead < 12_000) return;
+      lastRead = Date.now();
+      setNoticeVisit(visit => visit + 1);
+    };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) resume(); };
+    window.addEventListener("pageshow", restore);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.removeEventListener("pageshow", restore);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [contactNoticeViewer]);
   useEffect(() => {
     setContactHomeNotice(null);
     setOpenCardOneOnOneEntry(null);
@@ -1711,6 +1732,7 @@ function OpenCardsContent() {
           openCardsScopeRef.current !== `member:${contactNoticeViewer}`) return;
       const hasIncoming = body.hasIncoming === true;
       const count = body.incomingCount;
+      const recent = body.recentIncomingCount;
       let suggestion = body.suggestion === "nearby" || body.suggestion === "profile" ? body.suggestion : null;
       try {
         if (suggestion && sessionStorage.getItem(`open-card-1on1-entry:${contactNoticeViewer}:${suggestion}`)) suggestion = null;
@@ -1719,6 +1741,8 @@ function OpenCardsContent() {
         viewerId: contactNoticeViewer, hasIncoming, suggestion,
         ...(body.returning === true ? { returning: true } : {}),
         incomingCount: typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : null,
+        ...(hasIncoming && typeof count === "number" && Number.isSafeInteger(count) && typeof recent === "number" &&
+          Number.isSafeInteger(recent) && recent > 0 && recent <= count ? { recentIncomingCount: recent } : {}),
       });
       const matchId = normalizeOneOnOneMatchId(body.matchId);
       if (!matchId) return;
@@ -1728,7 +1752,7 @@ function OpenCardsContent() {
       setContactHomeNotice({ viewerId: contactNoticeViewer, matchId, hasReply: body.hasReply === true, returning: body.returning === true });
     }).catch(() => { /* This optional notice cannot hold up the home feed. */ });
     return () => controller.abort();
-  }, [contactNoticeViewer]);
+  }, [contactNoticeViewer, noticeVisit]);
   const homeFeatureTabRef = useRef(homeFeatureTab);
   useLayoutEffect(() => {
     homeFeatureTabRef.current = homeFeatureTab;
@@ -2792,6 +2816,7 @@ function OpenCardsContent() {
           );
         }
         if (action === "select_candidate") {
+          void recordRequestMilestone(matchId);
           setOneOnOneHome((prev) => prev ? { ...prev, hasSentRequest: true } : prev);
           setOneOnOneActionNotice(buildOneOnOneRequestSentMessage(oneOnOneHome?.matches.find((match) => match.id === matchId)?.counterparty_card?.name));
         }
@@ -2901,6 +2926,7 @@ function OpenCardsContent() {
           throw new Error(body.error ?? "매칭 요청을 보내지 못했어요. 다시 시도해 주세요.");
         }
         setOneOnOneHome((prev) => prev ? { ...prev, hasSentRequest: true } : prev);
+        void recordRequestMilestone((body as { id?: unknown }).id);
         setOneOnOneActionNotice(buildOneOnOneRequestSentMessage(candidateName));
         // Keep the deck mounted. Only the server-confirmed request leaves it;
         // the separate match read still owns all relationship/contact state.
@@ -3251,6 +3277,7 @@ function OpenCardsContent() {
   }
   return (
     <main className="mx-auto max-w-5xl px-3 py-4 md:px-6 md:py-7">
+      <OpenCardPassProvider enabled={showOpenCardSection && showMemberOffers && !openCardsAudienceBlocked} viewerId={draftUserId}>
       {refreshConfirmationDialog}
       {viewerLoggedIn && (homeFeatureTab === "one_on_one" || startViewer) ? <OneOnOneActionNotice message={oneOnOneActionNotice}
         matchHref={oneOnOneMutualNoticeId && oneOnOneActionNotice === ONE_ON_ONE_MUTUAL_NOTICE ? oneOnOneMatchHref(oneOnOneMutualNoticeId) : undefined}
@@ -3289,10 +3316,18 @@ function OpenCardsContent() {
       </section>
       {oneOnOneEntry?.hasIncoming && !returningWithReply ? (
         <section aria-label="받은 1:1 요청 안내" className="mb-3 flex flex-wrap items-center justify-between gap-x-3 rounded-2xl border border-rose-100 bg-rose-50/70 px-3 py-2">
-          <p className="min-w-0 py-1.5 text-sm font-semibold text-neutral-900">
-            {oneOnOneEntry.returning ? <span className="block text-xs font-medium text-rose-700">다시 오셨네요. 여기부터 확인해 보세요</span> : null}
-            받은 1:1 요청{oneOnOneEntry.incomingCount ? ` ${oneOnOneEntry.incomingCount}건` : ""}
-          </p>
+          <div className="min-w-0 flex-1 basis-36 break-keep py-1.5">
+            <p className="text-sm font-semibold text-neutral-900">
+              받은 1:1 요청{oneOnOneEntry.incomingCount ? ` ${oneOnOneEntry.incomingCount}건` : ""}
+            </p>
+            {oneOnOneEntry.recentIncomingCount ? (
+              <p className="mt-0.5 text-xs font-medium leading-5 text-rose-800">
+                지난 24시간 동안 {oneOnOneEntry.recentIncomingCount}건이 도착했어요.
+              </p>
+            ) : oneOnOneEntry.returning ? (
+              <p className="mt-0.5 text-xs leading-5 text-neutral-700">답을 기다리는 분부터 볼까요?</p>
+            ) : null}
+          </div>
           <Link href={`${ONE_ON_ONE_HOME_HREF}&focus=incoming#one-on-one-incoming`} prefetch={false}
             className="inline-flex min-h-11 items-center rounded-xl bg-white px-3 text-sm font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
             요청 보기
@@ -3397,7 +3432,9 @@ function OpenCardsContent() {
                 </span>
               </div>
               {!publicOpenCard ? <p className="mt-1 break-keep text-xs leading-5 text-neutral-600">
-                {pendingOpenCard ? openCardWaitDescription(pendingOpenCard.queue_position) : "새로 작성하지 않고 다시 공개할 수 있어요."}
+                {pendingOpenCard ? openCardWaitDescription(pendingOpenCard.queue_position,
+                  pendingOpenCard.sex === "male" || pendingOpenCard.sex === "female" ? queueStats?.[pendingOpenCard.sex] : null)
+                  : "새로 작성하지 않고 다시 공개할 수 있어요."}
               </p> : null}
             </div>
             <div className="ml-auto flex min-w-0 max-w-full flex-wrap gap-2">
@@ -4019,6 +4056,7 @@ function OpenCardsContent() {
           </div>
         </div>
       ) : null}
+      </OpenCardPassProvider>
     </main>
   );
 }

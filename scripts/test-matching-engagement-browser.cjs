@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Real home React page; every API is a fixture and external requests are blocked.
 const assert=require('node:assert/strict'),path=require('node:path');
-module.exports=async({browser,origin,output})=>{
+module.exports=async({browser,mockPreview,origin,output})=>{
   let passed=0;
   const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
   for(const width of [390,1280])for(const scenario of ['browse','favorites','onboarding','direct-new','few','empty','missing','inbox','inbox-empty']){
@@ -56,6 +56,7 @@ module.exports=async({browser,origin,output})=>{
     });
     try{
       const from=['onboarding','few','empty','missing'].includes(scenario)?'&from=onboarding':scenario.startsWith('inbox')?'&focus=incoming':'';
+      await mockPreview(page, own.id);
       await page.goto(origin+'/community/dating/cards?tab=one_on_one'+from);
       // This fixture omits root layout; supply its local sans-serif fallback.
       await page.addStyleTag({content:':root { --font-korean-sans: "Malgun Gothic"; --font-geist-sans: Arial; }'});

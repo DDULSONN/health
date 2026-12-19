@@ -53,7 +53,7 @@ test("navigation is non-blocking, only stages and order IDs are sent, no query o
     addEventListener(name,cb,options) { assert.equal(options.once,true); listeners[name]=cb; },
     removeEventListener(name) { delete listeners[name]; }, setTimeout(cb){listeners.timeout=cb;},
   };
-  const client=load("lib/contact-checkout-client.ts",{"@/lib/payment-guidance":guidance},{
+  const client=load("lib/contact-checkout-client.ts",{"@/lib/payment-guidance":guidance,"@/lib/growth-analytics":{recordCheckoutObservation:()=>{}}},{
     window,fetch(url,options){calls.push({ url,options }); throw Error("offline");}
   });
   client.observeContactRedirect(orderId);
@@ -69,8 +69,25 @@ test("navigation is non-blocking, only stages and order IDs are sent, no query o
     assert.equal(options.referrerPolicy,"origin");
     assert.equal(options.keepalive,true);
   }
-  const analytics=load("lib/payment-analytics.ts",{}, {window:{gtag(){throw Error("blocked");}}});
+  const analytics=load("lib/payment-analytics.ts",{"@/lib/growth-analytics":{growthAttribution:()=>({})}}, {window:{location:{origin:"https://example.invalid"},gtag(){throw Error("blocked");}}});
   assert.doesNotThrow(()=>analytics.trackCheckoutStarted({itemId:product,amount:18000}));
+});
+
+test("approved purchase has one safe attributed event even with storage blocked",()=>{
+  const events=[];
+  const client=load("lib/payment-analytics.ts",{"@/lib/growth-analytics":{growthAttribution:()=>({growth_source:"google"})}},{
+    window:{location:{origin:"https://example.invalid",href:"https://example.invalid/payments/success?paymentKey=secret"},
+      gtag(...args){events.push(args);},get localStorage(){throw Error("storage denied");}},
+  });
+  const purchase={orderId,itemId:product,itemName:"sensitive-name",amount:18000};
+  client.trackPurchaseCompleted({...purchase,amount:0});
+  client.trackPurchaseCompleted(purchase);
+  client.trackPurchaseCompleted(purchase);
+  assert.equal(events.length,1);
+  const [,name,body]=events[0];
+  assert.equal(name,"purchase");assert.equal(body.transaction_id,orderId);
+  assert.equal(body.value,18000);assert.equal(body.growth_source,"google");
+  assert.doesNotMatch(JSON.stringify(events),/secret|sensitive-name|paymentKey/);
 });
 
 test("server accepts only an owned, recent 1:1 order; reporter cannot grant anything", async () => {

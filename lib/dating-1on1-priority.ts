@@ -28,6 +28,8 @@ export function oneOnOneDisplayHints(source: Person, deck: readonly Person[], co
   handled: ReadonlySet<string>;
   swappedIn: ReadonlySet<string>;
   recentResponders?: ReadonlySet<string>;
+  recentViewers?: ReadonlySet<string>;
+  busyInboxes?: ReadonlySet<string>;
 }) {
   const { nowMs, observations, handled, swappedIn } = context;
   const midnight = Math.floor((nowMs + KST) / DAY) * DAY - KST;
@@ -45,8 +47,10 @@ export function oneOnOneDisplayHints(source: Person, deck: readonly Person[], co
     unique.add(card.user_id);
     const km = isCandidateInSourceAgeRange(card, source) ? preferredFitDistance(source, card, true) : null;
     const last = Date.parse(card.last_active_at ?? "");
-    const active = last <= nowMs && last >= nowMs - 7 * DAY;
-    const recent = active && last >= nowMs - DAY;
+    const viewed = context.recentViewers?.has(card.user_id) === true;
+    const busy = context.busyInboxes?.has(card.user_id) === true;
+    const active = viewed || (last <= nowMs && last >= nowMs - 7 * DAY);
+    const recent = last <= nowMs && last >= nowMs - DAY;
     const fresh = isRecentRecommendationProfile(card, nowMs);
     const handledBefore = handled.has(card.user_id);
     const unseen = observations != null && !handledBefore && !prior.has(card.user_id);
@@ -58,7 +62,7 @@ export function oneOnOneDisplayHints(source: Person, deck: readonly Person[], co
     const fixed = swapped || arrived || [card.priority_boost_expires_at, card.plus_expires_at]
       .some(expires => Date.parse(expires ?? "") > nowMs);
     const tier = km == null || handledBefore ? 2 : km <= 90 ? 0 : 1;
-    return [{ card, km, active, recent, fresh, unseen, swapped, fixed, tier,
+    return [{ card, km, active, recent, fresh, unseen, swapped, fixed, tier, viewed, busy,
       shared: !!sharedWorkoutLabel(source, card) }];
   });
   // Do not move a paid placement or manual swap, including one after the
@@ -67,19 +71,23 @@ export function oneOnOneDisplayHints(source: Person, deck: readonly Person[], co
   const pool = rows.slice(0, boundary < 0 ? undefined : boundary).filter(row => !row.fixed);
   const picked = rows.slice(0, SLOTS).map((seat, slot) => {
     if (seat.fixed) return seat;
-    // Two active fits and one discovery slot. Use real 24h/7d actions, not
-    // received requests. Preserve server order on ties and in sparse regions.
+    // Two active fits and one discovery slot. Real browsing outranks generic
+    // site visits, never a better fit tier or a comparable unseen person.
+    // Avoid saturated inboxes only when both candidates are similarly close
+    // and active. Incoming volume alone is never evidence of activity.
     const discovery = slot === 2;
     pool.sort((a, b) => {
       if (a.tier !== b.tier) return a.tier - b.tier;
       if (a.tier === 2 || a.km == null || b.km == null) return 0;
       return Number(b.unseen) - Number(a.unseen) ||
         (discovery ? Number(b.fresh) - Number(a.fresh) : 0) ||
+        Number(b.viewed) - Number(a.viewed) ||
         Number(b.active) - Number(a.active) ||
         (slot === 1 && context.recentResponders && a.active && b.active
           ? Number(context.recentResponders.has(b.card.user_id)) - Number(context.recentResponders.has(a.card.user_id)) : 0) ||
         Number(b.recent) - Number(a.recent) ||
         Math.floor(a.km / 20) - Math.floor(b.km / 20) ||
+        (a.active && b.active ? Number(a.busy) - Number(b.busy) : 0) ||
         Number(b.shared) - Number(a.shared) || a.km - b.km;
     });
     return pool.shift()!;

@@ -9,6 +9,20 @@ import { createAdminClient } from "@/lib/supabase/server";
 const headers = { "Cache-Control": "private, no-store", Vary: "Cookie, Authorization" };
 function json(body: object, status = 200) { return NextResponse.json(body, { status, headers }); }
 
+// Count only the viewer's regular open-card submissions, never paid-card
+// applications or presumed credit purchases. This optional read may fail.
+async function recentApplications(admin: ReturnType<typeof createAdminClient>, userId: string) {
+  const now = Date.now();
+  const { count, error } = await admin.from("dating_card_applications")
+    .select("id", { head: true, count: "exact" })
+    .eq("applicant_user_id", userId)
+    .in("status", ["submitted", "accepted", "rejected"])
+    .gte("created_at", new Date(now - 30 * 86_400_000).toISOString())
+    .lt("created_at", new Date(now).toISOString())
+    .abortSignal(AbortSignal.timeout(1200));
+  return !error && count != null && Number.isSafeInteger(count) && count > 0 ? count : null;
+}
+
 async function loadNearbyCards(
   req: Request,
   admin: ReturnType<typeof createAdminClient>,
@@ -55,14 +69,17 @@ export async function GET(req: Request) {
     ]);
     const saleAvailable = !sale.error && sale.data === true;
     const showBenefits = searchParams.get("benefits") === "1" && pass && viewer.verified;
-    const [eligibility, nearby, likes] = await Promise.all([
+    const [eligibility, nearby, likes, recentCount] = await Promise.all([
       saleAvailable && !pass ? admin.rpc("get_dating_love_pass_purchase_eligible", { p_user_id: user.id }) : null,
       searchParams.get("cards") === "1" && pass ? loadNearbyCards(req, admin, user.id, pass, viewer) : null,
       showBenefits ? getLovePassSwipeStatus(admin, user.id).catch(() => null) : null,
+      searchParams.get("benefits") === "1" && saleAvailable && !pass && viewer.verified && viewer.ownCard
+        ? recentApplications(admin, user.id).catch(() => null) : null,
     ]);
     const canPublish = Boolean(pass && pass.publicationsRemaining > 0 && (!pass.nextPublicationAt || Date.parse(pass.nextPublicationAt) <= Date.now()));
     return json({ loggedIn: true, saleAvailable, purchaseEligible: eligibility?.data === true && !eligibility.error, canPublish,
       verified: viewer.verified, pass, ownCard: viewer.verified ? viewer.ownCard : null, items: nearby?.items ?? [], itemsError: nearby?.error,
+      ...(recentCount && eligibility?.data === true && !eligibility.error ? { recentApplications: recentCount } : {}),
       ...(showBenefits ? { likesRemaining: likes?.remaining ?? null } : {}) });
   } catch {
     return json({ error: nearbyOnly

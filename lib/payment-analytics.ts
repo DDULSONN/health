@@ -1,3 +1,5 @@
+import { growthAttribution } from "@/lib/growth-analytics";
+
 type AnalyticsItem = {
   itemId: string;
   itemName?: string | null;
@@ -14,7 +16,10 @@ function sendEvent(eventName: string, params: Record<string, unknown>) {
   const gtag = (window as GtagWindow).gtag;
   if (typeof gtag !== "function") return false;
   try {
-    gtag("event", eventName, params);
+    gtag("event", eventName, {
+      ...growthAttribution(), ...params,
+      page_location: window.location.origin + "/", page_referrer: "", page_title: "짐툴",
+    });
     return true;
   } catch {
     // Third-party analytics (including a blocked script stub) cannot stop navigation.
@@ -114,9 +119,11 @@ export function trackPaidOfferSelected(item: AnalyticsItem) {
   });
 }
 
+const reported = new Set<string>();
 export function trackPurchaseCompleted(item: AnalyticsItem & { orderId: string }) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !item.orderId || !Number.isSafeInteger(item.amount) || item.amount <= 0) return;
   const storageKey = `gymtools-ga-purchase:${item.orderId}`;
+  if (reported.has(storageKey)) return;
   try {
     if (window.localStorage.getItem(storageKey) === "1") return;
   } catch {
@@ -130,7 +137,7 @@ export function trackPurchaseCompleted(item: AnalyticsItem & { orderId: string }
     items: [
       {
         item_id: item.itemId,
-        item_name: item.itemName ?? item.itemId,
+        item_name: item.itemId,
         price: item.amount,
         quantity: 1,
       },
@@ -138,6 +145,7 @@ export function trackPurchaseCompleted(item: AnalyticsItem & { orderId: string }
   });
 
   if (sent) {
+    reported.add(storageKey);
     try {
       window.localStorage.setItem(storageKey, "1");
     } catch {

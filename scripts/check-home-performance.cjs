@@ -270,7 +270,8 @@ const movedFunctions = {
   // Verified first three, filter-aware refresh, and stable inbox during a response.
   // Home preview scrolls to a candidate only after the regular authorized list is ready.
   // Inbox-first, daily shortcuts and confirmed-request continuation are exercised in --engagement.
-  OneOnOneHomePanel: '21a0af96d097a5369c8d9f54125998b632a837458d8c90f30713ecead69ce4d9',
+  // First-browse next card, post-send prompt, and viewer-scoped inbox sort.
+  OneOnOneHomePanel: 'ebaac7d1ae42af70e0024841bf15afd6bbe538d2395c2d46ac185e4b92f82e4f',
   // Only the two photo triggers changed; the browser suite checks Back, focus, URL and scroll.
   OneOnOneCandidateCard: '4eb40f324029d159fa555224109d714fcbbc05dd6c1ee51747de5842ab3e73f6',
   OneOnOneMatchActions: '3e03f1a2e76d0b9c75f95cd9c2552e78f8d7ce4523436fcab946007dbf5b2c5d',
@@ -333,6 +334,7 @@ function withoutPrimaryRefreshPlacement(source) {
     const canRefresh = Boolean(sourceCardId && group.can_refresh);
     return <OneOnOneRefreshControl usage={group} busy={refreshing} blocked={!ageValid || !canRefresh || replacing || favoriteBusyKeys.length > 0 || processingAutoKeys.length > 0}
       onCheckUsage={onReload}
+      range={refreshAgeRange} resetAge={() => setCandidateView({ key: viewKey, options: { ...viewOptions, minAge: "", maxAge: "" } })}
       plusOffer={{ cardId: sourceCardId, active: plusActive }}
       notice={refreshNotice?.sourceCardId === sourceCardId ? refreshNotice : null}
       onRequest={() => onRefreshRecommendations(sourceCardId, refreshAgeRange)} />;

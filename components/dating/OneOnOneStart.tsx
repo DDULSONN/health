@@ -64,6 +64,7 @@ export default function OneOnOneStart({ viewer, active, reuse, draft, busy, onOp
   const [failed, setFailed] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [selection, setSelection] = useState<string | null>(null);
+  const [firstSent, setFirstSent] = useState(false);
   const dismissKey = `dating:welcome-back:v1:${viewer}`;
 
   useEffect(() => {
@@ -145,9 +146,10 @@ export default function OneOnOneStart({ viewer, active, reuse, draft, busy, onOp
     ) : <OneOnOneSpotlightDeck items={result.items}
       initialSelection={selection} onSelectionChange={setSelection}
       title={welcome ? "오랜만이에요" : first ? "첫 1:1 추천" : "오늘의 1:1 추천"}
-      subtitle={welcome ? "최근 30일간 보지 않은 1:1 후보예요." : undefined}
+      subtitle={firstSent ? "첫 요청을 보냈어요. 다른 분도 살펴보세요." : welcome ? "최근 30일간 보지 않은 1:1 후보예요." : first ? "서로 수락한 뒤 연락처를 교환할 수 있어요." : undefined}
       busy={busy} onDismiss={() => dismiss(true)} onShowAll={() => onOpen(null)} onShowProfile={item => onOpen(item.id)}
       onRequest={(item, sent) => onSend(item, () => {
+        setFirstSent(first);
         setResult(prev => prev && ({ ...prev, hasSentRequest: true, items: prev.items.filter(card => card.id !== item.id) }));
         sent();
       }, () => { setResult(null); setRetry(n => n + 1); })} />}

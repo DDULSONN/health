@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { buildOneOnOneRefreshConfirmation, getOneOnOneRefreshCopy, ONE_ON_ONE_REFRESH_POLICY_COPY, ONE_ON_ONE_WIDER_REGION_COPY, ONE_ON_ONE_UNUSED_REFRESH_COPY, shouldShowOneOnOneRefreshReminder, type OneOnOneRefreshUsage } from "@/lib/dating-1on1-refresh-copy";
 import DatingPlusOffers from "@/components/dating/DatingPlusOffers";
+import RefreshCandidateEstimate from "./RefreshCandidateEstimate";
+import type { CandidateAgeRange } from "@/lib/dating-1on1-candidate-view";
 import { getOneOnOneNewCandidateCopy, shouldOfferOneOnOnePlus } from "@/lib/dating-1on1-refresh-copy";
 
 export type OneOnOneRefreshNotice = { sourceCardId: string; kind: "success" | "error"; message: string };
@@ -60,7 +62,9 @@ export function useOneOnOneRefreshConfirmation() {
   return { confirmOneOnOneRefresh, refreshConfirmationDialog };
 }
 
-export default function OneOnOneRefreshControl({ usage, busy, blocked = false, notice, onRequest, onCheckUsage, plusOffer }: {
+export default function OneOnOneRefreshControl({ usage, busy, blocked = false, notice, onRequest, onCheckUsage, plusOffer, range, resetAge }: {
+  range?: CandidateAgeRange;
+  resetAge?: () => void;
   usage?: OneOnOneRefreshUsage | null;
   busy: boolean;
   blocked?: boolean;
@@ -76,6 +80,9 @@ export default function OneOnOneRefreshControl({ usage, busy, blocked = false, n
   const remaining = copy.reportedRemaining;
   const buttonDisabled = !ready || busy || blocked;
   return <div className="mt-3 space-y-2">
+    {!buttonDisabled && usage?.source_card_id && !notice && <RefreshCandidateEstimate
+      key={JSON.stringify([usage.source_card_id, range, usage.refresh_used_at])}
+      source={usage.source_card_id} range={range} resetAge={resetAge} />}
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <button type="button" aria-label={busy ? "새로고침 중..." : copy.button}
         disabled={buttonDisabled} onClick={onRequest}

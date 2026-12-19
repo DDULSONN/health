@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { prepareInbox, readInboxReview, saveInboxReview } from "@/lib/dating-1on1-inbox-review";
 
 type IncomingRequest = {
   id: string;
@@ -19,16 +20,24 @@ function focusSection(section: HTMLElement | null) {
 }
 
 export default function OneOnOneIncomingRequests<T extends IncomingRequest>({
-  requests, processingIds = [], renderRequest,
+  requests, processingIds = [], renderRequest, viewerId, sourceRegion,
 }: {
   requests: readonly T[];
   processingIds?: readonly string[];
+  viewerId?: string | null;
+  sourceRegion?: string | null;
   renderRequest: (request: T) => ReactNode;
 }) {
   const [expanded, setExpanded] = useState(true);
   const [visibleCount, setVisibleCount] = useState(3);
-  const [later, setLater] = useState(() => new Set<string>());
-  const [selection, setSelection] = useState<{ id?: string; index: number }>({ id: requests[0]?.id, index: 0 });
+  // Both parents key this component by viewer, including on account switch.
+  const [initial] = useState(() => readInboxReview(viewerId));
+  const [seen, setSeen] = useState(initial.seen);
+  const [reviewOrder, setReviewOrder] = useState(initial.seen);
+  const [later, setLater] = useState(initial.later);
+  const [nearby, setNearby] = useState(false);
+  const { byReview, byDistance } = useMemo(() => prepareInbox(requests, reviewOrder, sourceRegion),
+    [requests, reviewOrder, sourceRegion]);
   const listId = useId();
   const detailId = useId();
   const activeTile = useRef<HTMLButtonElement>(null);
@@ -40,14 +49,44 @@ export default function OneOnOneIncomingRequests<T extends IncomingRequest>({
   // including when a response fails or the server reorders pending requests.
   const pending: T[] = [];
   const deferred: T[] = [];
-  for (const request of requests) {
+  for (const request of nearby && byDistance ? byDistance : byReview) {
     if (later.has(request.id)) deferred.push(request);
     else pending.push(request);
   }
   const ordered = [...pending, ...deferred];
+  const [selection, setSelection] = useState<{ id?: string; index: number }>({ id: pending[0]?.id, index: 0 });
   const current = ordered.find(request => request.id === selection.id) ?? pending.at(selection.index) ?? pending.at(0);
   const index = current ? ordered.indexOf(current) : 0;
   const processing = Boolean(current && processingIds.includes(current.id));
+  const readableId = current?.counterparty_card ? current.id : null;
+  const unreviewed = pending.filter(row => row.counterparty_card && !seen.has(row.id) && row.id !== current?.id);
+  useEffect(() => {
+    if (seen !== initial.seen || later !== initial.later) saveInboxReview(viewerId, seen, later);
+  }, [initial, viewerId, seen, later]);
+  useEffect(() => {
+    const node = detail.current;
+    if (!expanded || !node || !readableId || seen.has(readableId) || !("IntersectionObserver" in window)) return;
+    let timer: number | undefined;
+    let visible = false;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (!visible || document.visibilityState !== "visible") return;
+      timer = window.setTimeout(() => {
+        setSeen(previous => new Set(previous).add(readableId));
+      }, 800);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRect.height >= 80;
+      schedule();
+    }, { rootMargin: "-72px 0px", threshold: [0, .15, .3, .5, 1] });
+    observer.observe(node);
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [expanded, readableId, seen]);
   // Follow a surviving ID through a refresh. If it leaves the list, keep
   // its position for the next pending request, then wrap to the beginning.
   if (selection.id !== current?.id || selection.index !== index) {
@@ -77,6 +116,18 @@ export default function OneOnOneIncomingRequests<T extends IncomingRequest>({
     setSelection({ id: next?.id, index: 0 });
   }
 
+  function changeOrder(value: boolean) {
+    if (processing) return;
+    // Move read requests only on an explicit re-sort, not while reviewing a profile.
+    const snapshot = prepareInbox(requests, seen, sourceRegion);
+    const rows = value && snapshot.byDistance ? snapshot.byDistance : snapshot.byReview;
+    const first = rows.find(item => !later.has(item.id));
+    setReviewOrder(seen);
+    setNearby(value);
+    setVisibleCount(3);
+    setSelection({ id: first?.id, index: 0 });
+  }
+
   return (
     <section aria-label="받은 1:1 매칭 요청" className="mb-3 border-y border-neutral-200 bg-white">
       <button
@@ -88,8 +139,8 @@ export default function OneOnOneIncomingRequests<T extends IncomingRequest>({
       >
         <span className="min-w-0 text-sm font-semibold text-neutral-900">
           나에게 온 요청 <span className="text-[#f0003d]">{requests.length}건</span>
-          {requests[0].counterparty_card?.name?.trim() ? <span className="mt-0.5 block break-words text-xs font-normal leading-5 text-neutral-600">
-            {requests[0].counterparty_card.name.trim()}{requests.length > 1 ? `님 외 ${requests.length - 1}명의 요청이 있어요.` : "님이 요청을 보냈어요."}
+          {ordered[0].counterparty_card?.name?.trim() ? <span className="mt-0.5 block break-words text-xs font-normal leading-5 text-neutral-600">
+            {ordered[0].counterparty_card.name.trim()}{requests.length > 1 ? `님 외 ${requests.length - 1}명의 요청이 있어요.` : "님이 요청을 보냈어요."}
           </span> : null}
         </span>
         <span className="shrink-0 text-xs font-medium text-rose-700">{expanded ? "접기" : "프로필 보기"} <span aria-hidden="true">{expanded ? "⌃" : "›"}</span></span>
@@ -97,6 +148,17 @@ export default function OneOnOneIncomingRequests<T extends IncomingRequest>({
       <div id={listId} hidden={!expanded}>
         {expanded ? (
           <div className="space-y-2 pb-3 pt-1">
+            {byDistance && pending.length > 1 ? (
+              <div className="flex gap-1 rounded-xl bg-neutral-100 p-1" role="group" aria-label="요청 순서">
+                {([false, true] as const).map(local => (
+                  <button key={String(local)} type="button" disabled={processing} aria-pressed={nearby === local}
+                    onClick={() => changeOrder(local)}
+                    className="min-h-11 flex-1 rounded-lg text-xs font-semibold text-neutral-600 aria-pressed:bg-white aria-pressed:text-neutral-950 aria-pressed:shadow-sm disabled:opacity-50">
+                    {local ? "가까운 지역순" : "안 본 요청 먼저"}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className={requests.length === 1 ? "" : "grid grid-cols-3 gap-2"}>
               {ordered.slice(0, count).map((request, position) => {
                 const card = request.counterparty_card;
@@ -121,7 +183,7 @@ export default function OneOnOneIncomingRequests<T extends IncomingRequest>({
                       <span className="line-clamp-2 text-sm font-semibold text-neutral-900">{card?.name?.trim() || "받은 요청"}</span>
                       <span className="line-clamp-2">{[card?.age ? `${card.age}세` : null, card?.region].filter(Boolean).join(" · ")}</span>
                       <span className="line-clamp-2">{card?.job}</span>
-                      <span className="mt-auto font-semibold text-rose-700">{later.has(request.id) ? "다시 보기" : "상세 보기"}</span>
+                      <span className="mt-auto font-semibold text-rose-700">{later.has(request.id) ? "나중에 보기" : active ? "선택됨" : seen.has(request.id) ? "다시 보기" : "상세 보기"}</span>
                     </span>
                   </button>
                 );
@@ -164,8 +226,14 @@ export default function OneOnOneIncomingRequests<T extends IncomingRequest>({
                   <div className="mt-1 flex items-center justify-between text-xs font-medium text-neutral-700">
                     <button type="button" disabled={processing} onClick={() => focusSection(activeTile.current)}
                       className="min-h-[44px] px-2 disabled:opacity-50">목록으로</button>
+                    {unreviewed.length > 0 && requests.length > 2 ? (
+                      <button type="button" disabled={processing} onClick={() => review(ordered.indexOf(unreviewed[0]))}
+                        title="이 탭에서 아직 열어보지 않은 요청" className="min-h-11 rounded-lg px-2 font-semibold text-rose-700 disabled:opacity-50">
+                        안 본 요청 보기
+                      </button>
+                    ) : null}
                     <button type="button" disabled={processing} onClick={() => defer(current)}
-                      className="min-h-[44px] rounded-lg border border-neutral-200 px-4 hover:bg-neutral-50 disabled:opacity-50">나중에</button>
+                      className="min-h-[44px] rounded-lg border border-neutral-200 px-3 hover:bg-neutral-50 disabled:opacity-50">나중에</button>
                   </div>
                 </div>
               ) : (

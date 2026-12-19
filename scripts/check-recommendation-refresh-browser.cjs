@@ -10,6 +10,7 @@ const root = path.resolve(__dirname, '..');
 const { chromium } = require('./test-browser-runtime.cjs');
 async function main() {
   const ageOnly = process.argv.includes('--age-range');
+  const previewOnly = process.argv.includes('--preview');
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gymtools-refresh-browser-'));
   const adapter = path.join(__dirname, 'fixtures/recommendation-refresh-adapters.tsx');
   await new Promise((resolve, reject) => {
@@ -21,7 +22,8 @@ async function main() {
         'next/link': adapter, 'next/image': adapter, 'next/navigation': adapter,
         '@/lib/supabase/client': adapter, '@/components/DatingAdultNotice': adapter, '@': root,
       } },
-      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"' })],
+      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined',
+        'process.env.NEXT_PUBLIC_SAJU_VISIBLE': '"false"', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"' })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: { loader: path.join(__dirname, 'fixtures/mypage-navigation-loader.cjs'), options: { renderAdminCounts: process.argv.includes('--admin-counts') } } }] },
     });
     compiler.run((error, stats) => {
@@ -42,18 +44,37 @@ async function main() {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
+  const previewUrl = origin + '/api/dating/1on1/recommendations/refresh/preview';
+  // This one POST only simulates a refresh. All actual mutation routes still
+  // go through the original strict context handlers below and in subtests.
+  const mockPreview = (page, source, respond) => page.route(previewUrl, async route => {
+    const req = route.request();
+    assert.equal(req.method(), 'POST');
+    assert.equal(req.url(), previewUrl);
+    const payload = req.postDataJSON();
+    const expected = { source_card_id: typeof source === 'function' ? source() : source };
+    if (Object.hasOwn(payload, 'age_range')) {
+      const { min, max } = payload.age_range;
+      for (const n of [min, max]) assert.ok(n === null || (Number.isInteger(n) && n >= 19 && n <= 120));
+      assert.ok(min !== null || max !== null);
+      assert.ok(min === null || max === null || min <= max);
+      expected.age_range = { min, max };
+    }
+    assert.deepEqual(payload, expected);
+    return respond ? respond(route, payload) : route.fulfill({ status: 503, json: {} });
+  });
   let browser, passed = 0;
   try {
     browser = await chromium.launch({ channel: 'msedge', headless: true });
     if (ageOnly || process.argv.includes('--single-candidate')) {
-      passed = await require('./test-single-candidate-refresh-browser.cjs')({ browser, origin, output, ageOnly });
+      passed = await require('./test-single-candidate-refresh-browser.cjs')({ browser, origin, output, mockPreview, ageOnly });
     }
     if (process.argv.includes('--single-candidate')) {
       console.log(JSON.stringify({ passed, output, productionRequests: 0 }));
       return;
     }
     if (process.argv.includes('--participation')) {
-      passed = await require('./test-matching-participation-browser.cjs')({ browser, origin, output });
+      passed = await require('./test-matching-participation-browser.cjs')({ browser, origin, output, mockPreview });
       console.log(JSON.stringify({ passed, output }));
       return;
     }
@@ -61,25 +82,25 @@ async function main() {
       passed = await require('./test-profile-state-browser.cjs')({ browser, origin, output });
     }
     if (process.argv.includes('--engagement')) {
-      passed = await require('./test-matching-engagement-browser.cjs')({ browser, origin, output });
+      passed = await require('./test-matching-engagement-browser.cjs')({ browser, origin, output, mockPreview });
     }
     if (process.argv.includes('--hides')) {
-      passed = await require('./test-candidate-hides-home-browser.cjs')({ browser, origin, output });
+      passed = await require('./test-candidate-hides-home-browser.cjs')({ browser, origin, output, mockPreview });
     }
     if (process.argv.includes('--availability')) {
-      passed = await require('./test-candidate-availability-browser.cjs')({ browser, origin, output });
+      passed = await require('./test-candidate-availability-browser.cjs')({ browser, origin, output, mockPreview });
     }
     if (process.argv.includes('--expansion')) {
-      passed = await require('./test-expansion-browser.cjs')({ browser, origin, output });
+      passed = await require('./test-expansion-browser.cjs')({ browser, origin, output, mockPreview });
     }
     if (process.argv.includes('--impressions')) {
-      passed = await require('./test-impressions-browser.cjs')({ browser, origin, output });
+      passed = await require('./test-impressions-browser.cjs')({ browser, origin, output, mockPreview });
     }
     if (process.argv.includes('--region-notice')) {
-      passed = await require('./test-recommendation-region-notice-browser.cjs')({ browser, origin, output });
+      passed = await require('./test-recommendation-region-notice-browser.cjs')({ browser, origin, output, mockPreview });
     }
     if (process.argv.includes('--new-candidates')) {
-      passed = await require('./test-recommendation-new-candidates-browser.cjs')({ browser, origin, output });
+      passed = await require('./test-recommendation-new-candidates-browser.cjs')({ browser, origin, output, mockPreview });
     }
     if (process.argv.includes('--admin-counts')) {
       passed = await require('./test-admin-active-counts-browser.cjs')({ browser, origin, output });
@@ -87,7 +108,7 @@ async function main() {
     for (const surface of process.argv.includes('--profile-state') || process.argv.includes('--engagement') || process.argv.includes('--hides') || process.argv.includes('--availability') || process.argv.includes('--expansion') || process.argv.includes('--impressions') || process.argv.includes('--region-notice') || process.argv.includes('--new-candidates') || process.argv.includes('--admin-counts') ? [] : ['home', 'mypage']) for (const width of [360, 1280]) {
       for (const scenario of ['success', 'quota-stale', 'repeat-rotation', 'sequence-rotation', 'no-change', 'no-change-age', 'no-change-read-failure', 'read-failure', 'bad-read', 'lost-post', 'timeout-post', 'timeout-read', 'timeout-core-read', 'slow-post', 'cancel', 'escape', 'non-plus', 'legacy-plus', 'compensation', 'no-change-compensation']) {
         const filtered = scenario === 'no-change-age';
-        if ((filtered && surface !== 'home') || (ageOnly && !filtered)) continue;
+        if ((filtered && surface !== 'home') || ((ageOnly || previewOnly) && !filtered)) continue;
         if (scenario === 'timeout-core-read' && surface !== 'home') continue;
         const noChange = scenario.startsWith('no-change');
         const repeatRotation = scenario === 'repeat-rotation' || scenario === 'sequence-rotation';
@@ -164,6 +185,13 @@ async function main() {
           await route.fulfill({ json: body });
         });
         const url = origin + (surface === 'home' ? '/community/dating/cards?tab=one_on_one' : '/mypage?section=matching&matching=one_on_one');
+        await mockPreview(page, profile.id, filtered ? (route, { age_range: range }) => {
+          if (!range) return route.fulfill({ json: { source_card_id: profile.id, fresh_count: 7, rotated_count: 0 } });
+          assert.equal(range.min, 28);
+          if (range.max === null) return route.fulfill({ status: 503, json: {} });
+          assert.equal(range.max, 29);
+          return route.fulfill({ json: { source_card_id: profile.id, fresh_count: 0, rotated_count: 1 } });
+        } : undefined);
         await page.goto(url);
         const refresh = page.getByRole('button', { name: /다른 사람 더 보기 · 2회 남음/ }).first();
         try {
@@ -212,14 +240,31 @@ async function main() {
             await page.screenshot({ path: path.join(output, surface + '-mobile-before.png') });
           }
           if (filtered) {
+            const previous = page.getByText('새 후보 7명', { exact: true });
+            const noFresh = page.getByText(/에 새로 보여드릴 후보가 없어요/);
+            await refresh.scrollIntoViewIfNeeded();
+            await previous.waitFor();
             await page.getByText('후보 보기 조건', { exact: true }).click();
+            const error = page.waitForResponse(res => res.url() === previewUrl && res.status() === 503);
             await page.getByRole('spinbutton', { name: '최소 나이' }).fill('28');
+            assert.equal(await previous.count(), 0, 'filter changes immediately clear the stale unfiltered estimate');
+            await refresh.scrollIntoViewIfNeeded();
+            await (await error).finished();
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            assert.equal(await previous.count(), 0);
+            assert.equal(await noFresh.count(), 0, 'an unavailable preview is not a zero estimate');
+            assert.equal(await refresh.isEnabled(), true, 'a failed preview does not block refresh');
             const max = page.getByRole('spinbutton', { name: '최대 나이' });
             await max.fill('27');
             assert.equal(await max.getAttribute('aria-invalid'), 'true');
             assert.equal(await refresh.isDisabled(), true, 'invalid range cannot trigger an unrestricted refresh');
             await max.fill('29');
             assert.equal(await refresh.isEnabled(), true);
+            await refresh.scrollIntoViewIfNeeded();
+            await noFresh.waitFor();
+            await page.getByRole('button', { name: '나이 필터 해제', exact: true }).waitFor();
+            assert.equal(await previous.count(), 0);
+            assert.equal(posts, 0, 'preview and filter changes never consume a refresh');
             await page.getByText('받은 후보 2명 중 1명 표시 · 새로고침에도 이 나이대를 적용해요.', { exact: true }).waitFor();
             assert.equal(await page.getByText('범위 밖 후보', { exact: true }).count(), 0);
           }

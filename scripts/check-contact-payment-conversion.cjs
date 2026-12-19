@@ -74,7 +74,7 @@ test('full and compact offers associate the visible price below the button for s
     const html = offer({ compact });
     const descriptionId = html.match(/<button[^>]*aria-describedby="([^"]+)"/)?.[1];
     assert.ok(descriptionId);
-    assert.ok(html.includes(`<p id="${descriptionId}" class="font-semibold text-neutral-800">18,000원</p>`));
+    assert.ok(html.includes(`<p id="${descriptionId}" class="text-sm font-bold tabular-nums text-neutral-900">18,000원</p>`));
     assert.ok(html.indexOf('18,000원') < html.indexOf('<details'));
   }
   const html = renderToStaticMarkup(React.createElement(React.Fragment, null,

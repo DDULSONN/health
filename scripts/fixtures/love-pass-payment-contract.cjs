@@ -198,7 +198,7 @@ function withoutSingleCandidateMypageChanges(source) {
   const changes = [
     // Review only the account key and existing in-flight IDs, not the request
     // filter, its actions, or any payment/reveal markup.
-    ['            <OneOnOneIncomingRequests\n              key={oneOnOneReplaceViewerId}\n              processingIds={processingOneOnOneMatchIds}\n',
+    ['            <OneOnOneIncomingRequests\n              key={oneOnOneReplaceViewerId}\n              processingIds={processingOneOnOneMatchIds}\n              viewerId={oneOnOneReplaceViewerId}\n              sourceRegion={myOneOnOneCards.find(card => !card.archived && card.status !== "rejected")?.region}\n',
       '            <OneOnOneIncomingRequests\n'],
     ['import OneOnOneCandidateReplaceButton from "@/components/dating/OneOnOneCandidateReplaceButton";\n', ''],
     ['import OneOnOneCandidateAvailabilityNotice, { firstWaitingSingleCandidateGroup } from "@/components/dating/OneOnOneCandidateAvailabilityNotice";\n', ''],
