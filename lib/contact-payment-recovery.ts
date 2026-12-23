@@ -9,6 +9,17 @@ import { readContactIntroOffer } from "@/lib/contact-intro-offer-server";
 import { getTossPaymentByOrderId } from "@/lib/toss-payments";
 import { parsePayerContact, type PayerContactChoice } from "@/lib/dating-private-contact";
 
+// A failed confirmation may leave a claim in the local ledger. Only a
+// terminal provider result permits a fresh checkout for that claimed order.
+export async function contactConfirmationEnded(orderId: string, amount: number): Promise<boolean> {
+  try {
+    const payment = await getTossPaymentByOrderId(orderId);
+    return payment?.orderId === orderId && payment.totalAmount === amount &&
+      (payment.status === "EXPIRED" || payment.status === "ABORTED") && payment.approvedAt == null &&
+      (payment.cancels == null || (Array.isArray(payment.cancels) && payment.cancels.length === 0));
+  } catch { return false; }
+}
+
 export type ContactPaymentRecovery = {
   matchId: string;
   name: string;
@@ -104,6 +115,11 @@ export async function getContactPaymentRecovery(admin: SupabaseClient, userId: s
     } else if (!["ABORTED", "EXPIRED"].includes(payment.status ?? "")) {
       return { view, checkoutUrl: null };
     }
+  }
+  // A retired checkout's stale fail URL must not create a replacement. Check
+  // provider approvals first so a historical DONE still takes precedence.
+  if (order.status === "canceled" || relevant.some(row => row.toss_order_id === orderId && row.status === "canceled")) {
+    return { view, checkoutUrl: null };
   }
   view.state = pending ? "pending" : "retry";
   return { view, checkoutUrl: pending ? null : checkoutUrl };

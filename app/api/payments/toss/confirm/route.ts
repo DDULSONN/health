@@ -1006,6 +1006,31 @@ export async function POST(req: Request) {
       const latest = orders.data?.find(row => row.id === order.id);
       if (latest?.status === "paid") return await alreadyPaid();
       if (!current.data || latest?.status !== "ready" || orders.data?.length !== 1) return unavailable();
+
+      // The read above cannot serialize an external charge with a voucher switch.
+      // Both contend on this READY row: once claimed, it must stay protected even
+      // on timeout. A retry of this same order can still recover a provider DONE.
+      const startedAt = order.product_meta?.contactConfirmStartedAt;
+      if (startedAt != null && (typeof startedAt !== "string" || !Number.isFinite(Date.parse(startedAt)))) return unavailable();
+      const now = new Date().toISOString();
+      const claim = admin.from("toss_test_payment_orders")
+        .update({ product_meta: { ...order.product_meta, contactConfirmStartedAt: startedAt ?? now }, updated_at: now })
+        .eq("id", order.id).eq("user_id", user.id).eq("toss_order_id", orderId)
+        .eq("product_type", order.product_type).eq("product_ref_id", matchId)
+        .eq("amount", amount).eq("status", "ready")
+        .is("payment_key", null).is("approved_at", null).is("canceled_at", null);
+      const claimed = await (startedAt == null
+        ? claim.is("product_meta->>contactConfirmStartedAt", null)
+        : claim.eq("product_meta->>contactConfirmStartedAt", startedAt))
+        .select("id").maybeSingle();
+      if (claimed.error) throw claimed.error;
+      if (!claimed.data) {
+        const currentOrder = await admin.from("toss_test_payment_orders").select("status")
+          .eq("id", order.id).eq("user_id", user.id).eq("toss_order_id", orderId).maybeSingle();
+        if (currentOrder.error) throw currentOrder.error;
+        if (currentOrder.data?.status === "paid") return await alreadyPaid();
+        return unavailable();
+      }
     }
     const recoveredOfferPayment = order.product_type === "dating_all_pass_30d" && (order.product_meta?.profileAllPassOfferKey || order.amount === ALL_PASS_PROFILE_DISCOUNT_PRICE)
       ? await checkAllPassProfileOfferPayment(admin, order, paymentKey) : null;

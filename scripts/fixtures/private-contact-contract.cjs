@@ -4,6 +4,18 @@ const reviewed=require('./private-contact-reviewed-additions.json');
 function withoutPrivateAdditions(source,file){
   source=source.replace(/\r\n/g,'\n');
   if(file.endsWith('/toss/create/route.ts'))source=require('./love-pass-payment-contract.cjs').withoutLovePassPaymentAdditions(source,'create');
+  if(file==='lib/contact-payment-recovery.ts'){
+    // Pin the approval fence independently of the reviewed private flow.
+    for(const [start,end,digest] of [
+      ['// A failed confirmation','export type ContactPaymentRecovery','139203cbeb3c1b40e032b6f065a163b27cc2a1ed2044ecd2929977b0c7b0dbfa'],
+      ['  // A retired checkout','  view.state = pending','393bae96164d6c01e708d578d2b64558101780a3ecbf6f67bb479ac48b4cbb0b'],
+    ]){
+      const i=source.indexOf(start),j=source.indexOf(end,i);
+      assert.ok(i>=0&&j>i);
+      assert.equal(require('node:crypto').createHash('sha256').update(source.slice(i,j)).digest('hex'),digest);
+      source=source.slice(0,i)+source.slice(j);
+    }
+  }
   for(const {before,after} of reviewed[file]){
     assert.equal(source.split(after).length,2,'Exact reviewed private-contact addition: '+file);
     source=source.replace(after,before);

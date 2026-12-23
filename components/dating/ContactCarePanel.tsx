@@ -11,9 +11,14 @@ const inputClass = "mt-1 w-full min-w-0 rounded-lg border border-neutral-300 bg-
 const buttonClass = "min-h-[44px] rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-800 disabled:opacity-50";
 const MAX_CHECKOUT_RECHECKS = 3;
 type CheckoutWaitingStatus = "checking" | "in_progress" | "unverified";
-type CheckoutResponse = { checkoutCleared?: boolean; checkoutStatus?: unknown; supportEligible?: unknown };
+type CheckoutResponse = { checkoutCleared?: boolean; checkoutStatus?: unknown; supportEligible?: unknown; switchToken?: unknown };
+function verifiedSwitchToken(body: CheckoutResponse) {
+  return body.checkoutStatus === "in_progress" && body.checkoutCleared === false &&
+    typeof body.switchToken === "string" && /^[a-f0-9]{64}$/.test(body.switchToken) ? body.switchToken : undefined;
+}
 type CheckoutWait = {
   matchId: string;
+  switchToken?: string;
   status: CheckoutWaitingStatus;
   checks: number;
   supportEligible: boolean;
@@ -54,7 +59,8 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
   const recheck = useRef<() => void>(() => {});
   const activeCheckout = checkout?.matchId === target ? checkout : null;
   const checkoutMatch = activeCheckout?.matchId;
-  const canRecheckCheckout = Boolean(activeCheckout && activeCheckout.status !== "unverified"
+  const switchToken = activeCheckout?.switchToken;
+  const canRecheckCheckout = Boolean(activeCheckout && !switchToken && activeCheckout.status !== "unverified"
     && activeCheckout.checks < MAX_CHECKOUT_RECHECKS && !activeCheckout.supportReference);
   useEffect(() => { alive.current = true; return () => { alive.current = false; controller.current?.abort(); }; }, []);
   useEffect(() => {
@@ -86,13 +92,13 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
     return () => window.removeEventListener("hashchange", reveal);
   }, [matchId]);
 
-  const load = async (automatic = false) => {
+  const load = async (automatic = false, afterRedeem = false) => {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError(""); setPageNote("");
     controller.current = new AbortController();
     try {
       let checkoutCleared = false;
-      if (checkoutMatch) {
+      if (checkoutMatch && !afterRedeem) {
         if (automatic) setCheckout(previous => previous?.matchId === checkoutMatch ? { ...previous, checks: previous.checks + 1 } : previous);
         const check = await fetchCareJson<CheckoutResponse & { ok?: boolean; code?: string; error?: string }>({
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -113,19 +119,26 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
           setCheckout(previous => previous?.matchId === checkoutMatch ? {
             ...previous,
             status: checkoutWaitingStatus(status),
+            switchToken: verifiedSwitchToken(check.body!),
             supportEligible,
           } : previous);
         }
       }
-      const { response, body } = await fetchCareJson<ContactCareStatus & { error?: string }>({ cache: "no-store", signal: controller.current.signal }, 12000, target ? { selected: target } : undefined);
+      // A voucher link can point to an older match. Only preselect it if the
+      // server still lists it as eligible. Never fall back to a different person.
+      const linked = !matchId && !data ? new URLSearchParams(window.location.search).get("careMatch") : null;
+      const requested = target || (linked && CONTACT_CARE_UUID.test(linked) ? linked : "");
+      const { response, body } = await fetchCareJson<ContactCareStatus & { error?: string }>({ cache: "no-store", signal: controller.current.signal }, 12000, requested ? { selected: requested } : undefined);
       if (!response.ok || !body || !Array.isArray(body.payments) || !Array.isArray(body.matches)) throw Error(body?.error || "교환권 내역을 확인하지 못했어요.");
       if (alive.current) {
         setData(body); setStale(false);
         const eligible = body.payments.filter(p => !matchId || p.id === matchId);
         setPayment(previous => eligible.some(p => p.order_id === previous) ? previous
           : eligible.find(p => p.id === matchId || p.id === body.claim?.match_id)?.order_id ?? "");
-        setTarget(previous => body.matches.some(m => m.id === previous) ? previous : "");
-        if (checkoutMatch && (checkoutCleared || !body.matches.some(m => m.id === checkoutMatch))) {
+        const available = body.matches.some(m => m.id === requested);
+        setTarget(available ? requested : "");
+        if (linked && !available) setInfo("이 매칭은 지금 교환권을 사용할 수 없어요. 매칭 상태와 교환권 내역을 확인해 주세요.");
+        if (!afterRedeem && checkoutMatch && (checkoutCleared || !body.matches.some(m => m.id === checkoutMatch))) {
           setCheckout(previous => previous?.matchId === checkoutMatch ? null : previous);
           setInfo(body.matches.some(m => m.id === checkoutMatch)
             ? "결제 대기가 해소됐어요. 상대를 확인한 뒤 ‘이 매칭에 교환권 사용’을 눌러 주세요. 아직 교환권은 사용하지 않았어요."
@@ -142,7 +155,7 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
         }
       }
     } catch (e) { if (alive.current) {
-      if (checkoutMatch) setCheckout(previous => previous?.matchId === checkoutMatch ? { ...previous, status: "unverified" } : previous);
+      if (checkoutMatch) setCheckout(previous => previous?.matchId === checkoutMatch ? { ...previous, status: "unverified", switchToken: undefined } : previous);
       setStale(true); setInfo(""); setError(`${careClientError(e)} ‘내역 다시 확인’을 눌러 주세요. 작성한 내용은 유지돼요.`);
     } }
     finally { pending.current = false; if (alive.current) setBusy(false); }
@@ -180,8 +193,7 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
     return () => window.clearInterval(timer);
   }, [expanded, checkoutMatch, canRecheckCheckout]);
   const requestCheckoutSupport = async () => {
-    if (pending.current || !activeCheckout?.supportEligible || activeCheckout.supportReference ||
-      canRecheckCheckout || !checkoutMatch) return;
+    if (pending.current || !activeCheckout?.supportEligible || activeCheckout.supportReference || !checkoutMatch) return;
     pending.current = true; setBusy(true); setError("");
     controller.current = new AbortController();
     try {
@@ -204,21 +216,26 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
   };
   const send = async (action: "apply" | "redeem" | "redeem_manual") => {
     if (pending.current || preparingFiles || stale || !data) return;
-    if (action !== "apply" && target === checkoutMatch) return;
+    if (action !== "apply" && target === checkoutMatch && !switchToken) return;
     const selected = data.payments.find(p => p.order_id === payment);
     if (action === "apply") {
       const issue = contactCareApplicationIssue({ selected, first, reason, explanation, evidenceCount: files.length, confirmed, stale,
         supplement: data.claim?.status === "needs_info" ? { dueAt: data.claim.supplement_due_at } : undefined, now: Date.now() });
       if (issue) { setError(issue); return; }
     }
-    if (action !== "apply" && (!target || !window.confirm("교환권 1장으로 이 상대와 서로의 연락처를 공개할까요? 결제는 진행되지 않습니다."))) return;
+    if (action !== "apply") {
+      const person = data.matches.find(m => m.id === target);
+      if (!person) return;
+      const intro = switchToken ? "열어 둔 결제창을 먼저 닫아 주세요. 전환하면 이전 결제창으로는 결제할 수 없어요.\n\n" : "";
+      if (!window.confirm(`${intro}${contactCareMatchLabel(person, data.matches)}님과 교환권 1장으로 서로의 전화번호를 공개할까요? 별도 결제는 없어요.`)) return;
+    }
     pending.current = true; setBusy(true); setError(""); setInfo("");
     let refresh = false;
     const attempt: CareAttempt = { action, matchId: action === "apply" ? selected!.id : target, orderId: action === "apply" ? payment : undefined };
     controller.current = new AbortController();
     try {
       const payload = action === "apply" ? { action, matchId: selected!.id, orderId: payment, firstContactAt: new Date(first).toISOString(), explanation, reason, revision: data.claim?.id ?? null, confirmed }
-        : { action, matchId: target, confirmed: true };
+        : { action, matchId: target, confirmed: true, switchToken };
       const form = new FormData();
       if (action === "apply") { form.set("payload", JSON.stringify(payload)); files.forEach(file => form.append("evidence", file)); }
       const { response, body } = await fetchCareJson<CheckoutResponse & { ok?: boolean; error?: string; code?: string }>({
@@ -229,6 +246,7 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
       if (response.status === 409 && body.code === "CARE_CHECKOUT" && action !== "apply") {
         if (alive.current) {
           setCheckout({ matchId: attempt.matchId, status: checkoutWaitingStatus(body.checkoutStatus), checks: 0,
+            switchToken: verifiedSwitchToken(body),
             supportEligible: body.supportEligible === true });
           setStale(false);
         }
@@ -251,10 +269,20 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
     } }
     finally { pending.current = false; if (alive.current) setBusy(false); }
     // Reconcile ambiguous responses without retrying a mutation.
-    if (alive.current && refresh) void load();
+    if (alive.current && refresh) {
+      if (action !== "apply") setCheckout(null);
+      void load(false, action !== "apply");
+    }
   };
   const claim = !matchId || data?.claim?.match_id === matchId ? data?.claim : null;
   const manualRemaining = data?.manual_remaining ?? 0;
+  const redeemButton = (action: "redeem" | "redeem_manual") => (
+    <button type="button" disabled={busy || stale || !target || (target === checkoutMatch && !switchToken)}
+      className={switchToken ? "min-h-11 w-full rounded-lg bg-rose-700 px-3 font-semibold text-white disabled:opacity-50" : `${buttonClass} w-full`}
+      onClick={() => void send(action)}>
+      {switchToken ? "결제 대신 교환권 1장 사용" : "이 매칭에 교환권 사용"}
+    </button>
+  );
   const olderControl = <>
     {data?.next_matches_cursor ? <button type="button" className="min-h-11 rounded-md px-1 text-sm font-medium text-neutral-700 underline underline-offset-4 disabled:opacity-50"
       disabled={busy || stale} onClick={() => void loadOlder()}>이전 매칭 더 보기</button> : null}
@@ -287,17 +315,19 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
         <div role="status" className="space-y-1">
           <p className="font-semibold text-neutral-900">{activeCheckout.supportAlreadyResolved ? "이전 문의는 확인이 끝났어요"
             : activeCheckout.supportReference ? "지원 요청이 접수됐어요"
+            : switchToken ? "결제 대신 교환권을 쓸 수 있어요"
             : activeCheckout.status === "unverified" ? "결제 상태를 바로 확인할 수 없어요"
             : activeCheckout.status === "in_progress" ? "진행 중인 결제가 있어요" : "이전에 연 결제창을 확인하고 있어요"}</p>
           {activeCheckout.supportReference ? <p className="break-all">문의 번호: {activeCheckout.supportReference}</p> : null}
-          <p>{canRecheckCheckout ? "열려 있는 결제창이 있다면 닫아 주세요. 이 화면에서 1분 간격으로 최대 3번 확인해요."
+          <p>{switchToken ? "직접 여신 결제창을 닫고 아래에서 교환권으로 전환해 주세요. 교환하면 두 분의 전화번호가 공개돼요."
+            : canRecheckCheckout ? "이 매칭에 완료되지 않은 결제가 있어요. 열린 결제창은 닫아 주세요. 1분 간격으로 최대 3번 확인해요."
             : activeCheckout.supportAlreadyResolved ? "다시 확인해도 교환권을 쓸 수 없다면, 표시된 문의 번호를 고객센터에 알려 주세요."
             : activeCheckout.supportReference ? "운영팀에서 이 매칭의 결제 상태를 확인할 수 있어요."
             : activeCheckout.supportEligible ? "더 기다리지 않아도 돼요. 지원을 요청하면 운영팀에서 확인할 수 있어요."
             : "‘내역 다시 확인’을 눌러 주세요. 계속 같은 안내가 뜨면 고객센터로 문의해 주세요."}</p>
           <p className="text-[11px]">교환권은 그대로예요. 새로 결제하지 마세요.</p>
         </div>
-        {activeCheckout.supportEligible && !canRecheckCheckout && !activeCheckout.supportReference
+        {activeCheckout.supportEligible && !switchToken && !activeCheckout.supportReference
           ? <button type="button" className={buttonClass} disabled={busy} onClick={() => void requestCheckoutSupport()}>지원 요청</button>
           : null}
       </div> : null}
@@ -311,7 +341,7 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
           {olderControl}
           {!data.matches.length && !data.next_matches_cursor ? <p>지금 교환 가능한 쌍방 수락 매칭이 없어요. 교환권은 그대로 남아요.</p> : null}
           {target && data.matches.some(m => m.id === target) ? <a href={oneOnOneMatchHref(target)} className="inline-flex min-h-11 items-center text-[11px] underline underline-offset-4">선택한 상대 프로필 확인</a> : null}
-          <button type="button" className={`${buttonClass} w-full`} disabled={busy || stale || !target || target === checkoutMatch} onClick={() => void send("redeem_manual")}>이 매칭에 교환권 사용</button>
+          {redeemButton("redeem_manual")}
         </> : null}
         {data.manual_history?.length ? <details><summary className="min-h-[44px] cursor-pointer content-center">최근 교환권 사용 내역</summary>
           <ul>{data.manual_history.map(item => <li key={item.used_match_id}><a className="inline-flex min-h-[44px] items-center underline" href={oneOnOneMatchHref(item.used_match_id)}>{date(item.used_at)} · 연락처 확인</a></li>)}</ul>
@@ -328,7 +358,7 @@ export default function ContactCarePanel({ matchId, guideOnly = false }: { match
           {olderControl}
           {!data!.matches.length && !data!.next_matches_cursor ? <p>지금 교환 가능한 쌍방 수락 매칭이 없어요. 교환권은 그대로 남아요.</p> : null}
           {target && data!.matches.some(m => m.id === target) ? <a href={oneOnOneMatchHref(target)} className="inline-flex min-h-11 items-center text-[11px] underline underline-offset-4">선택한 상대 프로필 확인</a> : null}
-          <button type="button" className={`${buttonClass} w-full`} disabled={busy || stale || !target || target === checkoutMatch} onClick={() => void send("redeem")}>이 매칭에 교환권 사용</button>
+          {redeemButton("redeem")}
         </> : null}
         {claim.used_at ? <a className="inline-flex min-h-[44px] items-center underline" href={oneOnOneMatchHref(claim.used_match_id)}>연락처 확인</a> : null}
         <details data-care-claim-details>

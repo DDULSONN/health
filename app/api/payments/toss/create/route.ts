@@ -36,7 +36,7 @@ import {
 import { ensureAllowedMutationOrigin } from "@/lib/request-origin";
 import { ONE_ON_ONE_CONTACT_PRICE_KRW } from "@/lib/dating-contact-price";
 import { normalizeFailureOrderId } from "@/lib/payment-guidance";
-import { getContactPaymentRecovery } from "@/lib/contact-payment-recovery";
+import { contactConfirmationEnded, getContactPaymentRecovery } from "@/lib/contact-payment-recovery";
 import { AllPassOfferError, createAllPassProfileOfferCheckout, readAllPassProfileOffer } from "@/lib/all-pass-profile-offer-server";
 import { ContactIntroError, createContactIntroCheckout, readContactIntroOffer } from "@/lib/contact-intro-offer-server";
 import { isContactIntroId } from "@/lib/contact-intro-offer";
@@ -226,10 +226,10 @@ function normalizeLoveFortuneInput(body: CreateBody) {
   };
 }
 
-async function cancelReadyOrders(admin: ReturnType<typeof createAdminClient>, orderIds: string[]) {
-  if (orderIds.length === 0) return;
+async function cancelReadyOrders(admin: ReturnType<typeof createAdminClient>, orderIds: string[], contactMatchId?: string, endedClaim?: string) {
+  if (orderIds.length === 0) return true;
 
-  const res = await admin
+  const retire = admin
     .from("toss_test_payment_orders")
     .update({
       status: "canceled",
@@ -240,9 +240,23 @@ async function cancelReadyOrders(admin: ReturnType<typeof createAdminClient>, or
     .is("product_meta->>profileAllPassOfferKey", null)
     .eq("status", "ready");
 
+  if (contactMatchId) {
+    // A confirm can win after the duplicate lookup. Do not issue a replacement
+    // unless *every* previous checkout was still unclaimed when retired.
+    const guarded = endedClaim ? retire.eq("product_meta->>contactConfirmStartedAt", endedClaim)
+      : retire.is("product_meta->>contactConfirmStartedAt", null);
+    const result = await guarded.eq("product_type", "one_on_one_contact_exchange")
+      .eq("product_ref_id", contactMatchId)
+      .is("payment_key", null).is("approved_at", null).is("canceled_at", null).select("id");
+    if (result.error) throw result.error;
+    return result.data?.length === orderIds.length;
+  }
+
+  const res = await retire;
   if (res.error) {
     throw res.error;
   }
+  return true;
 }
 
 async function recoverMoreViewAccess(
@@ -736,12 +750,12 @@ export async function POST(req: Request) {
 
       const duplicateOrderRes = await admin
         .from("toss_test_payment_orders")
-        .select("id,status,created_at,amount")
+        .select("id,status,created_at,amount,product_meta,toss_order_id")
         .eq("product_type", "one_on_one_contact_exchange")
         .eq("product_ref_id", matchId)
         .in("status", ["ready", "paid"])
         .order("created_at", { ascending: false })
-        .limit(5);
+        .limit(9);
 
       if (duplicateOrderRes.error) {
         console.error("[toss-create] 1on1 duplicate order lookup failed", duplicateOrderRes.error);
@@ -769,12 +783,20 @@ export async function POST(req: Request) {
         });
       }
 
+      const checkoutPending = () => json(409, { ok: false, code: "CONTACT_CONFIRM_PENDING", requestId,
+        message: "기존 결제 결과를 확인 중이에요. 다시 결제하지 말고 마이페이지에서 내역을 확인해 주세요." });
+      if (duplicateOrders.length > 8) return checkoutPending();
+      const claimed = duplicateOrders.find(row => row.product_meta?.contactConfirmStartedAt != null);
+      const endedClaim = claimed?.product_meta?.contactConfirmStartedAt;
+      if (claimed && (duplicateOrders.length !== 1 || typeof endedClaim !== "string" || !endedClaim ||
+        !await contactConfirmationEnded(claimed.toss_order_id, claimed.amount))) return checkoutPending();
+
       if (payerContact) {
         try { await preflightPrivateContact(admin, matchId, user.id, payerContact.instagram); }
         catch { return json(409, { ok: false, code: "PRIVATE_CONTACT_UNAVAILABLE", message: "인스타 공개 설정이나 매칭 상태를 확인하지 못했어요. 결제는 진행하지 않았어요. 잠시 후 다시 확인해 주세요." }); }
       }
       const readyOrderIds = duplicateOrders.filter((row) => row.status === "ready").map((row) => row.id);
-      await cancelReadyOrders(admin, readyOrderIds);
+      if (readyOrderIds.length && !await cancelReadyOrders(admin, readyOrderIds, matchId, endedClaim)) return checkoutPending();
 
       productRefId = matchId;
       productMeta = { matchId, ...(payerContact ? { payerContact } : {}) };

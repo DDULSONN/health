@@ -58,7 +58,10 @@ function database(tables, fail = () => false) {
     q.then = (ok, bad) => Promise.resolve().then(() => {
       calls.push(structuredClone(state));
       if (fail(state)) return { data:null, error:{ code:'XX000', message:'fixture unavailable' } };
-      let rows = (tables[table] ?? []).filter(row => state.filters.every(([op,k,v]) => op==='eq'||op==='is' ? row[k]===v : op==='neq' ? row[k]!==v : op==='in' ? v.includes(row[k]) : true));
+      let rows = (tables[table] ?? []).filter(row => state.filters.every(([op,k,v]) => {
+        const value = k === 'product_meta->>contactConfirmStartedAt' ? row.product_meta?.contactConfirmStartedAt ?? null : row[k];
+        return op==='eq'||op==='is' ? value===v : op==='neq' ? value!==v : op==='in' ? v.includes(value) : true;
+      }));
       if (state.op==='update') rows.forEach(row => Object.assign(row,state.patch));
       if (state.op==='insert') { rows = [{ id:'new',...state.patch }]; (tables[table] ??= []).push(...rows); }
       return { data: state.single ? rows[0] ?? null : rows, error:null };
@@ -199,7 +202,7 @@ for (const plus of [false,true]) test(`actual checkout route: age guard precedes
 });
 
 test('normal adult payment confirmation and paid retry preserve approval and charge only once',async()=>{
-  const tables=fixture();tables.toss_test_payment_orders=[{id:'order',user_id:'self',product_type:'one_on_one_contact_exchange',product_ref_id:'match',toss_order_id:'order',amount:100,status:'ready'}];
+  const tables=fixture();tables.toss_test_payment_orders=[{id:'order',user_id:'self',product_type:'one_on_one_contact_exchange',product_ref_id:'match',toss_order_id:'order',amount:100,status:'ready',payment_key:null,approved_at:null,canceled_at:null}];
   const db=database(tables);let providerCalls=0;
   const fulfill=actualFunction('app/api/payments/toss/confirm/route.ts','ensureOneOnOneExchangeFulfilled',{...pairAge,...age});
   const fn=actualFunction('app/api/payments/toss/confirm/route.ts','POST',{

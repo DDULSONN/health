@@ -170,7 +170,7 @@ export async function POST(req: Request) {
         // The following ordinary GET removes changed/paid matches from the UI.
         return careJson({ ok: true, ...describeCareCheckout("cleared") });
       }
-      return careJson({ ok: true, ...await reconcileExpiredCareCheckout(admin, body.matchId, ids) });
+      return careJson({ ok: true, ...await reconcileExpiredCareCheckout(admin, body.matchId, ids, user.id) });
     }
     const profiles = await admin.from("profiles").select("user_id,phone_e164").in("user_id", ids);
     if (profiles.error) throw profiles.error;
@@ -181,7 +181,8 @@ export async function POST(req: Request) {
       p_contact_hashes: phones.map(p => hashDatingContactBlockValue("phone", p)), p_legacy_hashes: phones.map(hashOneOnOneBlockedPhone) };
     let res = await admin.rpc(rpc, args);
     if (res.error?.message === "CARE_CHECKOUT") {
-      let status = await reconcileExpiredCareCheckout(admin, body.matchId, ids);
+      const switchToken = !form && typeof body.switchToken === "string" ? body.switchToken : undefined;
+      let status = await reconcileExpiredCareCheckout(admin, body.matchId, ids, user.id, switchToken);
       if (status.checkoutCleared) {
         // One retry only, and only after a definite SQL rejection (no ambiguous
         // mutation retries). SQL still owns atomic credit use and contact release.

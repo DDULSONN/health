@@ -24,7 +24,7 @@ async function fixture() {
       source_selected_at timestamptz,candidate_responded_at timestamptz,source_final_responded_at timestamptz);
     create table toss_test_payment_orders(id uuid primary key,user_id uuid,product_type text default 'one_on_one_contact_exchange',product_ref_id uuid,
       status text default 'paid',amount int default 20000,approved_at timestamptz default now()-interval '2 days',payment_key text,cancel_amount int,canceled_at timestamptz,
-      toss_order_id text,created_at timestamptz default now(),updated_at timestamptz);
+      toss_order_id text,product_meta jsonb,created_at timestamptz default now(),updated_at timestamptz);
     create table dating_1on1_plus_subscriptions(user_id uuid,expires_at timestamptz,contact_exchange_included boolean);
     create table dating_1on1_admin_user_blocks(user_a_id uuid,user_b_id uuid);
     create table dating_user_blocks(blocker_user_id uuid,blocked_user_id uuid);
@@ -108,6 +108,64 @@ async function careUnchangedSnapshot(f) {
   return Promise.all(['contact_care_claims','contact_care_manual_vouchers','dating_1on1_match_proposals'].map(table=>f.q(`select * from ${table} order by id`)));
 }
 const checkoutBody = checkoutStatus => ({ok:true,checkoutCleared:checkoutStatus==='cleared',checkoutStatus,supportEligible:checkoutStatus!=='cleared'});
+async function ownReady(f, overrides={}) {
+  await f.q('update toss_test_payment_orders set user_id=$1,product_meta=$2 where id=$3',
+    [id(1),JSON.stringify({matchId:id(20),...overrides}),id(101)]);
+}
+for (const manual of [false,true]) test('switch only after confirming same own READY checkout, '+(manual?'manual':'claim'),()=>withDb(async f=>{
+  const amount=manual?18000:20000;
+  const api=await careCheckoutFixture(f,{manual,provider:async orderId=>({orderId,status:'READY',totalAmount:amount})});
+  await ownReady(f);
+  await f.q('update toss_test_payment_orders set amount=$1 where id=$2',[amount,id(101)]);
+  const before=await careUnchangedSnapshot(f);
+  const held=await api.post();assert.equal(held.status,409);
+  const body=await held.json(),switchToken=body.switchToken;
+  assert.match(switchToken,/^[a-f0-9]{64}$/);
+  assert(!JSON.stringify(body).includes('expired_checkout_001'));assert(!JSON.stringify(body).includes(id(101)));
+  assert.equal((await api.post({confirmed:false,switchToken})).status,400);
+  assert.equal((await api.post({switchToken:'stale'})).status,409);
+  const check=await api.post({action:'check_checkout',switchToken});
+  assert.equal((await check.json()).switchToken,switchToken);
+  assert.deepEqual(await careUnchangedSnapshot(f),before);
+  assert.equal((await api.order()).status,'ready');
+  await f.q('update toss_test_payment_orders set toss_order_id=$1 where id=$2',['replacement_002',id(101)]);
+  const changed=await api.post({switchToken});assert.equal(changed.status,409);
+  const next=(await changed.json()).switchToken;assert.notEqual(next,switchToken);
+  assert.equal((await api.order()).status,'ready');
+  assert.equal((await api.post({switchToken:next})).status,200);
+  assert.equal((await api.order()).status,'canceled');
+  assert.equal((await (await api.post({switchToken:next})).json()).alreadyUsed,true);
+  if(manual)assert.equal(await manualRemaining(f),2);else assert.equal((await f.status()).used_match_id,id(20));
+}));
+
+test('switch refuses payment progress, third party, private/discount, conflicting checkouts and approval races',()=>withDb(async f=>{
+  let status='READY',race=false;
+  const api=await careCheckoutFixture(f,{provider:async orderId=>{
+    if(race)await ownReady(f,{contactConfirmStartedAt:'2026-12-23T00:00:00Z'});
+    return {orderId,status,totalAmount:20000};
+  }});
+  const before=await careUnchangedSnapshot(f);
+  await ownReady(f);
+  const switchToken=(await (await api.post()).json()).switchToken;
+  assert.ok(switchToken);
+  const blocked=async()=>{
+    const r=await api.post({switchToken});assert.equal(r.status,409);
+    assert.equal((await r.json()).switchToken,undefined);assert.equal((await api.order()).status,'ready');
+    assert.deepEqual(await careUnchangedSnapshot(f),before);
+  };
+  for(status of ['DONE','IN_PROGRESS','WAITING_FOR_DEPOSIT','UNKNOWN'])await blocked();
+  status='READY';
+  await f.q('update toss_test_payment_orders set user_id=$1 where id=$2',[id(3),id(101)]);await blocked();
+  for(const meta of [{payerContact:{mode:'instagram'}},{contactIntroOfferId:id(400)},{matchId:id(55)},{contactConfirmStartedAt:'claimed'}]){
+    await ownReady(f,meta);await blocked();
+  }
+  await ownReady(f);
+  await f.q("insert into toss_test_payment_orders(id,user_id,product_ref_id,status,approved_at,toss_order_id) values($1,$2,$3,'ready',null,'concurrent_order')",[id(102),id(3),id(20)]);
+  await blocked();
+  await f.q("update toss_test_payment_orders set status='canceled' where id=$1",[id(102)]);
+  race=true;await blocked();
+}));
+
 for (const manual of [false,true]) test(`checkout status recheck never redeems or reveals contacts (${manual?'manual':'claim'})`,()=>withDb(async f=>{
   let state='READY';const api=await careCheckoutFixture(f,{manual,provider:async orderId=>({orderId,status:state,totalAmount:20000,approvedAt:null})});
   const held=await api.post();assert.equal(held.status,409);
@@ -624,7 +682,10 @@ function client(f) {
     rpc: async (name,args)=>{try{return {data:await f.rpc(name,Object.values(args)),error:null};}catch(error){return {data:null,error};}},
     from(table){
       assert(tables.has(table));let fields='*',filters=[],values=[],orders=[],limit=100,offset=0,single=false,head=false,updates=null;
-      const column=v=>{assert.match(v,/^[a-z_][a-z0-9_]*$/);return v;};
+      const column=v=>{
+        if (/^product_meta->>(matchId|payerContact|contactConfirmStartedAt|contactIntroOfferId)$/.test(v)) return "product_meta->>'"+v.split('->>')[1]+"'";
+        assert.match(v,/^[a-z_][a-z0-9_]*$/);return v;
+      };
       const bind=v=>{values.push(v);return '$'+values.length;};
       const b={
         update(v){updates=Object.entries(v).map(([k,val])=>`${column(k)}=${bind(val)}`).join(',');return b;},

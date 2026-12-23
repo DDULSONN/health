@@ -79,6 +79,37 @@ function withoutCheckoutGuards(source, kind) {
     return source.slice(0,i) + prior + source.slice(j);
   }
   if (kind === 'create') {
+    // The 1:1 voucher switch and paid approval now claim the same checkout.
+    // Verify the two guard blocks, then compare the original payment contracts.
+    source = priorBlock('async function cancelReadyOrders(', 'async function recoverMoreViewAccess(',
+      '6b7c421913269c1d2e7b877c83bbeb3cd93e1112e18427b8640a53ce6321d0ae',
+      `async function cancelReadyOrders(admin: ReturnType<typeof createAdminClient>, orderIds: string[]) {
+  if (orderIds.length === 0) return;
+
+  const res = await admin
+    .from("toss_test_payment_orders")
+    .update({
+      status: "canceled",
+      updated_at: new Date().toISOString(),
+    })
+    .in("id", orderIds)
+    // Discount retries retain one authoritative order until the provider confirms expiry.
+    .is("product_meta->>profileAllPassOfferKey", null)
+    .eq("status", "ready");
+
+  if (res.error) {
+    throw res.error;
+  }
+}
+
+`);
+    source = priorBlock('      const checkoutPending = () => json(409,', '      if (payerContact) {',
+      '44b0783d30219caf3cdd3143648ca1948fb7dc3efef0bedabc0f194a9e8830d8', '')
+      .replace('import { contactConfirmationEnded, getContactPaymentRecovery }', 'import { getContactPaymentRecovery }')
+      .replace('.select("id,status,created_at,amount,product_meta,toss_order_id")', '.select("id,status,created_at,amount")')
+      .replace('        .limit(9);', '        .limit(5);')
+      .replace('if (readyOrderIds.length && !await cancelReadyOrders(admin, readyOrderIds, matchId, endedClaim)) return checkoutPending();',
+        'await cancelReadyOrders(admin, readyOrderIds);');
     source = source.replace('  expectedNewCount?: unknown;\n  expectedLocalCount?: unknown;\n','')
       .replace(`      if (!["none", "awaiting_applicant_payment"].includes(match.contact_exchange_status)) {
         return json(409, { ok: false, code: "CONTACT_CHECKOUT_CHANGED", requestId, message: "교환 내역을 확인해 주세요. 추가 결제는 하지 마세요." });
@@ -102,7 +133,7 @@ function withoutCheckoutGuards(source, kind) {
     .replace('    const alreadyPaid = async () => {','    if (order.status === "paid") {')
     .replace('    };\n\n    if (order.status === "paid") return await alreadyPaid();\n','    }\n\n');
   return priorBlock('      const matchId = contactOrderMatchId(order);','    const recoveredOfferPayment =',
-    '413cac98ce974b3c89eca9e7a22d5609227ecbfa296e460ac9c92dc2459f486b',
+    '60c07c4f62c3a96fc6356ed9cc095c0b0fd797a80ec55c6d429ecfacb6356b24',
     `      const matchId = (typeof order.product_meta?.matchId === "string" ? order.product_meta.matchId.trim() : "") || order.product_ref_id?.trim();
       const storedContact = order.product_meta?.payerContact == null ? null : parsePayerContact(order.product_meta.payerContact);
       if (storedContact) await preflightPrivateContact(admin, matchId ?? "", user.id, storedContact.instagram);

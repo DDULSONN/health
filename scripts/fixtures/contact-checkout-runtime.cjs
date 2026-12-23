@@ -82,7 +82,7 @@ async function runtime({provider = providerFixture(), privateContact = false} = 
   await db.exec("alter table toss_test_payment_orders drop constraint toss_test_payment_orders_product_type_check; alter table toss_test_payment_orders add check(product_type='one_on_one_contact_exchange')");
   const calls = [], flags = {failPaidWriteOnce:false, failFulfillmentOnce:false, blocked:false};
   const tables = new Set(['profiles','dating_1on1_cards','dating_1on1_match_proposals','dating_1on1_contact_nudges','toss_test_payment_orders','payment_confirmation_failures','dating_1on1_private_contacts']);
-  const col = key => {if (key==='*' || /^[a-z_][a-z0-9_]*$/.test(key)) return key; if (key === 'product_meta->>profileAllPassOfferKey') return "product_meta->>'profileAllPassOfferKey'"; throw Error('Unexpected column');};
+  const col = key => {if (key==='*' || /^[a-z_][a-z0-9_]*$/.test(key)) return key; if (/^product_meta->>(profileAllPassOfferKey|contactConfirmStartedAt)$/.test(key)) return "product_meta->>'"+key.split('->>')[1]+"'"; throw Error('Unexpected column');};
   const admin = {async rpc(name, params) {
     if (!['check_private_contact_exchange','approve_private_contact_exchange','private_contact_messages','private_chat_contexts','private_chat_inbox','read_private_chat'].includes(name)) throw Error('Unexpected RPC: '+name);
     const keys=Object.keys(params); if(keys.some(k=>!/^p_[a-z_]+$/.test(k))) throw Error('Invalid RPC key');

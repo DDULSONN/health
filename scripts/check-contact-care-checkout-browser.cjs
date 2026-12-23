@@ -18,12 +18,13 @@ async function main(){
   let browser;const passed=[];
   try{
     browser=await chromium.launch({headless:true});
-    for(const scenario of ['manual-expired','claim-expired','still-active','unverified','previously-resolved','bounded','network','timeout','invalid-response','collapsed','hidden','other-target','credit-used-elsewhere']){
+    for(const scenario of ['manual-switch','claim-switch','missing-link','manual-expired','claim-expired','still-active','unverified','previously-resolved','bounded','network','timeout','invalid-response','collapsed','hidden','other-target','credit-used-elsewhere']){
       console.log('Checking checkout recovery:',scenario);
       const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage(),errors=[];
       page.on('pageerror',e=>errors.push(e.message));await page.clock.install();await page.clock.pauseAt(new Date(Date.now()+1000));
       let checks=0,redeems=0,reads=0,supports=0,cleared=false,used=false,failed=false;
-      const claimMode=scenario==='claim-expired';
+      const claimMode=scenario.startsWith('claim-'),switchable=scenario.endsWith('-switch');
+      const linkTarget=switchable?id(20):scenario==='missing-link'?id(22):null;
       const unverified=['unverified','previously-resolved'].includes(scenario);
       await context.route('**/api/**',async route=>{
         const req=route.request(),url=new URL(req.url());assert.equal(url.origin,origin);
@@ -47,6 +48,13 @@ async function main(){
             supports++;return route.fulfill({json:{ok:true,supportReference:id(699),alreadyRequested:scenario==='previously-resolved',alreadyResolved:scenario==='previously-resolved'}});
           }
           assert.equal(body.action,claimMode?'redeem':'redeem_manual');assert.equal(body.confirmed,true);redeems++;
+          if(switchable){
+            if(redeems===1){
+              assert.equal(body.switchToken,undefined);
+              return route.fulfill({status:409,json:{code:'CARE_CHECKOUT',checkoutCleared:false,checkoutStatus:'in_progress',supportEligible:true,switchToken:'b'.repeat(64)}});
+            }
+            assert.equal(body.switchToken,'b'.repeat(64));cleared=true;
+          }
           if(!cleared)return route.fulfill({status:409,json:{code:'CARE_CHECKOUT',error:'진행 중인 결제',
             ...(unverified||['bounded','still-active'].includes(scenario)?{
               checkoutStatus:unverified?'unverified':'in_progress',supportEligible:true,
@@ -54,12 +62,13 @@ async function main(){
           used=true;return route.fulfill({json:{ok:true}});
         }
         if(url.searchParams.get('summary')==='1')return route.fulfill({json:{remaining:1}});
+        if(linkTarget&&!reads)assert.equal(url.searchParams.get('selected'),linkTarget);
         reads++;return route.fulfill({json:{active:true,payments:[],matches:used?[]:[{id:id(20),name:'예시 상대'},{id:id(21),name:'다른 상대'}],
           manual_remaining:claimMode||used?0:1,manual_history:!claimMode&&used?[{used_match_id:id(20),used_at:new Date().toISOString()}]:[],
           claim:claimMode?{id:id(500),match_id:id(10),order_id:id(100),status:'approved',evidence_count:0,used_at:used?new Date().toISOString():null,used_match_id:used?id(20):null}:null}});
       });
       const member=page.getByRole('region',{name:'회원 화면'}),button=member.getByRole('button',{name:'이 매칭에 교환권 사용'});
-      await page.goto(origin);
+      await page.goto(linkTarget?origin+'/?care=1&careMatch='+linkTarget+'#contact-care':origin);
       // Await actual effect registration/cleanup before advancing virtual time.
       // WebKit can paint text before React's passive effects have run.
       await page.evaluate(()=>{
@@ -68,8 +77,29 @@ async function main(){
         window.setInterval=(callback,delay,...args)=>{const timer=set(callback,delay,...args);if(delay===60000)window.careTestTimers.add(timer);return timer;};
         window.clearInterval=timer=>{window.careTestTimers.delete(timer);return clear(timer);};
       });
-      await member.locator('summary').first().click();
+      if(!linkTarget)await member.locator('summary').first().click();
       const select=member.getByLabel(claimMode?'교환할 상대':'추가 지급 교환권으로 교환할 상대',{exact:true});
+      if(linkTarget){
+        await select.waitFor();
+        assert.equal(await select.inputValue(),switchable?id(20):'');
+        assert.equal(redeems,0);assert.equal(checks,0);
+        if(!switchable){assert.equal(await button.isEnabled(),false);await context.close();passed.push(scenario);continue;}
+        let prompts=0;
+        page.on('dialog',d=>{
+          prompts++;assert.match(d.message(),/예시 상대님.*전화번호/);
+          if(prompts>1)assert.match(d.message(),/결제창/);
+          return prompts===2?d.dismiss():d.accept();
+        });
+        await button.click();
+        const swap=member.getByRole('button',{name:'결제 대신 교환권 1장 사용'});
+        await swap.click();assert.equal(redeems,1);
+        await select.selectOption(id(21));assert.equal(await swap.count(),0);
+        await select.selectOption(id(20));await swap.evaluate(b=>{b.click();b.click();});
+        await member.getByText(/교환권으로 번호 교환을 완료했어요/).waitFor();
+        await until(()=>reads===2);
+        assert.equal(redeems,2);assert.equal(prompts,3);assert.equal(checks,0);
+        assert.deepEqual(errors,[]);await context.close();passed.push(scenario);continue;
+      }
       await select.selectOption(id(20));page.on('dialog',d=>d.accept());
       await button.evaluate(b=>{b.click();b.click();});
       if(unverified)await member.getByText('결제 상태를 바로 확인할 수 없어요').waitFor();
@@ -78,7 +108,7 @@ async function main(){
         const help=member.getByRole('button',{name:'지원 요청',exact:true});
         if(scenario==='bounded'){
           await until(()=>page.evaluate(()=>window.careTestTimers.size===1));
-          assert.equal(await help.count(),0);
+          assert.equal(await help.count(),1,'support is available even before the first polling cycle');
           for(let round=1;round<=3;round++){
             await page.clock.runFor(60001);
             await until(()=>checks===round && reads===1+round);

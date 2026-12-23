@@ -47,8 +47,9 @@ test('presentation never restores profiles, redeems on render, or changes paymen
   assert(care.indexOf('data-care-vouchers') < care.indexOf('data-care-policy'));
   assert(care.indexOf('data-care-vouchers') < care.indexOf('data-care-application'));
   assert.match(care, /if \(e.target !== e.currentTarget\) return/);
-  assert.match(care, /disabled=\{busy \|\| stale \|\| !target \|\| target === checkoutMatch\}/);
-  assert.match(care, /if \(action !== "apply" && target === checkoutMatch\) return/);
+  assert.match(care, /disabled=\{busy \|\| stale \|\| !target \|\| \(target === checkoutMatch && !switchToken\)\}/);
+  assert.match(care, /if \(action !== "apply" && target === checkoutMatch && !switchToken\) return/);
+  assert.match(care, /const switchToken = activeCheckout\?\.switchToken/);
   assert.match(care, /window.confirm\(/);
   assert.match(read('components/dating/OneOnOneHomePanel.tsx'), /!hasOneOnOneCard && myCards\[0\]\?\.status === "rejected"/);
   assert.doesNotMatch(read('app/mypage/page.tsx'), /운영 메모: \{item.admin_note\}/);

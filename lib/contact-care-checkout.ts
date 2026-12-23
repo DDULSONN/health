@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CONTACT_CARE_UUID } from "@/lib/contact-care";
+import { LEGACY_ONE_ON_ONE_CONTACT_PRICE_KRW, ONE_ON_ONE_CONTACT_PRICE_KRW } from "@/lib/dating-contact-price";
 import { getTossPaymentByOrderId } from "@/lib/toss-payments";
 
 export type CareCheckoutStatus = "cleared" | "in_progress" | "unverified";
@@ -13,12 +15,12 @@ export function describeCareCheckout(checkoutStatus: CareCheckoutStatus, support
 // Never infer expiry from elapsed time, cancel a provider payment, or grant a
 // voucher here. The unchanged RPC rechecks every condition under its row locks.
 export async function reconcileExpiredCareCheckout(
-  admin: SupabaseClient, matchId: string, participants: string[],
+  admin: SupabaseClient, matchId: string, participants: string[], viewer: string, switchToken?: string,
 ) {
-  if (!CONTACT_CARE_UUID.test(matchId) || participants.length !== 2 ||
+  if (!CONTACT_CARE_UUID.test(matchId) || participants.length !== 2 || !participants.includes(viewer) ||
     new Set(participants).size !== 2 || participants.some(id => !CONTACT_CARE_UUID.test(id))) return describeCareCheckout("unverified");
   const history = await admin.from("toss_test_payment_orders")
-    .select("id,user_id,toss_order_id,amount,status,payment_key,approved_at,canceled_at,cancel_amount")
+    .select("id,user_id,toss_order_id,amount,status,payment_key,approved_at,canceled_at,cancel_amount,product_meta")
     .eq("product_type", "one_on_one_contact_exchange").eq("product_ref_id", matchId)
     .or("status.eq.ready,status.eq.paid,payment_key.not.is.null,approved_at.not.is.null")
     .order("created_at", { ascending: false }).limit(9);
@@ -48,20 +50,41 @@ export async function reconcileExpiredCareCheckout(
     !["EXPIRED", "ABORTED", "READY", "IN_PROGRESS", "WAITING_FOR_DEPOSIT"].includes(payment.status ?? "") ||
     payment.approvedAt != null || (payment.cancels != null &&
       (!Array.isArray(payment.cancels) || payment.cancels.length > 0)))) return unverified;
-  if (payments.some(payment => !["EXPIRED", "ABORTED"].includes(payment.status ?? ""))) {
-    return describeCareCheckout("in_progress", true);
+  const active = rows.filter((_, i) => !["EXPIRED", "ABORTED"].includes(payments[i].status ?? ""));
+  const own = active[0];
+  if (own) {
+    const pending = describeCareCheckout("in_progress", true);
+    // Never retire another payer's window, authenticated payments, a private
+    // contact choice, discounted reservations, or an order claimed by confirm.
+    const meta = own.product_meta;
+    if (active.length !== 1 || own.user_id !== viewer || payments[rows.indexOf(own)].status !== "READY" ||
+      ![ONE_ON_ONE_CONTACT_PRICE_KRW, LEGACY_ONE_ON_ONE_CONTACT_PRICE_KRW].includes(own.amount) ||
+      meta?.matchId !== matchId || meta.payerContact != null || meta.contactIntroOfferId != null ||
+      meta.contactConfirmStartedAt != null) return pending;
+    // Bind a second explicit confirmation to this exact checkout, without
+    // returning any internal or provider order identifiers to the panel.
+    const token = createHash("sha256").update([viewer, matchId, own.id, own.toss_order_id, own.amount].join(":")).digest("hex");
+    if (switchToken !== token) return { ...pending, switchToken: token };
   }
 
-  for (const row of rows) {
+  // Clear terminal rows first. A failed terminal comparison must not abandon
+  // the user's live window. The voucher RPC checks for new rows under lock.
+  for (const row of own ? [...rows.filter(r => r !== own), own] : rows) {
     // Compare-and-set: never overwrite an approval or a concurrent state change.
     // This only retires a local checkout; it is NOT a payment cancellation/refund.
-    const retired = await admin.from("toss_test_payment_orders")
+    let update = admin.from("toss_test_payment_orders")
       .update({ status: "canceled", updated_at: new Date().toISOString() })
       .eq("id", row.id).eq("toss_order_id", row.toss_order_id).eq("user_id", row.user_id)
       .eq("product_type", "one_on_one_contact_exchange").eq("product_ref_id", matchId)
       .eq("amount", row.amount).eq("status", "ready").is("payment_key", null)
       .is("approved_at", null).is("canceled_at", null)
-      .or("cancel_amount.is.null,cancel_amount.eq.0").select("id").maybeSingle();
+      .or("cancel_amount.is.null,cancel_amount.eq.0");
+    if (row === own) {
+      update = update.is("product_meta->>contactConfirmStartedAt", null)
+        .is("product_meta->>payerContact", null).is("product_meta->>contactIntroOfferId", null)
+        .eq("product_meta->>matchId", matchId);
+    }
+    const retired = await update.select("id").maybeSingle();
     if (retired.error) console.error("[contact-care-checkout] status update unavailable", retired.error.code ?? "unknown");
     if (retired.error || !retired.data) return unverified;
   }
