@@ -5,6 +5,7 @@ import { kvGetString, kvSetString } from "@/lib/edge-kv";
 import { ensureBlurThumbFromRaw } from "@/lib/dating-blur-thumb";
 import { hasDatingBlockBetween } from "@/lib/dating-blocks";
 import { hasDatingContactBlockBetween } from "@/lib/dating-contact-blocks";
+import { isChristmasActive, visibleChristmasPlan } from "@/lib/dating-christmas";
 import { NextResponse } from "next/server";
 
 function normalizeDatingPhotoPath(raw: unknown): string {
@@ -104,18 +105,27 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const cacheHit = 0;
   let cacheMiss = 0;
 
-  const { data, error } = await admin
-    .from("dating_paid_cards")
-    .select(
-      "id,user_id,nickname,gender,age,region,height_cm,job,training_years,strengths_text,ideal_text,intro_text,instagram_id,photo_visibility,blur_thumb_path,photo_paths,status,expires_at,paid_at,created_at"
-    )
-    .eq("id", id)
-    .single();
+  const fields = "id,user_id,nickname,gender,age,region,height_cm,job,training_years,strengths_text,ideal_text,intro_text,instagram_id,photo_visibility,blur_thumb_path,photo_paths,status,expires_at,paid_at,created_at";
+  const standard = `${fields},display_mode` as const;
+  const withPlan = Boolean(user?.id) && isChristmasActive();
+  const readCard = <Columns extends string>(columns: Columns) =>
+    admin.from("dating_paid_cards").select(columns).eq("id", id).single();
+  const missingColumn = (err: { code: string } | null) => err?.code === "42703" || err?.code === "PGRST204";
+  const loadCard = async () => {
+    if (withPlan) {
+      const event = await readCard(`${standard},christmas_plan_2026`);
+      if (!missingColumn(event.error)) return event;
+    }
+    const current = await readCard(standard);
+    return missingColumn(current.error) ? readCard(fields) : current;
+  };
+  const { data, error } = await loadCard();
 
   if (error || !data) {
     return NextResponse.json({ error: "카드를 찾을 수 없습니다." }, { status: 404 });
   }
 
+  const displayMode = "display_mode" in data && data.display_mode === "instant_public" ? "instant_public" : "priority_24h";
   const now = Date.now();
   const expiresAt = data.expires_at ? new Date(data.expires_at).getTime() : Number.NaN;
   if (data.status !== "approved" || !Number.isFinite(expiresAt) || expiresAt <= now) {
@@ -228,6 +238,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       strengths_text: data.strengths_text,
       ideal_text: data.ideal_text,
       intro_text: data.intro_text,
+      display_mode: displayMode,
+      christmas_plan: withPlan && "christmas_plan_2026" in data
+        ? visibleChristmasPlan(displayMode, data.christmas_plan_2026) : null,
       expires_at: data.expires_at,
       image_urls: imageUrls,
       photo_visibility: data.photo_visibility === "public" ? "public" : "blur",

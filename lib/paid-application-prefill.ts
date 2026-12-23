@@ -20,11 +20,15 @@ export function paidApplicationPrefill(value: unknown) {
   };
 }
 
-export function canOfferInstantOpenCard(pending: boolean, state: {
+export function canStartPaidRegistration(state: {
   ready: boolean; loading: boolean; error: unknown;
   card: { status: string } | null; presentation: { active: boolean; label?: string } | null;
 }) {
-  return pending && state.ready && !state.loading && !state.error && !state.presentation?.active &&
+  return state.ready && !state.loading && !state.error && !state.presentation?.active &&
     (!state.card || ["expired", "rejected"].includes(state.card.status) ||
       (state.card.status === "approved" && state.presentation?.label === "공개 종료"));
+}
+
+export function canOfferInstantOpenCard(pending: boolean, state: Parameters<typeof canStartPaidRegistration>[0]) {
+  return pending && canStartPaidRegistration(state);
 }

@@ -5,6 +5,8 @@ import { getUserBanResponse } from "@/lib/user-ban-guard";
 import { NextResponse } from "next/server";
 import { ensureAllowedMutationOrigin } from "@/lib/request-origin";
 import { buildSignedImageUrlAllowRaw } from "@/lib/images";
+import { isChristmasActive, isChristmasPlan, visibleChristmasPlan } from "@/lib/dating-christmas";
+
 type CreateBody = {
   id?: unknown;
   gender?: unknown;
@@ -19,6 +21,7 @@ type CreateBody = {
   instagram_id?: unknown;
   photo_visibility?: unknown;
   display_mode?: unknown;
+  christmas_plan?: unknown;
   blur_thumb_path?: unknown;
   photo_paths?: unknown;
 };
@@ -87,6 +90,24 @@ function isMissingColumnError(error: unknown): boolean {
   const code = String((error as { code?: unknown }).code ?? "");
   const message = String((error as { message?: unknown }).message ?? "").toLowerCase();
   return code === "42703" || code === "PGRST204" || message.includes("column") || message.includes("display_mode");
+}
+
+function christmasPlanError(body: CreateBody, requestId: string) {
+  if (body.christmas_plan == null) return null;
+  if (body.display_mode !== "instant_public" || !isChristmasPlan(body.christmas_plan)) {
+    return json(400, { ok: false, code: "VALIDATION_ERROR", requestId, message: "대기 없이 등록에서 크리스마스 계획을 다시 선택해 주세요." });
+  }
+  if (!isChristmasActive()) {
+    return json(409, { ok: false, code: "CHRISTMAS_CLOSED", requestId, message: "크리스마스 이벤트가 종료됐어요. 계획 없이 다시 등록해 주세요." });
+  }
+  return null;
+}
+
+function planUnavailable(requestId: string) {
+  return json(503, {
+    ok: false, code: "CHRISTMAS_UNAVAILABLE", requestId,
+    message: "지금은 크리스마스 계획을 저장할 수 없어요. 선택을 해제하고 등록하거나 잠시 후 다시 시도해 주세요.",
+  });
 }
 
 function parsePayload(body: CreateBody): ParsedPaidPayload {
@@ -183,23 +204,25 @@ export async function GET(req: Request) {
   if (!id) {
     return json(400, { ok: false, code: "VALIDATION_ERROR", requestId, message: "id가 필요합니다." });
   }
-  const rowRes = await adminClient
+  const fields = "id,gender,age,region,height_cm,job,training_years,strengths_text,ideal_text,intro_text,instagram_id,photo_visibility,blur_thumb_path,photo_paths,status,paid_at,expires_at";
+  const readCard = <Columns extends string>(columns: Columns) => adminClient
     .from("dating_paid_cards")
-    .select("id,gender,age,region,height_cm,job,training_years,strengths_text,ideal_text,intro_text,instagram_id,photo_visibility,display_mode,blur_thumb_path,photo_paths,status,paid_at,expires_at")
+    .select(columns)
     .eq("id", id)
     .eq("user_id", user.id)
     .maybeSingle();
+  const standard = fields + ",display_mode";
+  const withPlan = isChristmasActive();
+  let rowRes = await readCard(withPlan ? standard + ",christmas_plan_2026" : standard);
+  if (withPlan && rowRes.error && isMissingColumnError(rowRes.error)) {
+    rowRes = await readCard(standard);
+  }
 
   let rowData: Record<string, unknown> | null = (rowRes.data as Record<string, unknown> | null) ?? null;
   let rowError = rowRes.error;
 
   if (rowError && isMissingColumnError(rowError)) {
-    const legacy = await adminClient
-      .from("dating_paid_cards")
-      .select("id,gender,age,region,height_cm,job,training_years,strengths_text,ideal_text,intro_text,instagram_id,photo_visibility,blur_thumb_path,photo_paths,status,paid_at,expires_at")
-      .eq("id", id)
-      .eq("user_id", user.id)
-      .maybeSingle();
+    const legacy = await readCard(fields);
     rowError = legacy.error;
     rowData = legacy.data
       ? {
@@ -233,6 +256,7 @@ export async function GET(req: Request) {
       instagram_id: typeof rowData.instagram_id === "string" ? rowData.instagram_id : null,
       photo_visibility: rowData.photo_visibility === "public" ? "public" : "blur",
       display_mode: rowData.display_mode === "instant_public" ? "instant_public" : "priority_24h",
+      christmas_plan: visibleChristmasPlan(rowData.display_mode, rowData.christmas_plan_2026),
       blur_thumb_path: typeof rowData.blur_thumb_path === "string" ? rowData.blur_thumb_path : null,
       photo_paths: Array.isArray(rowData.photo_paths) ? (rowData.photo_paths as string[]) : [],
       photo_preview_urls: Array.isArray(rowData.photo_paths)
@@ -364,7 +388,10 @@ export async function POST(req: Request) {
       finalBlurThumbPath = "";
     }
 
+    const planError = christmasPlanError(body, requestId);
+    if (planError) return planError;
     const insertPayload = {
+      ...(body.christmas_plan != null ? { christmas_plan_2026: body.christmas_plan } : {}),
       user_id: user.id,
       nickname,
       gender,
@@ -392,6 +419,7 @@ export async function POST(req: Request) {
       .single();
 
     if (insertRes.error && isMissingColumnError(insertRes.error)) {
+      if (body.christmas_plan != null) return planUnavailable(requestId);
       return json(503, {
         ok: false,
         code: "SCHEMA_MISMATCH",
@@ -552,6 +580,8 @@ export async function PATCH(req: Request) {
       finalBlurThumbPath = "";
     }
 
+    const planError = christmasPlanError(body, requestId);
+    if (planError) return planError;
     const updatePayload = {
       nickname,
       gender,
@@ -562,7 +592,7 @@ export async function PATCH(req: Request) {
       training_years: trainingYears,
       strengths_text: strengthsText || null,
       ideal_text: idealText || null,
-      intro_text: introText || null,
+      ...(body.intro_text !== undefined ? { intro_text: introText || null } : {}),
       instagram_id: instagramId,
       photo_visibility: photoVisibility,
       display_mode: displayMode,
@@ -571,16 +601,25 @@ export async function PATCH(req: Request) {
       is_3lift_verified: is3LiftVerified,
     };
 
-    const updateRes = await adminClient
+    // An older client editing an instant card omits the field: preserve the
+    // existing plan. Explicit null or switching to priority removes it.
+    const plan = displayMode === "instant_public" ? body.christmas_plan : null;
+    const save = (includePlan: boolean) => adminClient
       .from("dating_paid_cards")
-      .update(updatePayload)
+      .update(includePlan ? { ...updatePayload, christmas_plan_2026: plan } : updatePayload)
       .eq("id", id)
       .eq("user_id", user.id)
       .in("status", ["pending", "approved"])
       .select("id")
       .maybeSingle();
+    let updateRes = await save(plan !== undefined);
+    if (plan === null && updateRes.error && isMissingColumnError(updateRes.error)) {
+      // Pre-migration schemas have no plan to clear.
+      updateRes = await save(false);
+    }
 
     if (updateRes.error && isMissingColumnError(updateRes.error)) {
+      if (plan != null) return planUnavailable(requestId);
       return json(503, {
         ok: false,
         code: "SCHEMA_MISMATCH",

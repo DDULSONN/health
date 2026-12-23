@@ -4,6 +4,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import ApplicationCompleteNotice from "@/components/dating/ApplicationCompleteNotice";
 import OpenCardImage from "@/components/dating/OpenCardImage";
+import { ChristmasBadge, useCardPlan } from "@/components/dating/ChristmasCard";
+import type { ChristmasCardFields } from "@/lib/dating-christmas";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { formatRemainingToKorean } from "@/lib/dating-open";
@@ -12,7 +14,7 @@ import { importOwnOpenCardPhoto } from "@/lib/dating-open-card-photo-import";
 import { DATING_PHOTO_ACCEPT, DATING_PHOTO_UPLOAD_MAX_BYTES, HEIC_HELP } from "@/lib/dating-photo-preparation";
 import { useDatingPhotoPreparation } from "@/lib/use-dating-photo-preparation";
 
-type PaidCardDetail = {
+type PaidCardDetail = ChristmasCardFields & {
   id: string;
   nickname: string;
   gender: "M" | "F";
@@ -46,6 +48,7 @@ export default function PaidCardApplyPage() {
   const supabase = useMemo(() => createClient(), []);
 
   const [card, setCard] = useState<PaidCardDetail | null>(null);
+  const plan = useCardPlan(card);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -293,13 +296,14 @@ export default function PaidCardApplyPage() {
       <h1 className="text-2xl font-bold text-neutral-900 mt-3">오픈카드 지원하기</h1>
       <p className="mt-2 text-xs leading-5 text-neutral-500">지원권 소모 없이 지원할 수 있어요.</p>
 
-      <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-3">
+      <div className={`mt-4 rounded-xl ${plan ? "christmas-frame p-2.5" : "border border-neutral-200 bg-white p-3"}`}>
         <div className="flex items-center justify-between">
           <p className="text-sm font-semibold text-neutral-900">{card.nickname}</p>
           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
             ⏳ {formatRemainingToKorean(card.expires_at)}
           </span>
         </div>
+        {plan ? <div className="mt-2"><ChristmasBadge plan={plan} /></div> : null}
         {Array.isArray(card.image_urls) && card.image_urls[0] && (
           <div className="mt-2 h-40 rounded-lg overflow-hidden bg-neutral-50 border border-neutral-100 flex items-center justify-center">
             <OpenCardImage

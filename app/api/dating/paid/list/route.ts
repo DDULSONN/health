@@ -9,6 +9,7 @@ import { shouldRunAtMostEvery } from "@/lib/throttled-task";
 import { ensureBlurThumbFromRaw } from "@/lib/dating-blur-thumb";
 import { NextResponse } from "next/server";
 import { isAllowedAdminUser } from "@/lib/admin";
+import { isChristmasActive, visibleChristmasPlan } from "@/lib/dating-christmas";
 import { normalizeDatingSex, resolveDatingViewerSex, type DatingSex } from "@/lib/dating-viewer-sex";
 
 const LITE_PUBLIC_BUCKET = "dating-card-lite";
@@ -155,29 +156,26 @@ export async function GET(req: Request) {
       }
     }
 
-    let query = admin
-      .from("dating_paid_cards")
-      .select(
-        "id,user_id,nickname,gender,age,region,height_cm,job,training_years,strengths_text,ideal_text,intro_text,instagram_id,is_3lift_verified,photo_visibility,display_mode,blur_thumb_path,photo_paths,expires_at,paid_at,created_at"
-      )
-      .eq("status", "approved")
-      .gt("expires_at", nowIso);
-    if (targetSex) query = query.eq("gender", targetSex === "male" ? "M" : "F");
-    const queryRes = await query;
+    const fields = "id,user_id,nickname,gender,age,region,height_cm,job,training_years,strengths_text,ideal_text,intro_text,instagram_id,is_3lift_verified,photo_visibility,blur_thumb_path,photo_paths,expires_at,paid_at,created_at";
+    const readCards = <Columns extends string>(columns: Columns) => {
+      let query = admin.from("dating_paid_cards").select(columns)
+        .eq("status", "approved").gt("expires_at", nowIso);
+      if (targetSex) query = query.eq("gender", targetSex === "male" ? "M" : "F");
+      return query;
+    };
+    const withPlan = Boolean(user?.id) && isChristmasActive();
+    const standard = fields + ",display_mode";
+    let queryRes = await readCards(withPlan ? standard + ",christmas_plan_2026" : standard);
+    // Missing event schema must never turn instant cards into priority cards.
+    if (withPlan && queryRes.error && isMissingColumnError(queryRes.error)) {
+      queryRes = await readCards(standard);
+    }
 
     let rowsData = (queryRes.data as Array<Record<string, unknown>> | null) ?? null;
     let rowsError = queryRes.error;
 
     if (rowsError && isMissingColumnError(rowsError)) {
-      let legacyQuery = admin
-        .from("dating_paid_cards")
-        .select(
-          "id,user_id,nickname,gender,age,region,height_cm,job,training_years,strengths_text,ideal_text,intro_text,instagram_id,is_3lift_verified,photo_visibility,blur_thumb_path,photo_paths,expires_at,paid_at,created_at"
-        )
-        .eq("status", "approved")
-        .gt("expires_at", nowIso);
-      if (targetSex) legacyQuery = legacyQuery.eq("gender", targetSex === "male" ? "M" : "F");
-      const legacy = await legacyQuery;
+      const legacy = await readCards(fields);
       rowsError = legacy.error;
       rowsData = (legacy.data ?? []).map((row) => ({
         ...(row as Record<string, unknown>),
@@ -310,6 +308,7 @@ export async function GET(req: Request) {
           paid_at: row.paid_at,
           created_at: row.created_at,
           display_mode: row.display_mode === "instant_public" ? "instant_public" : "priority_24h",
+          christmas_plan: withPlan ? visibleChristmasPlan(row.display_mode, row.christmas_plan_2026) : null,
         };
       })
     );

@@ -8,12 +8,16 @@ async function startPreview(port=3152) {
   await new Promise((resolve,reject)=>{
     const compiler=webpack({mode:'development',devtool:false,entry:path.join(__dirname,'fixtures/instant-registration-browser.tsx'),output:{path:output,filename:'fixture.js'},
       resolve:{extensions:['.tsx','.ts','.js'],fallback:{crypto:false},alias:{'next/link':adapter,'next/navigation':adapter,'@/lib/supabase/client':adapter,'@/components/DatingAdultNotice':adapter,'@':root}},
-      plugins:[new webpack.DefinePlugin({'process.env.NEXT_PUBLIC_OPENKAKAO_URL':'undefined','process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED':'"0"'})],
+      plugins:[new webpack.DefinePlugin({'process.env.NODE_ENV':'"development"','process.env':'({ NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED: "0" })'})],
       module:{rules:[{test:/\.tsx?$/,exclude:/node_modules/,use:path.join(__dirname,'fixtures/profile-ux-loader.cjs')}]} });
     compiler.run((error,stats)=>{compiler.close(()=>{});if(error||stats.hasErrors())reject(error||Error(stats.toString({all:false,errors:true})));else resolve();});
   });
   const cssDir=process.env.PROFILE_UX_CSS_DIR || path.join(root,'.next/static/css');
-  const css=fs.readdirSync(cssDir).filter(p=>p.endsWith('.css')).map(p=>fs.readFileSync(path.join(cssDir,p),'utf8')).join('\n') + '\n.input{width:100%;min-height:44px;border:1px solid #d4d4d8;border-radius:12px;padding:0 12px;background:white}';
+  const globals=path.join(root,'app/globals.css');
+  const css=(fs.existsSync(cssDir)
+    ? fs.readdirSync(cssDir).filter(p=>p.endsWith('.css')).map(p=>fs.readFileSync(path.join(cssDir,p),'utf8')).join('\n')
+    : (await require('postcss')([require('@tailwindcss/postcss')({base:root})]).process(fs.readFileSync(globals,'utf8'),{from:globals})).css)
+    + '\n:root{--font-geist-sans:Arial}.input{width:100%;min-height:44px;border:1px solid #d4d4d8;border-radius:12px;padding:0 12px;background:white}';
   const source={id:'fixture-open',sex:'male',status:'pending',age:30,region:'서울',height_cm:178,job:'회사원',training_years:2,strengths_text:'대화와 산책을 좋아해요.',ideal_type:'서로 배려하는 분',instagram_id:'fixture_member',photo_visibility:'public',photo_paths:['cards/fixture-member/raw/a.jpg','cards/fixture-member/raw/b.jpg'],photo_preview_urls:['/preview-photo.svg','/preview-photo.svg']};
   const card={id:'fixture-paid',nickname:'공개 테스트',gender:'F',age:29,region:'서울',height_cm:165,job:'회사원',photo_visibility:'public',thumbUrl:'/preview-photo.svg',image_urls:['/preview-photo.svg','/preview-photo.svg'],display_mode:'instant_public',expires_at:new Date(Date.now()+36*3600000).toISOString(),strengths_text:'가상 프로필 · 운영 회원이 아닙니다.'};
   let failedReads=0;

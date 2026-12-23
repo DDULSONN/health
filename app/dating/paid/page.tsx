@@ -12,6 +12,8 @@ import { formatRemainingToKorean } from "@/lib/dating-open";
 import PhoneVerifiedBadge from "@/components/PhoneVerifiedBadge";
 import DatingAdultNotice from "@/components/DatingAdultNotice";
 import PaidPolicyNotice from "@/components/PaidPolicyNotice";
+import { ChristmasBadge, ChristmasPicker, useChristmasActive } from "@/components/dating/ChristmasCard";
+import { isChristmasActive, visibleChristmasPlan, type ChristmasCardFields, type ChristmasPlan } from "@/lib/dating-christmas";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_FILE_SIZE = 12 * 1024 * 1024;
@@ -26,7 +28,7 @@ const PAID_FORM_STEPS = [
 
 type SubmitMode = "kakaopay" | "manual";
 
-type PaidItem = {
+type PaidItem = ChristmasCardFields & {
   id: string;
   nickname: string;
   is_phone_verified?: boolean;
@@ -45,10 +47,9 @@ type PaidItem = {
   image_urls?: string[];
   expires_at: string | null;
   paid_at: string | null;
-  display_mode?: "priority_24h" | "instant_public";
 };
 
-type EditablePaidCard = {
+type EditablePaidCard = ChristmasCardFields & {
   id: string;
   gender: "M" | "F";
   age: number | null;
@@ -60,7 +61,6 @@ type EditablePaidCard = {
   ideal_text: string | null;
   instagram_id: string | null;
   photo_visibility: "blur" | "public";
-  display_mode?: "priority_24h" | "instant_public";
   blur_thumb_path: string | null;
   photo_paths: string[];
   photo_preview_urls?: string[];
@@ -187,6 +187,8 @@ function DatingPaidContent() {
   const [instagramId, setInstagramId] = useState("");
   const [photoVisibility, setPhotoVisibility] = useState<"blur" | "public">("blur");
   const [displayMode, setDisplayMode] = useState<"priority_24h" | "instant_public">("priority_24h");
+  const christmasActive = useChristmasActive();
+  const [christmasPlan, setChristmasPlan] = useState<ChristmasPlan | null>(null);
   const [photos, setPhotos] = useState<(File | null)[]>([null, null]);
   const photoPreparation = useDatingPhotoPreparation(MAX_FILE_SIZE);
   const [previewUrls, setPreviewUrls] = useState<(string | null)[]>([null, null]);
@@ -254,6 +256,7 @@ function DatingPaidContent() {
     const nextId = requestedEditId;
     let cancelled = false;
     setSourcePrefillLoading(false);
+    setChristmasPlan(null);
     setEditId(nextId);
     if (shouldOpenForm) {
       setFormStep(1);
@@ -350,6 +353,7 @@ function DatingPaidContent() {
         setInstagramId(body.card.instagram_id ?? "");
         setPhotoVisibility(body.card.photo_visibility === "public" ? "public" : "blur");
         setDisplayMode(body.card.display_mode === "instant_public" ? "instant_public" : "priority_24h");
+        setChristmasPlan(visibleChristmasPlan(body.card.display_mode, body.card.christmas_plan));
         setExistingRawPaths(Array.isArray(body.card.photo_paths) ? body.card.photo_paths : []);
         setExistingPreviewUrls(Array.isArray(body.card.photo_preview_urls) ? body.card.photo_preview_urls : []);
         setExistingBlurThumbPath(body.card.blur_thumb_path ?? "");
@@ -577,6 +581,8 @@ function DatingPaidContent() {
         instagram_id: normalizedInstagramId,
         photo_visibility: photoVisibility,
         display_mode: displayMode,
+        ...(displayMode === "instant_public" && isChristmasActive() && (isEditMode || christmasPlan)
+          ? { christmas_plan: christmasPlan } : {}),
         blur_thumb_path: blurThumbPath || null,
         photo_paths: filteredRawPaths,
       };
@@ -605,6 +611,7 @@ function DatingPaidContent() {
 
       if (isEditMode) {
         setSuccessId(createBody.paidCardId);
+        setChristmasPlan(null);
         setSuccessWasEdit(true);
         setPhotos([null, null]);
         setExistingRawPaths([]);
@@ -626,6 +633,7 @@ function DatingPaidContent() {
 
       if (requestedSubmitMode === "manual") {
         setSuccessId(createBody.paidCardId);
+        setChristmasPlan(null);
         setSuccessWasEdit(false);
         setPhotos([null, null]);
         setAge("");
@@ -693,6 +701,7 @@ function DatingPaidContent() {
 
       setSuccessId(createBody.paidCardId);
       setSuccessWasEdit(false);
+      setChristmasPlan(null);
       setPhotos([null, null]);
       setAge("");
       setRegion("");
@@ -744,6 +753,8 @@ function DatingPaidContent() {
 
   const maleItems = useMemo(() => items.filter((item) => item.gender === "M"), [items]);
   const femaleItems = useMemo(() => items.filter((item) => item.gender === "F"), [items]);
+  const christmasPicker = christmasActive && displayMode === "instant_public" && !editLoading && !sourcePrefillLoading
+    ? <ChristmasPicker value={christmasPlan} onChange={setChristmasPlan} disabled={submitting} /> : null;
   const nowTick = useMemo(() => tick, [tick]);
   void nowTick;
 
@@ -769,14 +780,14 @@ function DatingPaidContent() {
 
       <section className="rounded-2xl border border-rose-200 bg-gradient-to-br from-white via-rose-50/70 to-orange-50/70 p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
-          <h1 className="text-xl font-bold text-neutral-900">{displayMode === "instant_public" ? "대기 없이 등록" : DATING_PAID_FIXED_BADGE_LABEL} 신청</h1>
-          <Link
+          <h1 className="text-xl font-bold text-neutral-900">{displayMode === "instant_public" ? "대기 없이 등록" : DATING_PAID_FIXED_BADGE_LABEL} {isEditMode ? "수정" : "신청"}</h1>
+          {isEditMode ? null : <Link
             href="/dating/paid?apply=1&source=open_card"
             onClick={() => setFormOpen(true)}
             className="rounded-lg bg-rose-500 px-3 py-2 text-sm font-medium text-white hover:bg-rose-600"
           >
             신청하기
-          </Link>
+          </Link>}
         </div>
         <p className="mt-2 text-sm leading-6 text-neutral-600">
           {displayMode === "instant_public"
@@ -886,7 +897,7 @@ function DatingPaidContent() {
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setDisplayMode("priority_24h")}
+                      onClick={() => { setDisplayMode("priority_24h"); setChristmasPlan(null); }}
                       className={`min-h-11 rounded-xl border px-3 text-sm font-medium ${
                         displayMode === "priority_24h" ? "border-rose-500 bg-rose-500 text-white" : "border-neutral-300 bg-white text-neutral-700"
                       }`}
@@ -907,6 +918,7 @@ function DatingPaidContent() {
                     {displayMode === "priority_24h" ? `${DATING_PAID_FIXED_LABEL}으로 노출됩니다.` : "기존 대기 카드는 유지하고 별도 카드가 바로 공개됩니다."}
                   </p>
                 </div>
+                {christmasPicker}
 
                 <div>
                   <p className="mb-2 text-sm font-semibold text-neutral-900">기본 정보</p>
@@ -1002,6 +1014,7 @@ function DatingPaidContent() {
 
             {formStep === 4 && (
               <div className="space-y-3">
+                {christmasPicker}
                 <div className="rounded-xl border border-neutral-200 p-4">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-sm font-bold text-neutral-900">노출·기본 정보</h3>
@@ -1186,6 +1199,7 @@ function DatingPaidContent() {
 }
 
 function GenderSection({ title, items }: { title: string; items: PaidItem[] }) {
+  const christmasActive = useChristmasActive();
   return (
     <section>
       <h3 className="mb-2 text-base font-semibold text-neutral-800">{title}</h3>
@@ -1193,8 +1207,10 @@ function GenderSection({ title, items }: { title: string; items: PaidItem[] }) {
         <p className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-500">현재 노출 중인 카드가 없습니다.</p>
       ) : (
         <div className="grid grid-cols-1 gap-3">
-          {items.map((item) => (
-            <article key={item.id} className="rounded-2xl border border-neutral-200 bg-white p-4">
+          {items.map((item) => {
+            const plan = christmasActive ? visibleChristmasPlan(item.display_mode, item.christmas_plan) : null;
+            return (
+            <article key={item.id} className={`rounded-2xl ${plan ? "christmas-frame p-3.5" : "border border-neutral-200 bg-white p-4"}`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <p className="font-semibold text-neutral-900">{item.nickname}</p>
@@ -1242,6 +1258,7 @@ function GenderSection({ title, items }: { title: string; items: PaidItem[] }) {
               ) : (
                 <div className="mt-2 h-44 rounded-xl border border-neutral-100 bg-neutral-50" />
               )}
+              {plan ? <div className="mt-2"><ChristmasBadge plan={plan} /></div> : null}
               <div className="mt-2 flex flex-wrap gap-2 text-xs text-neutral-600">
                 {item.age != null && <span>{item.age}세</span>}
                 {item.region && <span>{item.region}</span>}
@@ -1270,7 +1287,8 @@ function GenderSection({ title, items }: { title: string; items: PaidItem[] }) {
                 </Link>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

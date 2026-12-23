@@ -20,12 +20,14 @@ import QuickMatchQuotaOffer from "@/components/dating/QuickMatchQuotaOffer";
 import { openCardWaitDescription } from "@/lib/open-card-wait-description";
 import OpenCardExtras from "@/components/dating/OpenCardExtras";
 import OpenCardImage from "@/components/dating/OpenCardImage";
+import { ChristmasBadge, ChristmasOpenCardPromo, useCardPlan } from "@/components/dating/ChristmasCard";
+import type { ChristmasCardFields } from "@/lib/dating-christmas";
 import InstagramSpotlightFeed from "@/components/dating/InstagramSpotlightFeed";
 import {
   appendDistinctOpenCards, reconcileInstagramSpotlightPins, splitInstagramSpotlightRows,
   type InstagramSpotlightPinFields,
 } from "@/lib/instagram-spotlight-feed";
-import { canOfferInstantOpenCard } from "@/lib/paid-application-prefill";
+import { canOfferInstantOpenCard, canStartPaidRegistration } from "@/lib/paid-application-prefill";
 import { usePaidRegistrationStatus } from "@/lib/use-paid-registration-status";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -155,7 +157,7 @@ type HomeAdLinkSetting = {
   theme?: "emerald" | "rose" | "violet" | "sky" | "amber" | "neutral";
 };
 
-type PaidCard = {
+type PaidCard = ChristmasCardFields & {
   id: string;
   nickname: string;
   is_phone_verified?: boolean;
@@ -173,7 +175,6 @@ type PaidCard = {
   photo_visibility: "blur" | "public";
   expires_at: string | null;
   created_at: string;
-  display_mode?: "priority_24h" | "instant_public";
 };
 
 type MyOpenCard = {
@@ -3391,6 +3392,11 @@ function OpenCardsContent() {
       {showMemberOffers ? <AllPassProfileOfferBanner placement="matching_home_profile_complete" /> : null}
       {!showQuickMatchSection ? profileStartCard : null}
       {showOpenCardSection && viewerLoggedIn ? <PaidRegistrationStatus state={paidRegistration} /> : null}
+      {showOpenCardSection && showMemberOffers && viewerPhoneVerified && !openCardsAudienceBlocked &&
+        openCardPresenceReady && !showInstantOpenCardHint && paidRegistration.ready && !paidRegistration.error &&
+        (paidRegistration.presentation?.active && paidRegistration.card?.display_mode === "instant_public"
+          ? <ChristmasOpenCardPromo editId={paidRegistration.card.id} />
+          : canStartPaidRegistration(paidRegistration) ? <ChristmasOpenCardPromo /> : null)}
       {showOpenCardSection && openCardPresenceError ? (
         <div role="status" className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs text-neutral-600">
           <span>내 오픈카드를 확인하지 못했어요.</span>
@@ -4154,6 +4160,7 @@ function Section({
 function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard; viewerLoggedIn: boolean; rememberScroll: () => void }) {
   const router = useRouter();
   const isPriority = card.display_mode !== "instant_public";
+  const plan = useCardPlan(viewerLoggedIn ? card : null);
   const theme = getCardVisualTheme(card.id);
   const photos = card.photo_visibility === "public" && Array.isArray(card.image_urls)
     ? [...new Set(card.image_urls.filter(Boolean))].slice(0, 2) : [];
@@ -4183,8 +4190,8 @@ function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard;
   }, [applyHref, card, detailHref, router]);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white">
-      <div className={`relative min-h-[190px] overflow-hidden bg-gradient-to-br ${theme.shell} p-3 md:min-h-[220px]`}>
+    <div className={`flex h-full flex-col overflow-hidden rounded-xl ${plan ? "christmas-frame" : "border border-neutral-200 bg-white"}`}>
+      <div className={`relative min-h-[190px] overflow-hidden bg-gradient-to-br ${theme.shell} ${plan ? "p-2.5" : "p-3"} md:min-h-[220px]`}>
         <div className={`absolute inset-0 bg-gradient-to-b ${theme.overlay}`} aria-hidden />
         <div className="absolute -left-10 bottom-[-30px] h-36 w-36 rounded-full bg-white/10" aria-hidden />
         <div className="absolute -right-10 top-[-24px] h-32 w-32 rounded-full bg-white/10" aria-hidden />
@@ -4226,7 +4233,8 @@ function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard;
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col p-3">
+      {plan ? <ChristmasBadge plan={plan} /> : null}
+      <div className={`flex flex-1 flex-col ${plan ? "p-2.5" : "p-3"}`}>
         <div className="flex flex-wrap gap-2">
           <PhoneVerifiedBadge verified={card.is_phone_verified} />
           {card.training_years != null ? (

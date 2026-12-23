@@ -120,6 +120,7 @@ function routeFixture({ adminUser=false, user={id:'viewer',email:'test@example.i
     return q;
   }};
   const deps={
+    '@/lib/dating-christmas': load('lib/dating-christmas.ts'),
     '@/lib/supabase/request':{getRequestAuthContext:async()=>({user})}, '@/lib/supabase/server':{createAdminClient:()=>admin},
     '@/lib/admin':{isAllowedAdminUser:()=>adminUser}, '@/lib/dating-viewer-sex':{normalizeDatingSex:s=>['male','female'].includes(s)?s:null,resolveDatingViewerSex:async()=>({status,targetSex:target})},
     '@/lib/dating-blocks':{getDatingBlockedUserIds:async()=>new Set(blocked)}, '@/lib/dating-contact-blocks':{filterDatingCardsByContactBlocks:async(_a,_u,cards)=>cards.filter(c=>!contactBlocked.includes(c.user_id))},

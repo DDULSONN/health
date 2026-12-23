@@ -3,7 +3,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const compile=source=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-function load(file,deps={}){const exports={};vm.runInNewContext(compile(read(file)),{exports,module:{exports},require:n=>{assert.ok(deps[n],n);return deps[n];},crypto:require('node:crypto').webcrypto,URL,Date,console:{log(){},error(){}}});return exports;}
+function load(file,deps={},clock=Date){const exports={};vm.runInNewContext(compile(read(file)),{exports,module:{exports},require:n=>{assert.ok(deps[n],n);return deps[n];},crypto:require('node:crypto').webcrypto,URL,Date:clock,console:{log(){},error(){}}});return exports;}
 function initializer(file,name){const tree=ts.createSourceFile(file,read(file),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let found;const visit=n=>{if(ts.isVariableDeclaration(n)&&n.name.getText(tree)===name)found=n.initializer.getText(tree);ts.forEachChild(n,visit);};visit(tree);assert.ok(found,name);return found;}
 const future=()=>new Date(Date.now()+3600000).toISOString();
 const valid={id:'paid',gender:'F',age:30,height_cm:165,training_years:2,instagram_id:'fixture_member',photo_visibility:'public',display_mode:'instant_public',photo_paths:['cards/owner/raw/a.jpg','cards/owner/raw/b.jpg']};
@@ -13,13 +13,43 @@ function fixture(options={}){
  const user=options.signedOut?null:{id:options.actor||'owner'};
  const tables={profiles:[{user_id:'owner',nickname:'Fixture owner',phone_verified:true,is_banned:!!options.banned},{user_id:'reader',nickname:'Fixture reader',phone_verified:true,is_banned:false}],dating_cards:options.source===false?[]:[{id:'open',owner_user_id:'owner',status:'pending'}],dating_paid_cards:[{id:'paid',user_id:'owner',gender:'F',status:'approved',display_mode:'instant_public',photo_visibility:'public',photo_paths:options.photos?valid.photo_paths:[],expires_at:future(),...options.card}]};
  if(options.missingOwner)tables.profiles=tables.profiles.filter(p=>p.user_id!=='owner');
- const admin={from(table){calls.push(table);let rows=[...(tables[table]||[])],op='read',patch;const q={select(){return q;},eq(k,v){rows=rows.filter(x=>x[k]===v);return q;},in(k,v){rows=rows.filter(x=>v.includes(x[k]));return q;},gt(k,v){rows=rows.filter(x=>x[k]>v);return q;},limit(n){rows=rows.slice(0,n);return q;},update(p){op='update';patch=p;return q;},insert(p){op='insert';patch=p;return q;},result(single){if(table===options.failedTable||(table==='profiles'&&options.ownerReadError&&rows.some(r=>r.user_id==='owner')))return {data:null,error:{code:'XX000'}};if(op!=='read'){writes.push({table,op,patch});if(op==='insert')rows=[{id:'new',...patch}];else rows.forEach(r=>Object.assign(r,patch));}return {data:single?(rows[0]||null):rows,error:null};},async single(){return q.result(true);},async maybeSingle(){return q.result(true);},then(r){return Promise.resolve(q.result(false)).then(r);}};return q;}};
+ const admin={from(table){
+   calls.push(table);
+   let rows=[...(tables[table]||[])],op='read',patch,columns='';
+   const q={
+     select(fields){columns=fields;return q;},
+     eq(k,v){rows=rows.filter(x=>x[k]===v);return q;},
+     in(k,v){rows=rows.filter(x=>v.includes(x[k]));return q;},
+     gt(k,v){rows=rows.filter(x=>x[k]>v);return q;},
+     limit(n){rows=rows.slice(0,n);return q;},
+     update(p){op='update';patch=p;return q;},
+     insert(p){op='insert';patch=p;return q;},
+     result(single){
+       if(table===options.failedTable||(table==='profiles'&&options.ownerReadError&&rows.some(r=>r.user_id==='owner')))return {data:null,error:{code:'XX000'}};
+       if(table==='dating_paid_cards'&&options.missingColumns?.some(key=>columns.split(',').includes(key)||Object.hasOwn(patch??{},key))){
+         return {data:null,error:{code:op==='read'?'42703':'PGRST204'}};
+       }
+       if(op!=='read'){
+         writes.push({table,op,patch});
+         if(op==='insert')rows=[{id:'new',...patch}];else rows.forEach(r=>Object.assign(r,patch));
+       }
+       return {data:single?(rows[0]||null):rows,error:null};
+     },
+     async single(){return q.result(true);},
+     async maybeSingle(){return q.result(true);},
+     then(r){return Promise.resolve(q.result(false)).then(r);},
+   };
+   return q;
+ }};
  const supabase={...admin,auth:{getUser:async()=>({data:{user}})}};
  const deps={...next,'@/lib/supabase/request':{getRequestAuthContext:async()=>({user})},'@/lib/supabase/server':{createAdminClient:()=>admin,createClient:async()=>supabase},'@/lib/request-origin':{ensureAllowedMutationOrigin:()=>options.badOrigin?next['next/server'].NextResponse.json({}, {status:403}):null},'@/lib/user-ban-guard':load('lib/user-ban-guard.ts',next),'@/lib/dating-blur-thumb':{ensureBlurThumbFromRaw:async()=>{signed.push('blur');return 'cards/owner/blur/a.webp';}},'@/lib/images':{extractStorageObjectPathFromBuckets:()=>null,buildPublicLiteImageUrl:()=>'',buildSignedImageUrl:(_b,p)=>{signed.push(p);return '/signed/blur';},buildSignedImageUrlAllowRaw:(_b,p)=>{signed.push(p);return '/signed/raw';}},'@/lib/admin':{isAllowedAdminUser:()=>false},'@/lib/dating-viewer-sex':{normalizeDatingSex:s=>s,resolveDatingViewerSex:async()=>({status:'resolved',targetSex:'female'})},'@/lib/dating-blocks':{getDatingBlockedUserIds:async()=>new Set(options.blocked?['owner']:[]),hasDatingBlockBetween:async()=>!!options.blocked},'@/lib/dating-contact-blocks':{filterDatingCardsByContactBlocks:async(_a,_u,rows)=>options.contactBlocked?[]:rows,hasDatingContactBlockBetween:async()=>!!options.contactBlocked},'@/lib/request-rate-limit':{extractClientIp:()=>'',checkRouteRateLimit:async()=>({allowed:true})},'@/lib/throttled-task':{shouldRunAtMostEvery:async()=>false},'@/lib/edge-kv':{kvGetString:async()=>null},'@/lib/expo-push':{sendExpoPushToUser:async()=>sent.push('push')},'@/lib/dating-swipe':{sendDatingEmailNotification:async()=>sent.push('email')}};
  deps['@/lib/images'].buildPaidDatingCardImageUrl=(id,photo,options)=>{
    assert.equal(id,'paid');assert.equal(options?.preview,true);signed.push(photo);
    return '/signed/raw?paidCardId='+id+'&photo='+encodeURIComponent(photo);
  };
+ deps['@/lib/dating-christmas']=load('lib/dating-christmas.ts',{},class extends Date {
+   static now(){return Date.parse(options.eventTime??'2026-12-24T12:00:00+09:00');}
+ });
  return {deps,tables,writes,calls,signed,sent};
 }
 const request=(method,body)=>new Request('https://example.invalid/api/dating/paid/create',{method,body:JSON.stringify(body),headers:{'Content-Type':'application/json'}});
@@ -34,6 +64,76 @@ for(const method of ['POST','PATCH']){
 }
 const list=f=>load('app/api/dating/paid/list/route.ts',f.deps).GET(new Request('https://example.invalid/api/dating/paid/list?sex=female'));
 const detail=f=>load('app/api/dating/paid/[id]/route.ts',f.deps).GET(new Request('https://example.invalid/api/dating/paid/paid'),{params:Promise.resolve({id:'paid'})});
+const editCard=f=>load('app/api/dating/paid/create/route.ts',f.deps).GET(new Request('https://example.invalid/api/dating/paid/create?id=paid'));
+const eventCard={christmas_plan_2026:'coffee'};
+const eventEnd='2026-12-26T00:00:00+09:00';
+test('Christmas: instant registration saves only the five choices on the pending paid card',async()=>{
+  for(const plan of ['workout','coffee','dinner','undecided','date']){
+    const f=fixture(),r=await create(f,'POST',{...valid,christmas_plan:plan});
+    assert.equal(r.status,200);
+    assert.equal(f.writes.length,1);
+    const {table,patch}=f.writes[0];
+    assert.equal(table,'dating_paid_cards');
+    assert.equal(patch.status,'pending');
+    assert.equal(patch.christmas_plan_2026,plan);
+    assert.equal(patch.display_mode,'instant_public');
+    assert.equal(f.sent.length,0);
+  }
+});
+for(const method of ['POST','PATCH'])test('Christmas '+method+': no invalid, priority or out-of-window plan; missing schema never silently saves a selection',async()=>{
+  for(const [options,payload,status] of [
+    [{},{christmas_plan:'constructor'},400],
+    [{},{christmas_plan:['coffee']},400],
+    [{},{christmas_plan:'coffee',display_mode:'priority_24h'},400],
+    [{eventTime:eventEnd},{christmas_plan:'coffee'},409],
+    [{missingColumns:['christmas_plan_2026']},{christmas_plan:'dinner'},503],
+  ]){
+    const f=fixture(options),r=await create(f,method,{...valid,...payload});
+    assert.equal(r.status,status);
+    assert.equal(f.writes.length,0);
+    if(status===503)assert.equal(r.body.code,'CHRISTMAS_UNAVAILABLE');
+  }
+  for(const options of [{eventTime:eventEnd},{missingColumns:['christmas_plan_2026']}]){
+    const f=fixture(options),r=await create(f,method,{...valid,christmas_plan:null});
+    assert.equal(r.status,200);
+    assert.equal(f.writes.length,1);
+  }
+});
+test('Christmas: owner can change and remove a plan; legacy edit preserves it; priority clears it', async()=>{
+  const f=fixture({card:{...eventCard,intro_text:'기존 소개'},source:false});
+  const row=f.tables.dating_paid_cards[0],expiry=row.expires_at;
+  for(const [patch,expected] of [
+    [{},'coffee'],[{christmas_plan:'dinner'},'dinner'],[{christmas_plan:null},null],
+    [{christmas_plan:'workout'},'workout'],[{display_mode:'priority_24h'},null]
+  ]){
+    assert.equal((await create(f,'PATCH',{...valid,...patch})).status,200);
+    assert.equal(row.christmas_plan_2026,expected);
+    assert.equal(row.intro_text,'기존 소개');
+    assert.equal(row.status,'approved');assert.equal(row.expires_at,expiry);
+  }
+});
+for(const route of [list,detail,editCard])test('Christmas: '+route.name+' respects audience, event dates and migration fallback',async()=>{
+  const cases=[
+    [{card:eventCard,eventTime:'2026-12-23T00:00:00+09:00'},'instant_public','coffee'],
+    [{card:eventCard,eventTime:eventEnd},'instant_public',null],
+    [{card:{christmas_plan_2026:'not-a-plan'}},'instant_public',null],
+    [{card:{...eventCard,display_mode:'priority_24h'}},'priority_24h',null],
+    [{missingColumns:['christmas_plan_2026']},'instant_public',null],
+    [{missingColumns:['christmas_plan_2026','display_mode']},'priority_24h',null],
+  ];
+  if(route!==editCard)cases.push([{card:eventCard,signedOut:true},'instant_public',null]);
+  for(const [options,mode,plan] of cases){
+    const f=fixture({actor:route===editCard?'owner':'reader',...options});
+    for(const key of options.missingColumns??[])delete f.tables.dating_paid_cards[0][key];
+    const response=await route(f);
+    assert.equal(response.status,200);
+    const card=response.body.card??response.body.items[0];
+    assert.equal(card.display_mode,mode);
+    assert.equal(card.christmas_plan,plan);
+    assert.equal('christmas_plan_2026' in card,false);
+    assert.equal(f.writes.length,0);
+  }
+});
 for(const options of [{banned:true},{missingOwner:true},{ownerReadError:true},{blocked:true},{contactBlocked:true}])test('paid visibility denies unsafe owner before photo signing '+JSON.stringify(options),async()=>{for(const route of [list,detail]){const f=fixture({...options,actor:'reader',photos:true}),r=await route(f);assert.ok(r.status>=400||r.body.items.length===0);assert.equal(f.signed.length,0);assert.equal(f.writes.length,0);}});
 for(const route of [list,detail])test('normal public paid card requests both scoped photos: '+route.name,async()=>{const f=fixture({actor:'reader',photos:true}),r=await route(f);assert.equal(r.status,200);assert.deepEqual(f.signed,valid.photo_paths);const card=r.body.card??r.body.items[0];assert.equal(card.image_urls.length,2);assert.ok(card.image_urls.every(url=>url.includes('paidCardId=paid')));});
 test('list profile read failure is explicit retryable error, not an empty success',async()=>{const r=await list(fixture({ownerReadError:true}));assert.equal(r.status,503);assert.equal(r.body.code,'OWNER_STATUS_UNAVAILABLE');});

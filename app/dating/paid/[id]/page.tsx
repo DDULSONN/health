@@ -6,9 +6,11 @@ import { useEffect, useState } from "react";
 import { formatRemainingToKorean } from "@/lib/dating-open";
 import PhoneVerifiedBadge from "@/components/PhoneVerifiedBadge";
 import OpenCardImage from "@/components/dating/OpenCardImage";
+import { ChristmasBadge, useCardPlan } from "@/components/dating/ChristmasCard";
+import type { ChristmasCardFields } from "@/lib/dating-christmas";
 import { readPaidCardDetail } from "@/lib/dating-detail-cache";
 
-type PaidCardDetail = {
+type PaidCardDetail = ChristmasCardFields & {
   id: string;
   nickname: string;
   is_phone_verified?: boolean;
@@ -38,6 +40,7 @@ export default function PaidCardDetailPage() {
 
   const [card, setCard] = useState<PaidCardDetail | null>(() => readPaidCardDetail<PaidCardDetail>(id));
   const [loading, setLoading] = useState(() => !readPaidCardDetail<PaidCardDetail>(id));
+  const plan = useCardPlan(card);
 
   useEffect(() => {
     queueMicrotask(async () => {
@@ -100,7 +103,7 @@ export default function PaidCardDetailPage() {
         목록으로
       </Link>
 
-      <section className="mt-3 rounded-2xl border border-neutral-200 bg-white p-4">
+      <section className={`mt-3 rounded-2xl ${plan ? "christmas-frame p-3.5" : "border border-neutral-200 bg-white p-4"}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-neutral-900">{card.nickname}</h1>
@@ -131,6 +134,7 @@ export default function PaidCardDetailPage() {
           </div>
         ) : null}
 
+        {plan ? <div className="mt-3"><ChristmasBadge plan={plan} /></div> : null}
         <div className="mt-3 flex flex-wrap gap-2 text-xs text-neutral-600">
           {card.gender && <span>{card.gender}</span>}
           {card.age != null && <span>{card.age}세</span>}

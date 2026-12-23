@@ -1,5 +1,20 @@
 @import "tailwindcss";
 
+/* Holiday ribbon stays in the border box, away from photos and tap targets. */
+.christmas-frame {
+  border: 3px solid transparent;
+  background:
+    linear-gradient(white, white) padding-box,
+    repeating-linear-gradient(125deg,
+      #a92135 0 13px, #fff4dc 13px 16px, #d1a342 16px 18px,
+      #fff4dc 18px 21px, #146045 21px 34px, #fff4dc 34px 38px) border-box;
+}
+
+.christmas-plan {
+  background: #fff8e9;
+  border-block: 1px solid #efdbb6;
+}
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
