@@ -308,6 +308,7 @@ export async function GET(req: Request) {
           paid_at: row.paid_at,
           created_at: row.created_at,
           display_mode: row.display_mode === "instant_public" ? "instant_public" : "priority_24h",
+          christmas_frame: withPlan && row.display_mode === "instant_public",
           christmas_plan: withPlan ? visibleChristmasPlan(row.display_mode, row.christmas_plan_2026) : null,
         };
       })

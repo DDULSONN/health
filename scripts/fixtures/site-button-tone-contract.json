@@ -11,10 +11,10 @@
   "readRecoveryReview": "Home 1:1 match visibility now survives an independent profile read outage but fails closed on permission denial. Open Card detail and application preserve access gates, with in-place retry and optional prefill. Active Love Pass hides only overlapping Quick Match Plus offers. Offline route plus responsive home tests cover these changes.",
   "mypageWorkspaceReview": "Compared with 953d3803: clearer member tabs, existing payment/support panels, profile and voucher navigation, responsive filters, and section hierarchy only. The existing request, checkout, redemption, disclosure and account mutation handlers are unchanged. check-mypage-workspace-browser covers routing, keyboard, offline synthetic data, phone verification and hidden admin entry.",
   "memberDiscoveryReview": "Consolidates home service navigation, makes Quick Match retry and login return explicit, and puts candidates ahead of optional actions. Existing write handlers, audience gates and quotas remain pinned; browser tests cover the new navigation and recovery.",
-  "christmasOpenCard2026Review": "Compared with 691bbe58: verified open-card members get one eligibility-gated registration or edit link; signed-in viewers get a seasonal badge only on selected instant cards. Existing actions, payment, visibility and ordering are unchanged. Covered by check-christmas-open-card-browser and check-site-audit-fixes.",
+  "christmasOpenCard2026Review": "Compared with bd0d478c: logged-in viewers see a seasonal frame even on previously published instant cards without a plan. The badge still requires an owner-selected plan. Existing actions, payment, visibility and ordering are unchanged. Covered by check-christmas-open-card-browser and check-site-audit-fixes.",
   "files": {
     "app/mypage/page.tsx": "cf5afb568c3e285b64f8da9a12e83c3570c52ecf47e8fe60463957857e1a9a2e",
-    "app/community/dating/cards/page.tsx": "19085efb1416c8d59c16b3d31756c4aeb4d397c1122a8a6b09491d318338d3bb",
+    "app/community/dating/cards/page.tsx": "20a4648be09b3b8ac10b95bb6e379ba2e3649e3c8d8a77c6a7b402adb169afef",
     "app/community/dating/cards/[id]/page.tsx": "02bea0858684f44917419597bfc6406fbd53a8d08e1290dd796703df9a5d457f",
     "app/community/dating/cards/[id]/apply/page.tsx": "0fa6f601eddd5e25245616e5f0d7abd422d722a0dddaa808399171b0f6095fe8",
     "components/dating/DatingPlusOffers.tsx": "177929a327362af7ab958d33cdd9f3404652532dc4c2d6366f64844458efe432",

@@ -13,7 +13,7 @@ import PhoneVerifiedBadge from "@/components/PhoneVerifiedBadge";
 import DatingAdultNotice from "@/components/DatingAdultNotice";
 import PaidPolicyNotice from "@/components/PaidPolicyNotice";
 import { ChristmasBadge, ChristmasPicker, useChristmasActive } from "@/components/dating/ChristmasCard";
-import { isChristmasActive, visibleChristmasPlan, type ChristmasCardFields, type ChristmasPlan } from "@/lib/dating-christmas";
+import { christmasCardTheme, isChristmasActive, visibleChristmasPlan, type ChristmasCardFields, type ChristmasPlan } from "@/lib/dating-christmas";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_FILE_SIZE = 12 * 1024 * 1024;
@@ -1208,9 +1208,9 @@ function GenderSection({ title, items }: { title: string; items: PaidItem[] }) {
       ) : (
         <div className="grid grid-cols-1 gap-3">
           {items.map((item) => {
-            const plan = christmasActive ? visibleChristmasPlan(item.display_mode, item.christmas_plan) : null;
+            const { framed, plan } = christmasCardTheme(item, christmasActive);
             return (
-            <article key={item.id} className={`rounded-2xl ${plan ? "christmas-frame p-3.5" : "border border-neutral-200 bg-white p-4"}`}>
+            <article key={item.id} className={`rounded-2xl ${framed ? "christmas-frame p-3.5" : "border border-neutral-200 bg-white p-4"}`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <p className="font-semibold text-neutral-900">{item.nickname}</p>

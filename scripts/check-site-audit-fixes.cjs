@@ -114,21 +114,24 @@ test('Christmas: owner can change and remove a plan; legacy edit preserves it; p
 });
 for(const route of [list,detail,editCard])test('Christmas: '+route.name+' respects audience, event dates and migration fallback',async()=>{
   const cases=[
-    [{card:eventCard,eventTime:'2026-12-23T00:00:00+09:00'},'instant_public','coffee'],
+    [{card:eventCard,eventTime:'2026-12-23T00:00:00+09:00'},'instant_public','coffee',true],
+    [{card:{christmas_plan_2026:null},eventTime:'2026-12-25T23:59:59+09:00'},'instant_public',null,true],
+    [{card:{christmas_plan_2026:null},eventTime:'2026-12-22T23:59:59+09:00'},'instant_public',null],
     [{card:eventCard,eventTime:eventEnd},'instant_public',null],
-    [{card:{christmas_plan_2026:'not-a-plan'}},'instant_public',null],
+    [{card:{christmas_plan_2026:'not-a-plan'}},'instant_public',null,true],
     [{card:{...eventCard,display_mode:'priority_24h'}},'priority_24h',null],
-    [{missingColumns:['christmas_plan_2026']},'instant_public',null],
+    [{missingColumns:['christmas_plan_2026']},'instant_public',null,true],
     [{missingColumns:['christmas_plan_2026','display_mode']},'priority_24h',null],
   ];
   if(route!==editCard)cases.push([{card:eventCard,signedOut:true},'instant_public',null]);
-  for(const [options,mode,plan] of cases){
+  for(const [options,mode,plan,framed=false] of cases){
     const f=fixture({actor:route===editCard?'owner':'reader',...options});
     for(const key of options.missingColumns??[])delete f.tables.dating_paid_cards[0][key];
     const response=await route(f);
     assert.equal(response.status,200);
     const card=response.body.card??response.body.items[0];
     assert.equal(card.display_mode,mode);
+    if(route!==editCard)assert.equal(card.christmas_frame,framed);
     assert.equal(card.christmas_plan,plan);
     assert.equal('christmas_plan_2026' in card,false);
     assert.equal(f.writes.length,0);

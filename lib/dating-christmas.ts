@@ -13,6 +13,7 @@ export const CHRISTMAS_PLANS = {
 export type ChristmasPlan = keyof typeof CHRISTMAS_PLANS;
 export type ChristmasCardFields = {
   display_mode?: "priority_24h" | "instant_public";
+  christmas_frame?: boolean;
   christmas_plan?: ChristmasPlan | null;
 };
 
@@ -26,4 +27,11 @@ export function isChristmasPlan(value: unknown): value is ChristmasPlan {
 
 export function visibleChristmasPlan(mode: unknown, value: unknown, now = Date.now()): ChristmasPlan | null {
   return mode === "instant_public" && isChristmasActive(now) && isChristmasPlan(value) ? value : null;
+}
+
+// The seasonal frame is automatic. Only the owner can choose a plan.
+export function christmasCardTheme(card: ChristmasCardFields | null, active: boolean) {
+  const framed = active && card?.display_mode === "instant_public" && card.christmas_frame === true;
+  const plan = framed && isChristmasPlan(card.christmas_plan) ? card.christmas_plan : null;
+  return { framed, plan };
 }

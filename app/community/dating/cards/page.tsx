@@ -20,7 +20,7 @@ import QuickMatchQuotaOffer from "@/components/dating/QuickMatchQuotaOffer";
 import { openCardWaitDescription } from "@/lib/open-card-wait-description";
 import OpenCardExtras from "@/components/dating/OpenCardExtras";
 import OpenCardImage from "@/components/dating/OpenCardImage";
-import { ChristmasBadge, ChristmasOpenCardPromo, useCardPlan } from "@/components/dating/ChristmasCard";
+import { ChristmasBadge, ChristmasOpenCardPromo, useChristmasCardTheme } from "@/components/dating/ChristmasCard";
 import type { ChristmasCardFields } from "@/lib/dating-christmas";
 import InstagramSpotlightFeed from "@/components/dating/InstagramSpotlightFeed";
 import {
@@ -4160,7 +4160,7 @@ function Section({
 function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard; viewerLoggedIn: boolean; rememberScroll: () => void }) {
   const router = useRouter();
   const isPriority = card.display_mode !== "instant_public";
-  const plan = useCardPlan(viewerLoggedIn ? card : null);
+  const { framed, plan } = useChristmasCardTheme(viewerLoggedIn ? card : null);
   const theme = getCardVisualTheme(card.id);
   const photos = card.photo_visibility === "public" && Array.isArray(card.image_urls)
     ? [...new Set(card.image_urls.filter(Boolean))].slice(0, 2) : [];
@@ -4190,8 +4190,8 @@ function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard;
   }, [applyHref, card, detailHref, router]);
 
   return (
-    <div className={`flex h-full flex-col overflow-hidden rounded-xl ${plan ? "christmas-frame" : "border border-neutral-200 bg-white"}`}>
-      <div className={`relative min-h-[190px] overflow-hidden bg-gradient-to-br ${theme.shell} ${plan ? "p-2.5" : "p-3"} md:min-h-[220px]`}>
+    <div className={`flex h-full flex-col overflow-hidden rounded-xl ${framed ? "christmas-frame" : "border border-neutral-200 bg-white"}`}>
+      <div className={`relative min-h-[190px] overflow-hidden bg-gradient-to-br ${theme.shell} ${framed ? "p-2.5" : "p-3"} md:min-h-[220px]`}>
         <div className={`absolute inset-0 bg-gradient-to-b ${theme.overlay}`} aria-hidden />
         <div className="absolute -left-10 bottom-[-30px] h-36 w-36 rounded-full bg-white/10" aria-hidden />
         <div className="absolute -right-10 top-[-24px] h-32 w-32 rounded-full bg-white/10" aria-hidden />
@@ -4234,7 +4234,7 @@ function PaidCardRow({ card, viewerLoggedIn, rememberScroll }: { card: PaidCard;
       </div>
 
       {plan ? <ChristmasBadge plan={plan} /> : null}
-      <div className={`flex flex-1 flex-col ${plan ? "p-2.5" : "p-3"}`}>
+      <div className={`flex flex-1 flex-col ${framed ? "p-2.5" : "p-3"}`}>
         <div className="flex flex-wrap gap-2">
           <PhoneVerifiedBadge verified={card.is_phone_verified} />
           {card.training_years != null ? (

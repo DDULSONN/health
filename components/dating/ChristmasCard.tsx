@@ -5,16 +5,14 @@ import { useContext } from "react";
 import { OpenCardPassContext } from "@/lib/use-home-pass-eligibility";
 import { createEventWindowHook } from "@/lib/use-event-window";
 import {
-  CHRISTMAS_END, CHRISTMAS_PLANS, CHRISTMAS_START, isChristmasPlan,
+  CHRISTMAS_END, CHRISTMAS_PLANS, CHRISTMAS_START, christmasCardTheme,
   type ChristmasCardFields, type ChristmasPlan,
 } from "@/lib/dating-christmas";
 
 export const useChristmasActive = createEventWindowHook(CHRISTMAS_START, CHRISTMAS_END);
 
-export function useCardPlan(card?: ChristmasCardFields | null) {
-  const active = useChristmasActive();
-  return active && card?.display_mode === "instant_public" && isChristmasPlan(card.christmas_plan)
-    ? card.christmas_plan : null;
+export function useChristmasCardTheme(card: ChristmasCardFields | null) {
+  return christmasCardTheme(card, useChristmasActive());
 }
 
 function Holly() {
@@ -42,7 +40,9 @@ export function ChristmasOpenCardPromo({ editId }: { editId?: string }) {
       <Holly />
       <span className="min-w-0 flex-1 break-keep">
         <span className="block text-[11px] font-bold text-[#a22a33]">대기 없이 등록 전용 · 12/25까지</span>
-        <span className="block text-[13px] font-semibold">크리스마스 계획을 고르면 특별 테두리가 생겨요</span>
+        <span className="block text-[13px] font-semibold">
+          {editId ? "크리스마스 테두리가 생겼어요. 내 계획도 남겨보세요." : "크리스마스 테두리로 내 카드를 꾸며보세요"}
+        </span>
       </span>
       <span className="shrink-0 text-xs font-bold">{editId ? "카드 수정" : "등록 보기"} ›</span>
     </Link>
@@ -78,7 +78,7 @@ export function ChristmasPicker({ value, onChange, disabled }: {
         <span className="ml-auto text-xs font-medium text-neutral-500">선택</span>
       </div>
       <p className="mt-1 text-xs leading-5 text-neutral-600 [word-break:keep-all]">
-        선택하면 12월 25일까지 회원에게 내 계획과 크리스마스 테두리가 보여요.
+        12월 25일까지 크리스마스 테두리는 자동으로 적용돼요. 계획은 선택한 경우에만 회원에게 보여요.
       </p>
       <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
         {choices.map(choice => (

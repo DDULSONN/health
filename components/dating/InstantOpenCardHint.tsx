@@ -25,7 +25,7 @@ export default function InstantOpenCardHint() {
   return (
     <div className="mt-3">
       <CompactPaidOffer title={`결제 후 바로 ${DATING_PAID_FIXED_HOURS}시간 공개`}
-        description={christmasActive ? "25일까지 크리스마스 계획을 고르면 카드에 특별 테두리가 생겨요. 무료 대기 순번은 그대로예요."
+        description={christmasActive ? "25일까지 크리스마스 테두리가 자동으로 적용돼요. 무료 대기 순번은 그대로예요."
           : "기존 사진과 소개를 확인하고 별도 카드로 등록해요. 무료 대기 순번은 그대로예요."}
         itemId="paid_card" amount={INSTANT_CARD_PRICE_KRW} placement="open_card_waiting">
         <Link href="/dating/paid?apply=1&source=open_card" className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-neutral-950 px-3 text-xs font-semibold text-white hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 sm:w-auto">

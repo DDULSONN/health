@@ -239,6 +239,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       ideal_text: data.ideal_text,
       intro_text: data.intro_text,
       display_mode: displayMode,
+      christmas_frame: withPlan && displayMode === "instant_public",
       christmas_plan: withPlan && "christmas_plan_2026" in data
         ? visibleChristmasPlan(displayMode, data.christmas_plan_2026) : null,
       expires_at: data.expires_at,
