@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import LandingStories from "@/components/LandingStories";
+import { SocksBanner } from "@/components/events/SocksBanner";
 import RunningHeart from "@/components/RunningHeart";
 import SajuArt from "@/app/saju/SajuArt";
 import { sajuVisible } from "@/lib/saju/visibility";
@@ -52,6 +53,7 @@ export default function LandingPage() {
           </div>
         </section>
 
+        {process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && <SocksBanner />}
         <nav className={styles.explore} aria-label={sajuVisible ? "연애 성향 테스트와 사주" : "연애 성향 테스트"}>
           <Link href="/love-test" prefetch={false}>
             <span>

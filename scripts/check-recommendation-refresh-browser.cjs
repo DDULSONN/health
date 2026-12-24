@@ -23,7 +23,7 @@ async function main() {
         '@/lib/supabase/client': adapter, '@/components/DatingAdultNotice': adapter, '@': root,
       } },
       plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined',
-        'process.env.NEXT_PUBLIC_SAJU_VISIBLE': '"false"', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"' })],
+        'process.env.NEXT_PUBLIC_SAJU_VISIBLE': '"false"', 'process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED': '"0"', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"' })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: { loader: path.join(__dirname, 'fixtures/mypage-navigation-loader.cjs'), options: { renderAdminCounts: process.argv.includes('--admin-counts') } } }] },
     });
     compiler.run((error, stats) => {

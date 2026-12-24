@@ -19,6 +19,23 @@ const { chromium } = require('./test-browser-runtime.cjs');
       });
       return { context, page, errors, images };
     };
+    {
+      const { page, errors, context } = await fixture();
+      await page.clock.setFixedTime(new Date('2026-12-24T23:59:59+09:00'));
+      await page.goto(origin + '/landing');
+      await page.getByRole('heading', { name: '실제 리뷰', exact: true }).waitFor();
+      const banner = page.locator('a[href="/events/socks"]');
+      assert.equal(await banner.count(), 0);
+      await page.clock.setFixedTime(new Date('2026-12-25T00:00:00+09:00'));
+      await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      await banner.waitFor({ timeout: 5000 });
+      assert.match(await banner.innerText(), /80분/);
+      await page.clock.setFixedTime(new Date('2027-01-01T00:00:00+09:00'));
+      await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      await banner.waitFor({ state: 'detached', timeout: 5000 });
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
     for (const width of [320, 390, 768, 1280]) {
       const f = await fixture({ viewport: { width, height: 900 }, reducedMotion: 'reduce' }), { page } = f;
       await page.goto(origin + '/landing'); await page.getByRole('heading', { name: '실제 리뷰', exact: true }).waitFor();

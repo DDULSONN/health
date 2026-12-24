@@ -112,7 +112,7 @@ async function startPreview(port = 0) {
       } },
       plugins: [new webpack.DefinePlugin({
         'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined',
-        'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"',
+        'process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED': '"0"', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"',
       })],
       module: { rules: [
         { test: /\.tsx?$/, exclude: /node_modules/, use: path.join(__dirname, 'fixtures/mypage-workspace-loader.cjs') },

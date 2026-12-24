@@ -30,7 +30,7 @@ async function main() {
         'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined',
         'process.env.NEXT_PUBLIC_SAJU_VISIBLE': JSON.stringify(process.env.NEXT_PUBLIC_SAJU_VISIBLE || 'false'),
         // Mirror Next's compile-time flag; the synthetic journey can opt in.
-        'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': JSON.stringify(process.env.SPOTLIGHT_JOURNEY_FIXTURE === '1' ? '1' : '0'),
+        'process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED': '"0"', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': JSON.stringify(process.env.SPOTLIGHT_JOURNEY_FIXTURE === '1' ? '1' : '0'),
       })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: path.join(__dirname, 'fixtures/mypage-navigation-loader.cjs') }] },
     });

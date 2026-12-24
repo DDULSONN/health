@@ -23,6 +23,7 @@ import OpenCardImage from "@/components/dating/OpenCardImage";
 import { ChristmasBadge, ChristmasOpenCardPromo, useChristmasCardTheme } from "@/components/dating/ChristmasCard";
 import type { ChristmasCardFields } from "@/lib/dating-christmas";
 import InstagramSpotlightFeed from "@/components/dating/InstagramSpotlightFeed";
+import { SocksBanner } from "@/components/events/SocksBanner";
 import {
   appendDistinctOpenCards, reconcileInstagramSpotlightPins, splitInstagramSpotlightRows,
   type InstagramSpotlightPinFields,
@@ -3403,6 +3404,7 @@ function OpenCardsContent() {
           <button type="button" onClick={() => void reloadMyOpenCards()} className="min-h-10 shrink-0 px-2 font-semibold">다시 확인</button>
         </div>
       ) : null}
+      {process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && showOpenCardSection && <SocksBanner />}
       {showOpenCardSection ? <OpenCardExtras userId={viewerSessionReady && viewerLoggedIn && viewerPhoneVerified && !viewerSessionError ? draftUserId : null} /> : null}
       {process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED === "1" && showOpenCardSection && viewerSessionReady && viewerLoggedIn && !viewerSessionError && draftUserId ? <InstagramSpotlightCard key={draftUserId} /> : null}
       {showOpenCardSection && homeAdLink && isOneOnOneWaitNotice && !waitingForCard && !oneOnOneEntry && !showOneOnOneContact && !showDraftResumeCard ? (

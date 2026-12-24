@@ -15,6 +15,7 @@ import { usePaidRegistrationStatus } from "@/lib/use-paid-registration-status";
 import { paidRegistrationPresentation } from "@/lib/paid-registration-status";
 import { getMypageMatchingAnchorFilter, getMypageOpenCardAnchor } from "@/lib/mypage-matching-anchor";
 import { MyPageNavigation, MyPagePanel, MyPageShortcut } from "@/components/mypage/MyPageWorkspace";
+import { SocksBanner } from "@/components/events/SocksBanner";
 import { DatingReportDialog, type DatingReportResult } from "@/components/DatingReportButton";
 import Image from "next/image";
 import Link from "next/link";
@@ -8371,6 +8372,7 @@ export default function MyPage() {
 
       <MyPageNavigation tabs={myPageSectionTabs} activeTab={pageSectionTab} onSelect={setPageSectionTab} />
       <MyPagePanel activeTab={pageSectionTab}>
+      {process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && showProfileSection && <SocksBanner member />}
 
       {(showProfileSection || showMatchingSection || showSettingsSection) && (
       <section className="mb-5 min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
@@ -11921,6 +11923,12 @@ export default function MyPage() {
             >
               1:1 번호 공개
             </button>
+            {process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && (
+              <Link href="/admin/events/socks" prefetch={false}
+                className="inline-flex h-8 items-center rounded-md border border-emerald-200 bg-white px-3 text-xs font-medium text-emerald-800">
+                양말 이벤트 관리
+              </Link>
+            )}
             {INSTAGRAM_SPOTLIGHT_ENABLED ? (
               <button
                 type="button"

@@ -10,7 +10,8 @@ async function startPreview(port = 0) {
     const compiler = webpack({ mode: 'development', devtool: false,
       entry: path.join(__dirname, 'fixtures/landing-stories-browser.tsx'),
       output: { path: output, filename: 'fixture.js' },
-      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_SITE_URL': JSON.stringify('http://127.0.0.1') })],
+      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_SITE_URL': JSON.stringify('http://127.0.0.1'),
+        'process.env.NEXT_PUBLIC_SAJU_VISIBLE': '"false"', 'process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED': '"1"' })],
       resolve: { extensions: ['.tsx', '.ts', '.js'], alias: {
         'next/link': adapter, 'next/image': adapter, 'next/navigation': adapter,
         '@/lib/supabase/server': adapter, '@/lib/supabase/client': adapter, '@/lib/images': adapter, '@': root,

@@ -5,7 +5,7 @@ const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const env = { ...process.env };
 for (const key of Object.keys(env)) {
-  if (/SUPABASE|SOLAPI|RESEND|TOSS|KAKAO|SERVICE_ROLE|CRON_SECRET|PAYMENT_SECRET|SMTP/i.test(key)) delete env[key];
+  if (/SUPABASE|SOLAPI|RESEND|TOSS|KAKAO|SERVICE_ROLE|CRON_SECRET|PAYMENT_SECRET|SOCKS_SHIPPING_KEY|SMTP/i.test(key)) delete env[key];
 }
 const unitFiles = [
   'check-instagram-spotlight-feed.cjs',
@@ -42,6 +42,7 @@ const unitFiles = [
   'check-friend-recommendation.cjs',
   'check-friend-active-request.cjs',
   'check-release-db.cjs',
+  'check-year-end-socks-db.cjs',
   'check-home-candidate-hides.cjs',
   'check-matching-engagement.cjs',
   'check-dating-reports.cjs',

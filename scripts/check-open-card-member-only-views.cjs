@@ -112,6 +112,7 @@ function fixture({ signedIn = false, legacy = false, missingFlag = false, blocke
     './LandingSeenMarker': { default: () => null },
     './LandingPage.module.css': { default: {} },
     '@/components/LandingStories': { default: () => null },
+    '@/components/events/SocksBanner': { SocksBanner: () => assert.fail('Socks banner rendered without its feature flag') },
     '@/lib/supabase/request': { getRequestAuthContext: async () => ({ user }) },
     '@/lib/supabase/server': { createAdminClient: () => admin },
     '@/lib/dating-cards-queue': { syncOpenCardQueue: async () => writeAttempts.push('queue sync') },

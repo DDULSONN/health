@@ -11,6 +11,11 @@ const withPWA = withPWAInit({
   disable: process.env.NODE_ENV === "development",
   runtimeCaching: [
     {
+      // Never replay a giveaway claim or an admin view from a different account.
+      urlPattern: /^https?:\/\/[^/]+\/(?:api\/)?(?:admin\/)?events\/socks(?:\/|[?#]|$)/i,
+      handler: "NetworkOnly",
+    },
+    {
       // Never restore the old free sample or a paid order page from an offline cache.
       urlPattern: /^https?:\/\/[^/]+\/(?:api\/)?saju(?:\/|[?#]|$)/i,
       handler: "NetworkOnly",

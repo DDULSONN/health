@@ -3,6 +3,7 @@
 // Intentional UX changes must be regression-tested and explicitly re-baselined.
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const ts = require('typescript'), assert = require('node:assert/strict');
+const { withoutYearEndSocks } = require('./fixtures/year-end-socks-contract.cjs');
 const root = path.resolve(__dirname, '..');
 function contract(source) {
   source = require('./fixtures/private-contact-contract.cjs').withoutPrivateView(source);
@@ -19,7 +20,8 @@ function contract(source) {
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
 function withoutInstagramSpotlightAdmin(source) {
-  source = source.replace(/\r\n?/g, '\n');
+  // Shared My Page entry point for the existing voucher and Love Pass checks.
+  source = withoutYearEndSocks(source, 'app/mypage/page.tsx');
   // Only these feature-gated additions are reviewed separately by the actual
   // admin spotlight browser test. Keep the old voucher and match contract.
   if (source.includes('const AdminInstagramSpotlightPanel = dynamic(')) {
@@ -63,13 +65,20 @@ module.exports = { contract, withoutInstagramSpotlightAdmin, withoutNewCandidate
 if (require.main === module) {
   const { test } = require('node:test');
   const baseline = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/site-button-tone-contract.json'), 'utf8'));
+  test('landing has exactly one reviewed gated socks banner and import', () => {
+    const file = 'app/landing/page.tsx';
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    withoutYearEndSocks(source, file);
+    assert.throws(() => withoutYearEndSocks(source.replace('=== "1" && <SocksBanner', '=== "0" && <SocksBanner'), file));
+    assert.throws(() => withoutYearEndSocks(source + source, file));
+  });
   for (const [file, hash] of Object.entries(baseline.files)) {
     test('reviewed presentation contract: ' + file, () => {
       const raw = require('./fixtures/love-pass-view-contract.cjs').withoutLovePassCardView(fs.readFileSync(path.join(root, file), 'utf8'), file);
       const source = file === 'app/mypage/page.tsx' ? withoutNewCandidateNoticeType(raw)
         : file === 'app/community/dating/cards/page.tsx' ? require('./fixtures/love-pass-payment-contract.cjs').withoutSingleCandidateHomeChanges(
           require('./fixtures/matching-participation-contract.cjs').withoutParticipationMetadata(
-            require('./fixtures/contact-checkout-contract.cjs').withoutCheckoutObservations(raw))) : raw;
+            require('./fixtures/contact-checkout-contract.cjs').withoutCheckoutObservations(withoutYearEndSocks(raw, file)))) : raw;
       assert.equal(contract(source), hash, 'Non-style changes require behavior tests and a reviewed baseline');
       assert.equal(contract(source.replace(/\r?\n/g, '\r\n')), hash, 'Windows checkout must match');
       assert.equal(contract(source.replace(/\r\n/g, '\n')), hash, 'Linux checkout must match');

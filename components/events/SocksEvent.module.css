@@ -1,0 +1,103 @@
+.page {
+  min-height: calc(100dvh - 9rem);
+  padding: clamp(12px, 4vw, 40px) 12px;
+  background: #f7f3e9;
+  color: #173d35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  letter-spacing: -.02em;
+}
+
+.card {
+  max-width: 34rem;
+  margin: auto;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #fffef9;
+  box-shadow: 0 8px 36px #493c1e12, 0 0 0 1px #493c1e12;
+}
+
+.hero {
+  position: relative;
+  padding: clamp(18px, 5vw, 30px);
+  color: #fffae8;
+  background: radial-gradient(ellipse at 80% 0, #256651, transparent 78%), #103e34;
+}
+
+.hero::after {
+  position: absolute;
+  content: "";
+  inset: auto 0 0;
+  height: 6px;
+  background: repeating-linear-gradient(125deg, #bc333d 0 13px, #fff3d6 13px 17px, #e6ad46 17px 20px, #fff3d6 20px 24px, #276d55 24px 37px, #fff3d6 37px 41px);
+}
+
+.hero h1 {
+  margin-top: 14px;
+  font-size: clamp(20px, 6.4vw, 36px);
+  font-weight: 900;
+  line-height: 1.24;
+  letter-spacing: -.06em;
+}
+
+.art {
+  position: absolute;
+  width: 39%;
+  right: 2%;
+  top: 48%;
+  transform: translateY(-50%);
+}
+
+.primary, .secondary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 50px;
+  width: 100%;
+  cursor: pointer;
+  border-radius: 14px;
+  padding: .65rem;
+  color: white;
+  background: #b42637;
+  font-weight: 800;
+}
+
+.primary:hover { background: #961e2e; }
+.primary:disabled { cursor: wait; opacity: .65; }
+.secondary { background: #edf5ee; color: #175340; font-size: 14px; min-height: 44px; }
+.secondary:hover { background: #dfeee1; }
+
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #216452;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 5px;
+  background: white;
+  border: 1px solid #aabcb4;
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: #152f27;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.page :focus-visible {
+  outline: 3px solid #006456;
+  outline-offset: 3px;
+}
+
+.page :is(input, textarea, button, a, summary) {
+  scroll-margin-block: 6rem;
+}

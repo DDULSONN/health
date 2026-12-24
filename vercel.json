@@ -30,6 +30,10 @@
       "schedule": "43 18 * * *"
     },
     {
+      "path": "/api/cron/year-end-socks-cleanup",
+      "schedule": "5 15 * * *"
+    },
+    {
       "path": "/api/cron/dating-instagram-spotlight-cleanup",
       "schedule": "47 18 * * *"
     },
