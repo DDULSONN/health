@@ -203,6 +203,7 @@ export default function OneOnOneHomePanel({
   onReload,
   onRetryRecommendations,
   arrivedFromOnboarding,
+  addOpenCardHref,
   viewerLoggedIn,
   profileStartHref,
   profileStartCta,
@@ -239,6 +240,7 @@ export default function OneOnOneHomePanel({
   focusedMatchId?: string | null;
   focusedCandidateId?: string | null;
   arrivedFromOnboarding: boolean;
+  addOpenCardHref?: string;
   onReported: (result: DatingReportResult) => void;
   onReload: () => void;
   onRetryRecommendations?: () => void;
@@ -472,8 +474,9 @@ export default function OneOnOneHomePanel({
   return (
     <section id="one-on-one-candidates" className="mb-5 rounded-2xl border border-neutral-200 bg-white p-4 shadow-none md:p-6">
       {arrivedFromOnboarding && viewerLoggedIn && hasOneOnOneCard && !loading && !sessionError && !error && data?.hasSentRequest !== true ? (
-        <div role="status" className="mb-2">
+        <div role="status" className="mb-2 flex flex-wrap items-center justify-between gap-x-2">
           <p className="text-sm font-black text-emerald-900">1:1 신청서 작성 완료</p>
+          {addOpenCardHref && <Link href={addOpenCardHref} prefetch={false} className="inline-flex min-h-11 items-center text-xs text-neutral-600 underline underline-offset-4">오픈카드 추가(선택)</Link>}
         </div>
       ) : null}
       <div>

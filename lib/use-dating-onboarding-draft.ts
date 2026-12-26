@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { clearDatingDraft, readDatingDraft, writeDatingDraft, type DatingDraft } from "@/lib/dating-onboarding-draft";
 
 type Snapshot = Pick<DatingDraft, "step" | "targets" | "fields">;
 
-export function useDatingOnboardingDraft(userId: string | null, snapshot: Snapshot, enabled: boolean) {
+export function useDatingOnboardingDraft(userId: string | null, snapshot: Snapshot, enabled: boolean,
+  restore: (saved: DatingDraft) => boolean) {
+  const restoreCurrent = useEffectEvent((saved: DatingDraft) => enabled && restore(saved));
   const [pendingDraft, setPendingDraft] = useState<DatingDraft | null>(null);
   const [ready, setReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saved" | "unavailable">("idle");
@@ -18,7 +20,8 @@ export function useDatingOnboardingDraft(userId: string | null, snapshot: Snapsh
     queueMicrotask(() => {
       if (!active) return;
       stopped.current = false;
-      setPendingDraft(userId ? readDatingDraft(userId) : null);
+      const saved = userId ? readDatingDraft(userId) : null;
+      setPendingDraft(saved && !restoreCurrent(saved) ? saved : null);
       setReady(Boolean(userId));
       setSaveStatus("idle");
     });

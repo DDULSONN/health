@@ -3,7 +3,7 @@
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), http = require('node:http');
 const webpack = require('webpack');
 const root = path.resolve(__dirname, '..');
-async function startPreview(port = 0, entry = 'profile-writing-browser.tsx') {
+async function startPreview(port = 0, entry = 'profile-writing-browser.tsx', events = false) {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gymtools-writing-preview-'));
   const adapter = path.join(__dirname, 'fixtures/profile-ux-adapters.tsx');
   await new Promise((resolve, reject) => {
@@ -14,7 +14,7 @@ async function startPreview(port = 0, entry = 'profile-writing-browser.tsx') {
         'next/link': adapter, 'next/image': adapter, 'next/navigation': adapter,
         '@/lib/supabase/client': adapter, '@/components/DatingAdultNotice': adapter, '@': root,
       } },
-      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_SITE_URL': JSON.stringify('http://127.0.0.1'), 'process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED': '"0"', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"' })],
+      plugins: [new webpack.DefinePlugin({ 'process.env': '{}', 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_SITE_URL': JSON.stringify('http://127.0.0.1'), 'process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED': JSON.stringify(events ? '1' : '0'), 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': JSON.stringify(events ? '1' : '0') })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: path.join(__dirname, 'fixtures/profile-ux-loader.cjs') }] },
     });
     compiler.run((error, stats) => { compiler.close(() => {}); if (error || stats.hasErrors()) reject(error || Error(stats.toString({ all: false, errors: true }))); else resolve(); });

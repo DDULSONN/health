@@ -34,7 +34,7 @@ const {chromium}=require('./test-browser-runtime.cjs');
    });
    await page.goto(origin+'/community/dating/cards?tab=open_cards');
    const gender=page.getByRole('region',{name:'처음 카드 보기'});
-   await gender.waitFor();
+   await gender.waitFor().catch(async error=>{throw new Error([error.message,...errors,await page.locator('body').innerText()].join('\n'));});
    assert.equal(await page.getByRole('region',{name:'내 소개 시작하기'}).count(),0,'one choice at a time before gender is saved');
    assert.equal(await gender.getByRole('button').count(),2);
    assert.equal(await gender.getByRole('button').first().evaluate(e=>getComputedStyle(e).backgroundColor),await gender.getByRole('button').last().evaluate(e=>getComputedStyle(e).backgroundColor));

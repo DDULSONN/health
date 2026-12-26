@@ -34,7 +34,7 @@ const root=path.resolve(__dirname,'..');
         assert.fail('unexpected write '+url.pathname);
       });
       await context.addInitScript(()=>localStorage.setItem('gymtools:dating-onboarding-draft:v1:fixture-member',JSON.stringify({version:1,userId:'fixture-member',savedAt:Date.now(),step:3,targets:{open:true,oneOnOne:true},fields:{nickname:'테스트',sex:'female',name:'테스트이름',birthYear:'1996',heightCm:'165',job:'회사원',region:'서울',introText:'보존할 자기소개 한글 문장입니다.',strengthsText:'약속을 잘 지켜요.',preferredPartnerText:'대화가 잘 통하는 분',smoking:'non_smoker',workoutFrequency:'3_4',trainingYears:'1',instagramId:'fixture.test',total3Lift:'',photoVisibility:'blur'}})));
-      await page.goto(origin+'/onboarding/dating');await page.getByRole('button',{name:'이어서 작성',exact:true}).click();
+      await page.goto(origin+'/onboarding/dating');await page.locator('[data-draft-resumed="3"]').waitFor();
       if(scenario==='oneOnly'){
         await page.getByRole('button',{name:'생활 정보',exact:true}).click();
         await page.locator('#onboarding-field-instagramId').fill('');

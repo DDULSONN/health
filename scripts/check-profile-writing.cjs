@@ -51,11 +51,19 @@ test('draft/schema/upload unchanged; registration only adds the separately teste
     const source = file === 'app/api/dating/1on1/cards/route.ts' ? read(file)
       .replace('import { after, NextResponse } from "next/server";\nimport { grantReturnProfileRewardSafely } from "@/lib/return-profile-reward-server";', 'import { NextResponse } from "next/server";')
       .replace(/  \/\/ Optional benefit: never turn a successful registration into a failure\.\n  try \{\n    after\(\(\) => grantReturnProfileRewardSafely\(admin, user.id\)\);\n  \} catch \{\n    console.warn\("\[return-profile-reward\] deferred to next authenticated visit"\);\n  \}\n/, '') : read(file);
-    assert.equal(source, base(file), file);
+    // Retrieval now supports same-audience automatic resume. All local writes,
+    // flush guards, cleanup and logout behavior stay pinned to the original hook.
+    if (file === 'lib/use-dating-onboarding-draft.ts') {
+      const persistence = text => text.slice(text.indexOf('  const flush ='));
+      assert.match(source, /saved && !restoreCurrent\(saved\) \? saved : null/);
+      assert.equal(persistence(source), persistence(base(file)), file);
+    } else assert.equal(source, base(file), file);
   }
   // Pin to deployed handlers including the validated friend-link return; UI polish must not change them.
   const file = 'app/onboarding/dating/page.tsx', before = execFileSync('git', ['show', '550ef281:' + file], { cwd: root, encoding: 'utf8' }).replace(/\r\n/g, '\n'), after = read(file);
-  const handlers = s => s.slice(s.indexOf('  const validateStep ='), s.indexOf('  if (checking)'));
+  // Step navigation is covered separately by check-onboarding-polish and the 4/5-step browser journeys.
+  const handlers = s => [s.slice(s.indexOf('  const validateStep ='), s.indexOf('  const fieldErrors =')),
+    s.slice(s.indexOf('  const uploadOpenCardPhotos ='), s.indexOf('  if (checking)'))].join('\n');
   assert.equal(handlers(after), handlers(before));
   const changed = execFileSync('git', ['diff', '--name-only'], { cwd: root, encoding: 'utf8' });
   // Payment confirmation has an exact-baseline check in check-all-pass-profile-offer.cjs.

@@ -79,10 +79,60 @@ const freshPath = '/onboarding/dating?target=one_on_one';
   try {
     browser = await chromium.launch({ headless: true });
     for (const width of [320, 390, 1280]) {
+      const f = await fixture(width, 'none'), { page } = f;
+      await page.goto(origin + '/onboarding/dating');
+      const btn = name => page.getByRole('button', { name, exact: true });
+      const preview = page.getByRole('article', { name: '1:1 프로필 미리보기' });
+      assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuemax'), '4');
+      assert.equal(await page.getByRole('button', { name: /^오픈카드\s*공개 순서/ }).getAttribute('aria-pressed'), 'false');
+      await btn('여자').click();
+      for (const [id, text] of Object.entries({name:'예시',birthYear:'1996',heightCm:'166',job:'기획자',region:'서울'})) await field(page,id).fill(text);
+      await next(page);
+      await field(page,'introText').fill('직접 쓴 문장');
+      await page.locator('summary').filter({hasText:'태그로 소개 쓰기'}).click();
+      await btn('러닝').click(); await btn('다정한').click(); await btn('카페').click();
+      const intro = await field(page,'introText').inputValue();
+      assert.ok(intro.startsWith('직접 쓴 문장\n'));
+      await page.locator('summary').filter({hasText:'상대에게 보이는'}).click();
+      assert.ok((await preview.innerText()).includes('직접 쓴 문장'));
+      assert.ok((await preview.innerText()).includes('커피'));
+      await page.getByRole('button',{name:/러닝/, pressed:true}).click();
+      assert.equal(await field(page,'introText').inputValue(), '직접 쓴 문장');
+      await btn('러닝').click();
+      await field(page,'strengthsText').fill('직접 고친 강점');
+      assert.ok((await preview.innerText()).includes('직접 고친 강점'));
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.screenshot({ path:path.join(output, 'tags-' + width + '.png'), fullPage:true });
+      await page.reload();
+      await page.locator('[data-draft-resumed="1"]').waitFor();
+      assert.equal(await field(page,'introText').inputValue(),intro);
+      assert.equal(await field(page,'strengthsText').inputValue(),'직접 고친 강점');
+      assert.equal(await field(page,'instagramId').count(),0);
+      await next(page);
+      await field(page,'photo0').waitFor({state:'attached'});
+      await btn('이전').click();
+      assert.equal(await field(page,'introText').inputValue(),intro);
+      await next(page);
+      for (const i of [0,1]) await field(page, 'photo'+i).setInputFiles({name:'photo.png',mimeType:'image/png',buffer:PNG});
+      await next(page);
+      await preview.waitFor();
+      assert.equal(await preview.getByRole('img').count(),2);
+      assert.equal(f.posts.length,0);
+      assert.equal(await page.getByRole('checkbox').count(),5);
+      for(const box of await page.getByRole('checkbox').all()) await box.check();
+      await page.locator('[data-onboarding-submit]').click();
+      await page.waitForFunction(()=>window.fixtureRedirect?.includes('from=onboarding'));
+      assert.deepEqual(f.posts.map(p=>p.path),['/api/dating/1on1/upload','/api/dating/1on1/upload','/api/dating/1on1/cards']);
+      assert.equal(f.posts[2].body.intro_text,intro);
+      assert.ok(!('instagram_id' in f.posts[2].body));
+      assert.deepEqual(f.errors,[]); passed++; await f.context.close();
+    }
+    for (const width of [320, 390, 1280]) {
       const f = await fixture(width), { page } = f;
       await page.goto(origin + '/community/dating/cards?tab=one_on_one');
       const start = page.getByRole('link', { name: '기존 프로필로 시작하기', exact: true });
-      await start.waitFor(); assert.equal(await start.getAttribute('href'), freshPath);
+      await start.waitFor().catch(async error => { throw new Error([error.message, ...f.errors, await page.locator('body').innerText()].join('\n')); });
+      assert.equal(await start.getAttribute('href'), freshPath);
       await start.click(); await importButton(page).waitFor();
       assert.equal(await page.getByRole('button', { name: /^1:1 매칭\s*다른 회원에게 추천/ }).getAttribute('aria-pressed'), 'true');
       await field(page, 'region').fill('부산 수영구');
@@ -208,7 +258,7 @@ const freshPath = '/onboarding/dating?target=one_on_one';
       await next(page); assert.equal(await page.getByRole('checkbox').count(), 6);
       assert.equal(f.posts.length, 0); assert.deepEqual(f.errors, []); passed++; await f.context.close();
     }
-    // Drafts need explicit resume/import. Personal fields and new photos must survive the shortcut.
+    // Same-target drafts resume automatically, importing from a different profile stays explicit.
     {
       const f = await fixture(390), { page } = f;
       await f.context.addInitScript(() => localStorage.setItem('gymtools:dating-onboarding-draft:v1:fixture-member', JSON.stringify({
@@ -216,9 +266,9 @@ const freshPath = '/onboarding/dating?target=one_on_one';
         targets: { open: false, oneOnOne: true }, fields: { name: '작성하던 이름', job: '원래 직업', birthYear: '1993', introText: '쓰던 인사말' },
       })));
       await page.goto(origin + freshPath);
-      const resume = page.getByRole('button', { name: '이어서 작성', exact: true });
-      await resume.waitFor(); assert.equal(await importButton(page).count(), 0);
-      await resume.click(); await importButton(page).click();
+      await page.locator('[data-draft-resumed="1"]').waitFor();
+      assert.equal(await field(page, 'introText').inputValue(), '쓰던 인사말');
+      await importButton(page).click();
       await page.getByText('오픈카드 내용을 가져왔어요.', { exact: false }).waitFor();
       assert.equal(await field(page, 'name').isVisible(), false);
       await next(page);
@@ -263,17 +313,18 @@ const freshPath = '/onboarding/dating?target=one_on_one';
       assert.equal(await importButton(page).count(), 0);
       assert.equal(f.posts.length, 0); assert.deepEqual(f.errors, []); passed++; await f.context.close();
     }
-    for (const search of ['', '?target=one_on_one', '?next=instant_open_card&target=one_on_one']) {
+    for (const search of ['', '?target=one_on_one', '?target=open_card', '?next=instant_open_card&target=one_on_one']) {
       const f = await fixture(390, 'none'), { page } = f;
       await f.context.addInitScript(() => localStorage.setItem('gymtools:dating-onboarding-draft:v1:fixture-member', JSON.stringify({
         version: 1, userId: 'fixture-member', savedAt: Date.now(), step: 0,
         targets: { open: true, oneOnOne: true }, fields: { name: '작성하던 이름', job: '회사원' },
       })));
       await page.goto(origin + '/onboarding/dating' + search);
-      await page.getByRole('button', { name: '이어서 작성', exact: true }).click();
+      if (search) await page.getByRole('button', { name: '이어서 작성', exact: true }).click();
+      else await page.locator('[data-draft-resumed="0"]').waitFor();
       assert.equal(await page.getByRole('button', { name: /^오픈카드\s*공개 순서/ }).getAttribute('aria-pressed'), search === '?target=one_on_one' ? 'false' : 'true');
       const one = page.getByRole('button', { name: /^1:1 매칭\s*다른 회원에게 추천/ });
-      assert.equal(await one.getAttribute('aria-pressed'), search.includes('instant_open_card') ? 'false' : 'true');
+      assert.equal(await one.getAttribute('aria-pressed'), search.includes('open_card') ? 'false' : 'true');
       assert.equal(f.posts.length, 0); assert.deepEqual(f.errors, []); passed++; await f.context.close();
     }
     console.log(JSON.stringify({ passed, productionRequests: 0, screenshots: output }));

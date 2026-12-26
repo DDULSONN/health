@@ -13,7 +13,7 @@ const entry = load('lib/dating-onboarding-entry.ts');
 const photos = load('lib/dating-open-card-photo-import.ts');
 test('explicit target survives auth redirects; instant paid flow takes precedence', () => {
   for (const [search, expected] of [['', 'combined'], ['?target=one_on_one', 'one_on_one'], ['?target=unknown', 'combined'],
-    ['?target=open', 'combined'], ['?next=instant_open_card&target=one_on_one', 'instant_open_card']]) {
+    ['?target=open', 'combined'], ['?target=open_card', 'open_card'], ['?next=instant_open_card&target=one_on_one', 'instant_open_card']]) {
     assert.equal(entry.onboardingEntry(search), expected);
     assert.equal(entry.onboardingEntry('?' + entry.onboardingEntryHref(expected).split('?')[1]), expected);
   }
@@ -24,9 +24,12 @@ for (const open of [false, true]) for (const oneOnOne of [false, true]) {
     test('one-on-one/instant isolation including restored drafts ' + JSON.stringify({ available, saved }), () => {
       assert.deepEqual(entry.onboardingTargets('one_on_one', available, saved), { open: false, oneOnOne });
       assert.deepEqual(entry.onboardingTargets('instant_open_card', available, saved), { open, oneOnOne: false });
+      assert.deepEqual(entry.onboardingTargets('open_card', available, saved), { open, oneOnOne: false });
       const both = entry.onboardingTargets('combined', available, saved);
       assert.ok(!both.open || open); assert.ok(!both.oneOnOne || oneOnOne);
-      if (!saved) assert.deepEqual(both, available);
+      const openDraft = open && saved?.open, oneDraft = oneOnOne && saved?.oneOnOne;
+      if (openDraft || oneDraft) assert.deepEqual(both, { open: openDraft, oneOnOne: oneDraft });
+      else assert.deepEqual(both, { open: open && !oneOnOne, oneOnOne });
     });
   }
 }

@@ -7,6 +7,8 @@ import { DatingPhotoUploadError, uploadDatingPhoto } from "@/lib/dating-photo-up
 import { fetchClientJson } from "@/lib/client-json-request";
 import { useDatingPhotoPreparation } from "@/lib/use-dating-photo-preparation";
 import PhotoPreparationStatus from "@/components/dating/PhotoPreparationStatus";
+import ProfileSentencePicker from "@/components/dating/ProfileSentencePicker";
+import DatingProfilePreview from "@/components/dating/DatingProfilePreview";
 import { getDatingBirthYearErrorMessage, parseDatingBirthYear } from "@/lib/dating-age";
 import { ONE_ON_ONE_HOME_HREF } from "@/lib/dating-navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -208,6 +210,15 @@ function OneOnOnePublicLanding({ checking = false, returnTo = "/dating/1on1" }: 
   );
 }
 
+function useLocalPhoto() {
+  const [slot, setSlot] = useState<{ file: File; url: string } | null>(null);
+  useEffect(() => () => { if (slot) URL.revokeObjectURL(slot.url); }, [slot]);
+  function select(file: File | null) {
+    setSlot(file ? { file, url: URL.createObjectURL(file) } : null);
+  }
+  return [slot?.file ?? null, select, slot?.url] as const;
+}
+
 export default function DatingOneOnOnePage() {
   return (
     <Suspense fallback={<OneOnOnePublicLanding checking />}>
@@ -242,8 +253,8 @@ function DatingOneOnOnePageContent() {
   const [preferredPartnerText, setPreferredPartnerText] = useState("");
   const [smoking, setSmoking] = useState<"non_smoker" | "occasional" | "smoker">("non_smoker");
   const [workoutFrequency, setWorkoutFrequency] = useState("");
-  const [photoSlotOne, setPhotoSlotOne] = useState<File | null>(null);
-  const [photoSlotTwo, setPhotoSlotTwo] = useState<File | null>(null);
+  const [photoSlotOne, setPhotoSlotOne, previewOne] = useLocalPhoto();
+  const [photoSlotTwo, setPhotoSlotTwo, previewTwo] = useLocalPhoto();
   const photoPreparation = useDatingPhotoPreparation(PHOTO_MAX_FILE_SIZE, { snapshotPickedFile: true });
   const [existingPhotoUrls, setExistingPhotoUrls] = useState<string[]>([]);
 
@@ -852,6 +863,8 @@ function DatingOneOnOnePageContent() {
 
           {formStep === 3 && (
             <div className="grid gap-5">
+              <ProfileSentencePicker values={{ introText, strengthsText, preferredPartnerText }}
+                setters={{ introText: setIntroText, strengthsText: setStrengthsText, preferredPartnerText: setPreferredPartnerText }} />
               {[
                 { id: "intro", label: "자기소개", hint: "일상, 성격, 취미처럼 나를 자연스럽게 소개해주세요.", value: introText, setter: setIntroText, maxLength: 2000 },
                 { id: "strengths", label: "내 강점", hint: "상대가 알면 좋을 나만의 장점을 적어주세요.", value: strengthsText, setter: setStrengthsText, maxLength: 1000 },
@@ -976,6 +989,9 @@ function DatingOneOnOnePageContent() {
             </div>
           )}
 
+          <DatingProfilePreview fields={{ name, birthYear, heightCm, job, region, introText, strengthsText, preferredPartnerText }}
+            previews={[previewOne ?? existingPhotoUrls[0] ?? null, previewTwo ?? existingPhotoUrls[1] ?? null]}
+            review={formStep === 5} />
           <div className="mt-8 flex gap-2">
             {formStep > 1 && (
               <button type="button" onClick={() => moveToStep(formStep - 1)} disabled={submitting} className="h-14 min-w-24 rounded-full border border-neutral-200 bg-white px-5 text-sm font-black text-neutral-700 disabled:opacity-50">

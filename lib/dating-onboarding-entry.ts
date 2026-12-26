@@ -1,26 +1,32 @@
 import type { DraftFields } from "@/lib/dating-onboarding-draft";
 
 export const ONE_ON_ONE_ONBOARDING_HREF = "/onboarding/dating?target=one_on_one";
-export type OnboardingEntry = "combined" | "one_on_one" | "instant_open_card";
+export const OPEN_CARD_ONBOARDING_HREF = "/onboarding/dating?target=open_card";
+export type OnboardingEntry = "combined" | "one_on_one" | "open_card" | "instant_open_card";
 type Targets = { open: boolean; oneOnOne: boolean };
 
 export function onboardingEntry(search: string): OnboardingEntry {
   const params = new URLSearchParams(search);
   // The existing paid-registration return flow always takes precedence.
   if (params.get("next") === "instant_open_card") return "instant_open_card";
+  if (params.get("target") === "open_card") return "open_card";
   return params.get("target") === "one_on_one" ? "one_on_one" : "combined";
 }
 
 export function onboardingEntryHref(entry: OnboardingEntry) {
+  if (entry === "open_card") return OPEN_CARD_ONBOARDING_HREF;
   return entry === "instant_open_card" ? "/onboarding/dating?next=instant_open_card"
     : entry === "one_on_one" ? ONE_ON_ONE_ONBOARDING_HREF : "/onboarding/dating";
 }
 
 export function onboardingTargets(entry: OnboardingEntry, available: Targets, saved?: Targets): Targets {
-  if (entry === "instant_open_card") return { open: available.open, oneOnOne: false };
+  if (entry === "instant_open_card" || entry === "open_card") return { open: available.open, oneOnOne: false };
   if (entry === "one_on_one") return { open: false, oneOnOne: available.oneOnOne };
-  const selected = saved ? { open: available.open && saved.open, oneOnOne: available.oneOnOne && saved.oneOnOne } : available;
-  return selected.open || selected.oneOnOne ? { ...selected } : { ...available };
+  if (saved) {
+    const selected = { open: available.open && saved.open, oneOnOne: available.oneOnOne && saved.oneOnOne };
+    if (selected.open || selected.oneOnOne) return selected;
+  }
+  return { open: available.open && !available.oneOnOne, oneOnOne: available.oneOnOne };
 }
 
 export type ReusableOpenCard = Record<string, unknown> & { id: string; owner_user_id: string };

@@ -34,7 +34,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDatingDraftResume } from "@/lib/use-dating-draft-resume";
 import { canResumeDatingDraft } from "@/lib/dating-draft-resume";
-import { ONE_ON_ONE_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
+import { ONE_ON_ONE_ONBOARDING_HREF, OPEN_CARD_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
 import DatingDraftResumeCard from "@/components/dating/DatingDraftResumeCard";
 import { ONE_ON_ONE_HOME_HREF } from "@/lib/dating-navigation";
 import DatingAdultNotice from "@/components/DatingAdultNotice";
@@ -3213,11 +3213,14 @@ function OpenCardsContent() {
     !searchParams.get("focus") && !arrivedFromDatingOnboarding ? contactNoticeViewer : null;
   const waitingForCard = Boolean(pendingOpenCard && openCardPresenceReady && !openCardPresenceError && contactNoticeViewer);
   const returningWithReply = showOneOnOneContact && contactHomeNotice?.returning && contactHomeNotice.hasReply;
-  const hasProfileDraft = canResumeDatingDraft(profileDraft, { open: hasAnyOpenCardProfile, oneOnOne: hasActiveOneOnOneProfile });
+  const hasProfileDraft = canResumeDatingDraft(profileDraft, { open: hasActiveMyOpenCard, oneOnOne: hasActiveOneOnOneProfile });
   const showDraftResumeCard = !showLoveFortuneSection && viewerSessionReady && viewerLoggedIn &&
-    viewerPhoneVerified && homeProfilePresenceReady && hasProfileDraft;
+    viewerPhoneVerified && !viewerSessionError && homeProfilePresenceReady && hasProfileDraft;
+  const showInboxNotice = Boolean(oneOnOneEntry?.hasIncoming && !returningWithReply);
+  const showMatchNotice = Boolean(showOneOnOneContact && contactHomeNotice && !showInboxNotice);
   const showProfileStartCard =
     !showOneOnOneSection && !showLoveFortuneSection && !showDraftResumeCard && !startViewer &&
+    !showInboxNotice && !showMatchNotice &&
     viewerSessionReady && !viewerSessionError &&
     !(showOpenCardSection && viewerLoggedIn && hasAnyOpenCardProfile && !hasActiveOneOnOneProfile) &&
     (!showOpenCardSection || cardsAudience?.status === "guest" || cardsAudience?.status === "resolved" || cardsAudience?.status === "admin") &&
@@ -3227,7 +3230,7 @@ function OpenCardsContent() {
     openCardPresenceReady &&
     Boolean(hasActiveMyOpenCard || reactivatableOpenCard || firstQueueBoostCard);
   const profileStartPath = showOneOnOneSection || (hasAnyOpenCardProfile && !hasActiveOneOnOneProfile)
-    ? ONE_ON_ONE_ONBOARDING_HREF : "/onboarding/dating";
+    ? ONE_ON_ONE_ONBOARDING_HREF : hasActiveOneOnOneProfile ? OPEN_CARD_ONBOARDING_HREF : "/onboarding/dating";
   const profileStartHref = viewerLoggedIn ? profileStartPath : buildLoginRedirect(profileStartPath);
   const profileStartTitle = !viewerLoggedIn
     ? "마음에 드는 분이 있나요?"
@@ -3237,7 +3240,7 @@ function OpenCardsContent() {
         ? "1:1 추천도 받아볼까요?"
         : "오픈카드에서도 만나보세요";
   const profileStartBody = !viewerLoggedIn || registeredProfileServiceCount === 0
-    ? "내 소개를 올리면 먼저 지원을 받을 수도 있어요."
+    ? "1:1은 인스타 없이 시작할 수 있어요."
     : hasAnyOpenCardProfile
       ? "작성한 오픈카드 내용을 가져와 시작할 수 있어요."
       : "내 카드를 본 회원에게 지원을 받을 수 있어요.";
@@ -3258,6 +3261,7 @@ function OpenCardsContent() {
       action={viewerLoggedIn ? profileStartCta : "가입하고 내 소개 쓰기"}
       loginHref={!viewerLoggedIn && !showQuickMatchSection ? profileStartHref : undefined} />
   ) : null;
+  const profileOffer = showMemberOffers ? <AllPassProfileOfferBanner placement="matching_home_profile_complete" /> : null;
   const showInstantOpenCardHint = viewerSessionReady && viewerLoggedIn && viewerPhoneVerified && !viewerSessionError &&
     openCardPresenceReady && canOfferInstantOpenCard(Boolean(pendingOpenCard), paidRegistration);
   const visibleHomeFeatureTabs = useMemo(
@@ -3316,7 +3320,7 @@ function OpenCardsContent() {
           })}
         </div>
       </section>
-      {oneOnOneEntry?.hasIncoming && !returningWithReply ? (
+      {oneOnOneEntry && showInboxNotice ? (
         <section aria-label="받은 1:1 요청 안내" className="mb-3 flex flex-wrap items-center justify-between gap-x-3 rounded-2xl border border-rose-100 bg-rose-50/70 px-3 py-2">
           <div className="min-w-0 flex-1 basis-36 break-keep py-1.5">
             <p className="text-sm font-semibold text-neutral-900">
@@ -3336,7 +3340,7 @@ function OpenCardsContent() {
           </Link>
         </section>
       ) : null}
-      {contactHomeNotice && showOneOnOneContact && !(startViewer && oneOnOneEntry?.hasIncoming && !returningWithReply) && !(contactHomeNotice.returning && !contactHomeNotice.hasReply && oneOnOneEntry?.hasIncoming) ? (
+      {contactHomeNotice && showMatchNotice ? (
         <section aria-label="서로 수락한 1:1 매칭 안내" className="mb-3 flex flex-wrap items-center gap-x-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-1.5">
           <p className="min-w-0 flex-1 basis-28 break-keep py-1.5 text-sm font-semibold leading-5 text-neutral-900">
             {contactHomeNotice.returning ? <span className="block text-xs font-medium text-rose-700">지난 매칭 이어보기</span> : null}
@@ -3390,7 +3394,7 @@ function OpenCardsContent() {
       ) : null}
       </OneOnOneHomePreview>}
       {showDraftResumeCard && profileDraft ? <DatingDraftResumeCard draft={profileDraft} href="/onboarding/dating" /> : null}
-      {showMemberOffers ? <AllPassProfileOfferBanner placement="matching_home_profile_complete" /> : null}
+      {!showOpenCardSection ? profileOffer : null}
       {!showQuickMatchSection ? profileStartCard : null}
       {showOpenCardSection && viewerLoggedIn ? <PaidRegistrationStatus state={paidRegistration} /> : null}
       {showOpenCardSection && showMemberOffers && viewerPhoneVerified && !openCardsAudienceBlocked &&
@@ -3404,10 +3408,8 @@ function OpenCardsContent() {
           <button type="button" onClick={() => void reloadMyOpenCards()} className="min-h-10 shrink-0 px-2 font-semibold">다시 확인</button>
         </div>
       ) : null}
-      {process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && showOpenCardSection && <SocksBanner />}
       {showOpenCardSection ? <OpenCardExtras userId={viewerSessionReady && viewerLoggedIn && viewerPhoneVerified && !viewerSessionError ? draftUserId : null} /> : null}
-      {process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED === "1" && showOpenCardSection && viewerSessionReady && viewerLoggedIn && !viewerSessionError && draftUserId ? <InstagramSpotlightCard key={draftUserId} /> : null}
-      {showOpenCardSection && homeAdLink && isOneOnOneWaitNotice && !waitingForCard && !oneOnOneEntry && !showOneOnOneContact && !showDraftResumeCard ? (
+      {showOpenCardSection && homeAdLink && isOneOnOneWaitNotice && !startViewer && !showProfileStartCard && !waitingForCard && !oneOnOneEntry && !showOneOnOneContact && !showDraftResumeCard ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1">
           <p className="min-w-0 py-2 text-xs font-semibold text-neutral-700">1:1 매칭은 대기가 없어요</p>
           <div className="flex flex-wrap items-center gap-x-1">
@@ -3822,6 +3824,7 @@ function OpenCardsContent() {
           focusedMatchId={searchParams.get("matchId")}
           focusedCandidateId={previewFocus && previewFocus.viewer === draftUserId ? previewFocus.id : null}
           arrivedFromOnboarding={arrivedFromDatingOnboarding}
+          addOpenCardHref={openCardPresenceReady && !openCardPresenceError && !hasAnyOpenCardProfile && !showDraftResumeCard ? OPEN_CARD_ONBOARDING_HREF : undefined}
           viewerLoggedIn={viewerLoggedIn}
           profileStartHref={profileStartHref}
           profileStartCta={profileStartCta}
@@ -3925,6 +3928,9 @@ function OpenCardsContent() {
           guideOpen={openCardMatchGuideOpen}
           onGuideToggle={() => setOpenCardMatchGuideOpen((open) => !open)}
           showPassOffer={showMemberOffers}
+          event={process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && showOpenCardSection && <SocksBanner />}
+          spotlight={process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED === "1" && showMemberOffers && draftUserId ? <InstagramSpotlightCard key={draftUserId} /> : null}
+          offer={profileOffer}
           showQuizHint={viewerSessionReady && !viewerSessionError && !paidCardsLoading && !paidCardsError}
         />
       ) : null}
@@ -4070,6 +4076,9 @@ function OpenCardsContent() {
 }
 
 function Section({
+  event,
+  spotlight,
+  offer,
   title,
   currentCount,
   paidItems,
@@ -4083,6 +4092,9 @@ function Section({
   showPassOffer,
   showQuizHint,
 }: {
+  event: React.ReactNode;
+  spotlight: React.ReactNode;
+  offer: React.ReactNode;
   title: string;
   currentCount: number;
   paidItems: PaidCard[];
@@ -4128,6 +4140,9 @@ function Section({
         </div>
       </div>
       <InstagramSpotlightFeed
+        event={event}
+        spotlight={spotlight}
+        offer={offer}
         items={items}
         inlineHint={showQuizHint ? <RomanceHint kind="quiz" /> : null}
         paidCards={pinnedPaidItems.length > 0 ? (

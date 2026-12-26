@@ -42,7 +42,7 @@ const makeDraft = extra => ({ version: 1, userId: 'fixture-member', savedAt: Dat
       await page.waitForLoadState('networkidle');
       await page.screenshot({ path: path.join(output, 'home-one-' + width + '.png'), fullPage: true, animations: 'disabled' }); passed++;
       await prompt.getByRole('link', { name: '이어서 작성', exact: true }).click();
-      await page.getByRole('button', { name: '이어서 작성', exact: true }).click();
+      await page.locator('[data-draft-resumed="1"]').waitFor();
       assert.equal(await page.locator('#onboarding-field-introText').inputValue(), makeDraft().fields.introText);
       assert.equal(await page.locator('textarea').count(), 3);
       const example = page.getByRole('button', { name: '평소 어떻게 지내세요? 작성 예시', exact: true });
@@ -79,7 +79,7 @@ const makeDraft = extra => ({ version: 1, userId: 'fixture-member', savedAt: Dat
       assert.equal(await page.locator('#onboarding-field-introText').inputValue(), makeDraft().fields.introText);
       assert.equal(await page.locator('#onboarding-field-strengthsText').inputValue(), '약속을 잘 지키고 상대 이야기를 들어요.');
       await page.locator('[data-onboarding-next]').click();
-      await page.locator('[data-onboarding-next]').click();
+      assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '3');
       await page.getByRole('heading', { name: '사진 두 장', exact: true }).waitFor();
       assert.equal(await page.getByText('오픈카드 사진 공개').count(), 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

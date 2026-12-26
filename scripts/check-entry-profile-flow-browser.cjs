@@ -4,21 +4,27 @@ const {startPreview}=require('./preview-profile-writing.cjs');
 const {chromium}=require('./test-browser-runtime.cjs');
 const draft={version:1,userId:'fixture-member',savedAt:Date.now(),step:1,targets:{open:true,oneOnOne:true},fields:{nickname:'테스트',sex:'female',name:'미리보기',birthYear:'1996',heightCm:'165',job:'회사원',region:'서울',introText:'작성 중인 소개',strengthsText:'',preferredPartnerText:'',smoking:'non_smoker',workoutFrequency:'',trainingYears:'',instagramId:'',total3Lift:'',photoVisibility:'blur'}};
 (async()=>{
- const {server,origin,output}=await startPreview();let browser,passed=0;
+ const {server,origin,output}=await startPreview(0, undefined, true);let browser,passed=0;
  try{
   browser=await chromium.launch({headless:true});
   for(const width of [320,390,1280])for(const scenario of ['guest','new','unverified','draft','existing','missing','error']){
    const context=await browser.newContext({viewport:{width,height:844}}),page=await context.newPage();page.setDefaultTimeout(10000);
    const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
+   if(scenario==='new'||scenario==='guest') await page.clock.setFixedTime(new Date('2026-12-26T12:00:00+09:00'));
+   const items=Array.from({length:8},(_,i)=>({id:'fixture-'+i,display_nickname:'예시회원'+i,sex:'male',age:29,
+    region:'서울',height_cm:178,job:'직장인',training_years:3,photo_visibility:'blur',image_urls:[],
+    ideal_type:'대화가 잘 통하는 사람',strengths_text:'주말에 농구를 해요.',expires_at:'2026-12-28T03:00:00Z',created_at:'2026-12-25T12:00:00Z'}));
    if(scenario==='guest')await context.addInitScript(()=>{window.fixtureAuthMode='guest';});
    if(scenario==='draft')await context.addInitScript(d=>localStorage.setItem('gymtools:dating-onboarding-draft:v1:fixture-member',JSON.stringify(d)),draft);
    await context.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());assert.equal(url.origin,origin,'external request');
+    if(url.pathname==='/api/dating/cards/queue-stats' && (scenario==='guest'||scenario==='new'))
+     return route.fulfill({json:{male:{public_count:8,pending_count:0,slot_limit:45},female:{public_count:0,pending_count:0,slot_limit:45}}});
     if(req.method()!=='GET'){
      writes.push(url.pathname);assert.ok(['/api/analytics/onboarding','/api/analytics/payment-funnel'].includes(url.pathname),'no account/payment/refresh mutations');
      return route.fulfill({status:204});
     }
-    if(url.pathname==='/api/dating/cards/list')return route.fulfill({json:{items:[],hasMore:false,audience:{status:scenario==='guest'?'guest':scenario==='missing'?'missing':'resolved',viewerSex:scenario==='missing'?null:'female',targetSex:scenario==='missing'?null:'male',source:'metadata',canSwitchSex:false,requiresSexSelection:scenario==='missing'}}});
+    if(url.pathname==='/api/dating/cards/list')return route.fulfill({json:{items:scenario==='new'||scenario==='guest'?items:[],hasMore:false,audience:{status:scenario==='guest'?'guest':scenario==='missing'?'missing':'resolved',viewerSex:scenario==='missing'?null:'female',targetSex:scenario==='missing'?null:'male',source:'metadata',canSwitchSex:false,requiresSexSelection:scenario==='missing'}}});
     if(url.pathname==='/api/mypage/summary')return route.fulfill({json:{profile:{nickname:'테스트',phone_verified:scenario!=='unverified'},isAdmin:false}});
     if(url.pathname==='/api/dating/cards/my')return scenario==='error'?route.fulfill({status:503,json:{error:'조회 실패'}}):route.fulfill({json:{items:scenario==='existing'?[{id:'fixture-open',status:'pending'}]:[]}});
     if(url.pathname==='/api/dating/1on1/write-status')return route.fulfill({json:{phoneVerified:scenario!=='unverified',canWrite:scenario!=='existing',writeStatus:'approved',activeRequestStatus:scenario==='existing'?'approved':null}});
@@ -34,6 +40,15 @@ const draft={version:1,userId:'fixture-member',savedAt:Date.now(),step:1,targets
    }else assert.equal(await start.count(),0);
    assert.equal(await page.getByRole('region',{name:'처음 카드 보기'}).count(),scenario==='missing'?1:0);
    assert.equal(await page.getByRole('region',{name:'작성 중인 프로필',exact:true}).count(),scenario==='draft'?1:0);
+   if(scenario==='new'||scenario==='guest'){
+    const banner=page.locator('a[href="/events/socks"]');
+    assert.equal(await banner.count(),1);
+    const y=async node=>(await node.boundingBox()).y;
+    assert.ok(await y(page.getByText('예시회원1',{exact:true})) < await y(banner));
+    assert.ok(await y(banner) < await y(page.getByText('예시회원2',{exact:true})));
+    if(scenario==='guest') assert.equal(await page.locator('a[href="/dating/love-pass"]').count(),0);
+    if(scenario==='new') assert.ok(await y(page.getByText('예시회원5',{exact:true})) < await y(page.getByText('인스타 소개 신청',{exact:true})));
+   }
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await page.screenshot({path:path.join(output,`home-${scenario}-${width}.png`),fullPage:true});
    if(scenario==='guest'){
@@ -52,7 +67,7 @@ const draft={version:1,userId:'fixture-member',savedAt:Date.now(),step:1,targets
      await page.getByRole('button',{name:/^1대1매칭/}).click();await page.waitForLoadState('networkidle');
      assert.equal(await page.getByText('내 소개를 올리면 추천이 시작돼요',{exact:true}).count(),0);
      await page.getByRole('region',{name:'작성 중인 프로필',exact:true}).getByRole('link').click();
-     await page.getByRole('button',{name:'이어서 작성',exact:true}).click();
+     await page.locator('[data-draft-resumed="1"]').waitFor();
      assert.equal(await page.locator('#onboarding-field-introText').inputValue(),draft.fields.introText);
     }else{
      await start.getByRole('link').first().click();

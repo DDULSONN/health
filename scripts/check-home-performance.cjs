@@ -271,7 +271,8 @@ const movedFunctions = {
   // Home preview scrolls to a candidate only after the regular authorized list is ready.
   // Inbox-first, daily shortcuts and confirmed-request continuation are exercised in --engagement.
   // First-browse next card, post-send prompt, and viewer-scoped inbox sort.
-  OneOnOneHomePanel: 'ebaac7d1ae42af70e0024841bf15afd6bbe538d2395c2d46ac185e4b92f82e4f',
+  // 1:1 completion notice: optional open-card entry, no new requests or mutations.
+  OneOnOneHomePanel: '0987cf318dca21fba5ba4a8440a1477054a5fbdc5c8db0ba901a4d86b8f2b82b',
   // Only the two photo triggers changed; the browser suite checks Back, focus, URL and scroll.
   OneOnOneCandidateCard: '4eb40f324029d159fa555224109d714fcbbc05dd6c1ee51747de5842ab3e73f6',
   OneOnOneMatchActions: '3e03f1a2e76d0b9c75f95cd9c2552e78f8d7ce4523436fcab946007dbf5b2c5d',

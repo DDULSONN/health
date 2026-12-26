@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { OPEN_CARD_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { fetchClientJson } from "@/lib/client-json-request";
 
@@ -234,7 +235,7 @@ export default function InstagramSpotlightCard() {
           {data && !application && !card ? <div className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-sm">
             <p className="break-keep leading-5 text-neutral-700">휴대폰 인증을 하고 내 오픈카드의 대표 사진을 공개하면, 그 카드로 신청할 수 있어요.</p>
             <div className="flex flex-wrap gap-x-4">
-              <Link href="/onboarding/dating" className="inline-flex min-h-11 items-center font-semibold text-neutral-900 underline underline-offset-4">오픈카드 등록하기</Link>
+              <Link href={OPEN_CARD_ONBOARDING_HREF} className="inline-flex min-h-11 items-center font-semibold text-neutral-900 underline underline-offset-4">오픈카드 등록하기</Link>
               <Link href="/mypage?section=matching" className="inline-flex min-h-11 items-center font-semibold text-neutral-900 underline underline-offset-4">내 오픈카드 확인</Link>
             </div>
           </div> : null}

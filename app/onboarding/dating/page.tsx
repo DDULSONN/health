@@ -16,13 +16,15 @@ import { useRouter } from "next/navigation";
 import DatingAdultNotice from "@/components/DatingAdultNotice";
 import { normalizeNickname } from "@/lib/nickname";
 import { createClient } from "@/lib/supabase/client";
-import { type DraftFields } from "@/lib/dating-onboarding-draft";
+import { type DatingDraft, type DraftFields } from "@/lib/dating-onboarding-draft";
 import { onboardingEntry, onboardingEntryHref, onboardingTargets, openCardPrefill, pickOwnOpenCard, type OnboardingEntry } from "@/lib/dating-onboarding-entry";
 import { importOwnOpenCardPhoto } from "@/lib/dating-open-card-photo-import";
 import { useDatingOnboardingDraft } from "@/lib/use-dating-onboarding-draft";
 import { onboardingFieldId, validateOnboardingStep, type OnboardingField, type OnboardingErrors } from "@/lib/dating-onboarding-validation";
 import { trackOnboardingEvent } from "@/lib/onboarding-analytics";
 import GuidedIntroductionField from "@/components/dating/GuidedIntroductionField";
+import ProfileSentencePicker from "@/components/dating/ProfileSentencePicker";
+import DatingProfilePreview from "@/components/dating/DatingProfilePreview";
 import { PROFILE_STAGE_EVENTS, VALIDATION_STAGE_EVENTS, type OnboardingEvent } from "@/lib/onboarding-funnel";
 
 type TargetKey = "open" | "oneOnOne";
@@ -144,7 +146,7 @@ export default function DatingOnboardingPage() {
   const [checkFailed, setCheckFailed] = useState(false);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [step, setStep] = useState(0);
-  const [targets, setTargets] = useState<Record<TargetKey, boolean>>({ open: true, oneOnOne: true });
+  const [targets, setTargets] = useState<Record<TargetKey, boolean>>({ open: false, oneOnOne: true });
   const [available, setAvailable] = useState<Record<TargetKey, boolean>>({ open: false, oneOnOne: false });
   const [availabilityNote, setAvailabilityNote] = useState<Record<TargetKey, string>>({ open: "", oneOnOne: "" });
 
@@ -191,6 +193,7 @@ export default function DatingOnboardingPage() {
   const importController = useRef<AbortController | null>(null);
 
   const [draftUserId, setDraftUserId] = useState<string | null>(null);
+  const [resumedStep, setResumedStep] = useState<number | null>(null);
   const [attemptedSteps, setAttemptedSteps] = useState<number[]>([]);
   const [focusField, setFocusField] = useState<OnboardingField | null>(null);
   const photoPreparation = useDatingPhotoPreparation(PHOTO_MAX_BYTES);
@@ -205,7 +208,15 @@ export default function DatingOnboardingPage() {
   const selectedTargets = (Object.keys(targets) as TargetKey[]).filter((key) => targets[key] && (available[key] || completed[key]));
   const allSelectedDone = selectedTargets.length > 0 && selectedTargets.every((key) => completed[key]);
   const draft = useDatingOnboardingDraft(draftUserId, { step, targets, fields },
-    !checking && !allSelectedDone && (available.open || available.oneOnOne));
+    !checking && !allSelectedDone && (available.open || available.oneOnOne), (saved) => {
+      const selected = onboardingTargets(entry, available, saved.targets);
+      // A different entry point can change the intended audience. Ask before copying.
+      if (selected.open !== saved.targets.open || selected.oneOnOne !== saved.targets.oneOnOne ||
+          saved.userId !== draftUserId ||
+          (authIdentity.current !== undefined && authIdentity.current !== draftUserId)) return false;
+      restoreFields(saved);
+      return true;
+    });
   const finishDraft = draft.finish;
 
   useEffect(() => () => {
@@ -247,9 +258,7 @@ export default function DatingOnboardingPage() {
     return () => window.cancelAnimationFrame(frame);
   }, [focusField, step]);
 
-  const resumeDraft = () => {
-    const saved = draft.pendingDraft;
-    if (!saved) return;
+  function restoreFields(saved: DatingDraft) {
     const f = saved.fields;
     setSex(f.sex);
     if (!nicknameSaved) setNickname(f.nickname);
@@ -259,9 +268,17 @@ export default function DatingOnboardingPage() {
     setSmoking(f.smoking); setWorkoutFrequency(f.workoutFrequency);
     setTrainingYears(f.trainingYears); setInstagramId(f.instagramId);
     setTotal3Lift(f.total3Lift); setPhotoVisibility(f.photoVisibility);
-    setTargets(onboardingTargets(entry, available, saved.targets));
-    setStep(saved.step);
-    setInfo("이어서 작성 중이에요. 사진과 필수 동의는 다시 선택해 주세요.");
+    const selected = onboardingTargets(entry, available, saved.targets);
+    setTargets(selected);
+    const resumeAt = selected.oneOnOne && !saved.targets.oneOnOne ? 0
+      : selected.open && !saved.targets.open ? Math.min(2, saved.step) : saved.step;
+    setStep(resumeAt);
+    setResumedStep(resumeAt);
+  }
+
+  const resumeDraft = () => {
+    if (!draft.pendingDraft) return;
+    restoreFields(draft.pendingDraft);
     draft.resumed();
   };
 
@@ -422,6 +439,10 @@ export default function DatingOnboardingPage() {
     consents: { consentOpenCard, consentFakeInfo, consentNoShow, consentFee, consentPrivacy, consentNoDirectContact },
   });
   const fieldErrors = attemptedSteps.includes(step) ? validateStep(step) : {};
+  // Keep persisted step numbers stable. Older lifestyle drafts can still open on step 2.
+  const shortPath = targets.oneOnOne && !targets.open && step !== 2;
+  const visibleSteps = shortPath ? [0, 1, 3, 4] : [0, 1, 2, 3, 4];
+  const position = visibleSteps.indexOf(step);
   const fieldProps = (field: OnboardingField) => ({ id: onboardingFieldId(field), error: fieldErrors[field] });
   const showStepErrors = (targetStep: number, errors: OnboardingErrors) => {
     trackOnboardingEvent(draftUserId, VALIDATION_STAGE_EVENTS[targetStep]);
@@ -435,7 +456,7 @@ export default function DatingOnboardingPage() {
     const errors = validateStep(step);
     if (Object.keys(errors).length) { showStepErrors(step, errors); return; }
     setError("");
-    setStep((current) => Math.min(STEP_LABELS.length - 1, current + 1));
+    setStep(visibleSteps[position + 1] ?? REVIEW_STEP);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -646,7 +667,7 @@ export default function DatingOnboardingPage() {
     );
   }
 
-  const nothingAvailable = continueToInstantOpenCard
+  const nothingAvailable = continueToInstantOpenCard || entry === "open_card"
     ? !available.open
     : entry === "one_on_one" ? !available.oneOnOne
     : !available.open && !available.oneOnOne;
@@ -676,22 +697,39 @@ export default function DatingOnboardingPage() {
   return (
     <main className="min-h-screen bg-neutral-50 px-4 py-6 text-neutral-950 sm:py-9">
       <div className="mx-auto max-w-xl">
-        {!nothingAvailable && !compactTargets && <SignupProgress current={2} />}
+        {!nothingAvailable && step === 0 && !compactTargets && resumedStep === null && <SignupProgress current={2} />}
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight">{entry === "one_on_one" ? "1:1 프로필 작성" : "소개 프로필 작성"}</h1>
-            {!compactTargets && <p className="mt-2 text-sm leading-6 text-neutral-600">{entry === "one_on_one"
-              ? completed.open ? "기존 오픈카드는 그대로 두고, 1:1 프로필을 추가해요."
-                : available.open ? "1:1 매칭부터 시작해요. 오픈카드 등록은 선택사항이에요." : "1:1 매칭에 사용할 정보를 입력해 주세요."
-              : "한 번 작성해서 오픈카드와 1:1에 함께 올릴 수 있어요."}</p>}
+            <h1 className="mt-1 text-2xl font-bold tracking-tight">{entry === "one_on_one" ? "1:1 프로필 작성" : entry === "open_card" ? "오픈카드 작성" : "소개 프로필 작성"}</h1>
+            {!compactTargets && !nothingAvailable && <p className="mt-2 break-keep text-sm leading-6 text-neutral-600">
+              {targets.oneOnOne && targets.open ? "한 번 작성해서 1:1과 오픈카드에 함께 올려요."
+                : targets.open ? "오픈카드에 올릴 소개와 사진을 준비해 주세요."
+                : completed.open ? "기존 오픈카드는 그대로 두고, 1:1 프로필을 추가해요."
+                : available.open ? "인스타 없이 1:1부터 시작해요. 오픈카드는 나중에 추가해도 돼요."
+                : "1:1 매칭에 사용할 정보를 입력해 주세요."}
+            </p>}
           </div>
           <button type="button" disabled={submitting} onClick={() => router.replace("/community/dating/cards")} className="-mr-2 flex min-h-11 shrink-0 items-center rounded-lg px-2 text-xs font-medium text-neutral-500 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-rose-600">나중에</button>
         </div>
 
+        {resumedStep !== null && !allSelectedDone && !nothingAvailable && (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs leading-5 text-neutral-700">
+            <p role="status" data-draft-resumed={resumedStep}>
+              <strong>{STEP_LABELS[resumedStep]} 단계부터 이어서 작성해요.</strong><br />
+              사진과 필수 동의는 다시 선택해 주세요.
+            </p>
+            <button type="button" disabled={submitting || importing} className="min-h-11 shrink-0 underline underline-offset-4"
+              onClick={() => {
+                if (!window.confirm("임시저장한 내용과 지금 작성한 내용을 지우고 처음부터 다시 쓸까요?")) return;
+                finishDraft();
+                window.location.reload();
+              }}>새로 작성</button>
+          </div>
+        )}
         {draft.pendingDraft && !nothingAvailable && (
           <section className="mt-4 rounded-xl border border-neutral-200 bg-white p-4" aria-label="임시저장한 프로필">
             <p className="text-sm font-bold">작성 중인 프로필이 있어요</p>
-            <p className="mt-1 text-xs leading-5 text-neutral-500">이 브라우저에 저장한 내용을 이어 쓸 수 있어요. 사진과 필수 동의는 다시 선택해 주세요.</p>
+            <p className="mt-1 text-xs leading-5 text-neutral-500">등록 대상이 달라졌어요. 이전 글을 지금 선택한 프로필에 가져올까요? 사진과 필수 동의는 다시 선택해 주세요.</p>
             <div className="mt-3 flex gap-2">
               <button type="button" onClick={resumeDraft} className="rounded-lg bg-neutral-950 px-4 py-2 text-sm font-bold text-white">이어서 작성</button>
               <button type="button" onClick={draft.discard} className="rounded-lg border border-neutral-200 px-4 py-2 text-sm text-neutral-600">새로 작성</button>
@@ -722,11 +760,11 @@ export default function DatingOnboardingPage() {
           </section>
         )}
         <fieldset disabled={submitting || importing || Boolean(draft.pendingDraft) || !draft.ready} aria-busy={submitting || importing} className="min-w-0">
-        <section id={onboardingFieldId("targets")} tabIndex={-1} aria-describedby={fieldErrors.targets ? `${onboardingFieldId("targets")}-error` : undefined} className={compactTargets ? "mt-3" : "mt-5 rounded-2xl border border-neutral-200 bg-white p-4"}>
+        <section id={onboardingFieldId("targets")} tabIndex={-1} aria-describedby={fieldErrors.targets ? `${onboardingFieldId("targets")}-error` : undefined} className="mt-3">
           {!(quick && completed.open) && <>
-          <p className="mb-2 text-xs font-semibold text-neutral-700">어디에 올릴까요?{available.open && available.oneOnOne && !completed.open && !completed.oneOnOne && !continueToInstantOpenCard && <span className="font-normal text-neutral-400"> · 둘 다 선택 가능</span>}</p>
+          <p className="sr-only">등록 대상 · 둘 다 선택 가능</p>
           <div className="grid grid-cols-2 gap-2">
-            {(["open", "oneOnOne"] as TargetKey[]).map((key) => {
+            {(["oneOnOne", "open"] as TargetKey[]).map((key) => {
               const label = key === "open" ? "오픈카드" : "1:1 매칭";
               const done = completed[key];
               const enabled = available[key] && !done && (!continueToInstantOpenCard || key === "open");
@@ -738,20 +776,22 @@ export default function DatingOnboardingPage() {
                   aria-pressed={selected}
                   disabled={!enabled}
                   onClick={() => {
-                    if (quick) setStep(0);
+                    if (selected && selectedTargets.length === 1) return;
+                    if (quick || (!selected && key === "oneOnOne")) setStep(0);
+                    else if (!selected && key === "open" && step > 2) setStep(2);
+                    if (key === "open") setConsentOpenCard(false);
                     setQuickFields(null);
                     setTargets((current) => ({ ...current, [key]: !current[key] }));
                   }}
-                  className={`${compactTargets ? "min-h-11 py-2" : "min-h-16 py-3"} rounded-xl border px-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 ${selected ? "border-neutral-400 bg-neutral-50 text-neutral-900" : "border-neutral-200 bg-white text-neutral-500"} disabled:border-neutral-200 disabled:bg-neutral-50 disabled:text-neutral-400`}
+                  className={`min-h-11 py-2 rounded-xl border px-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 ${selected ? "border-rose-300 bg-rose-50 text-rose-800" : "border-neutral-200 bg-white text-neutral-500"} disabled:border-neutral-200 disabled:bg-neutral-50 disabled:text-neutral-400`}
                 >
                   <span className="flex items-center justify-between gap-1 text-sm font-semibold">{done ? `${label} 등록됨` : label}<span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? "border-rose-600 bg-rose-600 text-white" : "border-neutral-300 text-neutral-400"}`}><svg viewBox="0 0 16 16" fill="none" className={`h-3 w-3 ${selected || done ? "" : "invisible"}`}><path d="m4 8 2.5 2.5L12 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span></span>
-                  <span className={compactTargets ? "sr-only" : "mt-1 block break-keep text-xs leading-5"}>{availabilityNote[key] || (key === "open" ? "공개 순서가 되면 카드 목록에 보여요" : "다른 회원에게 추천 후보로 나올 수 있어요")}</span>
+                  <span className={compactTargets || (!targets.open && !availabilityNote[key]) ? "sr-only" : "mt-1 block break-keep text-xs leading-5"}>{availabilityNote[key] || (key === "open" ? "공개 순서가 되면 카드 목록에 보여요" : "다른 회원에게 추천 후보로 나올 수 있어요")}</span>
                 </button>
               );
             })}
           </div>
-          {!compactTargets && entry === "one_on_one" && available.open && <p className="mt-2 px-1 text-xs leading-5 text-neutral-500">오픈카드는 선택 사항이에요. 1:1만 등록하면 인스타그램 아이디가 필요 없어요.</p>}
-          {!compactTargets && <p className="mt-2 px-1 text-xs leading-5 text-neutral-600">프로필을 등록해도 연락처는 바로 공개되지 않아요.</p>}
+          {!compactTargets && step === REVIEW_STEP && <p className="mt-2 px-1 text-xs leading-5 text-neutral-600">프로필을 등록해도 연락처는 바로 공개되지 않아요.</p>}
           </>}
           {quick && <p className="mt-2 text-xs leading-5 text-neutral-600">1:1 추천 후보로 사진과 소개가 보여요. 기존 오픈카드는 바뀌지 않고, 연락처는 교환 전까지 공개되지 않아요.</p>}
         </section>
@@ -760,10 +800,10 @@ export default function DatingOnboardingPage() {
         {nothingAvailable ? (
           <section className="mt-5 border border-neutral-200 bg-white p-5">
             <p className="text-base font-bold">
-              {continueToInstantOpenCard && !completed.open ? "지금은 오픈카드를 등록할 수 없어요" : entry === "one_on_one" && !completed.oneOnOne ? "지금은 1:1 프로필을 등록할 수 없어요" : "이미 준비가 끝났어요"}
+              {(continueToInstantOpenCard || entry === "open_card") && !completed.open ? "지금은 오픈카드를 등록할 수 없어요" : entry === "one_on_one" && !completed.oneOnOne ? "지금은 1:1 프로필을 등록할 수 없어요" : "이미 준비가 끝났어요"}
             </p>
             <p className="mt-2 text-sm leading-6 text-neutral-600">
-              {continueToInstantOpenCard && !completed.open
+              {entry === "open_card" ? availabilityNote.open : continueToInstantOpenCard && !completed.open
                 ? availabilityNote.open || "오픈카드 작성이 다시 열리면 대기 없이 등록도 이어서 이용할 수 있습니다."
                 : entry === "one_on_one" && !completed.oneOnOne ? availabilityNote.oneOnOne || "등록 가능 상태를 확인해 주세요."
                 : completed.oneOnOne
@@ -790,14 +830,14 @@ export default function DatingOnboardingPage() {
               </div>
             ) : (
             <nav className="mt-5 rounded-t-2xl border-x border-t border-neutral-200 bg-white px-4 pt-4 sm:px-5" aria-label="작성 단계">
-              <div className="h-1 overflow-hidden rounded-full bg-neutral-100" role="progressbar" aria-label="프로필 작성 진행" aria-valuemin={1} aria-valuemax={STEP_LABELS.length} aria-valuenow={step + 1} aria-valuetext={`${STEP_LABELS.length}단계 중 ${step + 1}단계, ${STEP_LABELS[step]}`}>
+              <div className="h-1 overflow-hidden rounded-full bg-neutral-100" role="progressbar" aria-label="프로필 작성 진행" aria-valuemin={1} aria-valuemax={visibleSteps.length} aria-valuenow={position + 1} aria-valuetext={`${visibleSteps.length}단계 중 ${position + 1}단계, ${STEP_LABELS[step]}`}>
                 <div
                   className="h-full rounded-full bg-rose-600 transition-[width] duration-300 motion-reduce:transition-none"
-                  style={{ width: `${((step + 1) / STEP_LABELS.length) * 100}%` }}
+                  style={{ width: `${((position + 1) / visibleSteps.length) * 100}%` }}
                 />
               </div>
-              <div className="mt-2 grid grid-cols-5 gap-1 pb-3">
-                {STEP_LABELS.map((label, index) => (
+              <div className={`mt-1 grid gap-1 pb-1 ${shortPath ? "grid-cols-4" : "grid-cols-5"}`}>
+                {STEP_LABELS.map((label, index) => visibleSteps.includes(index) && (
                   <button
                     key={label}
                     type="button"
@@ -856,6 +896,13 @@ export default function DatingOnboardingPage() {
               {(step === 1 || quickForm) && (
                 <div>
                   {!quickForm && <StepHeading title="내 소개" description="질문마다 한 문장씩만 적어도 충분해요." />}
+                  <ProfileSentencePicker openCard={targets.open}
+                    values={{
+                      introText: targets.oneOnOne && !isFilled("introText") ? introText : undefined,
+                      strengthsText: !isFilled("strengthsText") ? strengthsText : undefined,
+                      preferredPartnerText: !isFilled("preferredPartnerText") ? preferredPartnerText : undefined,
+                    }}
+                    setters={{ introText: setIntroText, strengthsText: setStrengthsText, preferredPartnerText: setPreferredPartnerText }} />
                   <div className="mt-3 space-y-2">
                     {targets.oneOnOne && !isFilled("introText") && <GuidedIntroductionField {...fieldProps("introText")} value={introText} onChange={setIntroText} label="평소 어떻게 지내세요?" hint="일상이나 취미 중 나다운 모습 하나를 떠올려 보세요." placeholder="평일의 일상, 주말에 하는 일, 요즘 좋아하는 것" example="평일에는 일하고, 주말에는 산책하며 새로운 카페를 찾아다녀요. 집에서 영화 보는 날도 좋아해요." maxLength={2000} />}
                     {!isFilled("strengthsText") && <GuidedIntroductionField {...fieldProps("strengthsText")} value={strengthsText} onChange={setStrengthsText} label="내가 생각하는 내 장점은?" hint="성격이나 상대를 대하는 태도를 적어 주세요." placeholder="친구들이 말해 주는 내 성격, 내가 잘 챙기는 것" example="작은 약속도 잘 지키는 편이에요. 상대의 이야기를 듣고, 좋아하는 걸 기억해 두는 걸 좋아해요." maxLength={targets.open ? 150 : 1000} />}
@@ -865,9 +912,9 @@ export default function DatingOnboardingPage() {
                 </div>
               )}
 
-              {(step === 2 || quickForm) && (
+              {(step === 2 || (shortPath && step === 1) || quickForm) && (
                 <div>
-                  {!quickForm && <StepHeading title="생활 정보" description={targets.open ? "인스타그램 아이디는 오픈카드에만 필요해요." : "평소 생활에 가까운 쪽을 골라 주세요."} />}
+                  {!quickForm && !shortPath && <StepHeading title="생활 정보" description={targets.open ? "인스타그램 아이디는 오픈카드에만 필요해요." : "평소 생활에 가까운 쪽을 골라 주세요."} />}
                   {targets.oneOnOne && (
                     <div className="mt-5">
                       <FieldLabel>흡연</FieldLabel>
@@ -896,7 +943,7 @@ export default function DatingOnboardingPage() {
                       )}
                     </div>
                   )}
-                  {!quickForm && targets.oneOnOne && !targets.open && available.open && !completed.open && (
+                  {step === 2 && !quickForm && targets.oneOnOne && !targets.open && available.open && !completed.open && (
                     <p role="status" className="mt-4 text-xs leading-5 text-neutral-600">1:1만 선택했어요. 오픈카드에도 올리려면 위에서 다시 선택해 주세요.</p>
                   )}
                 </div>
@@ -945,6 +992,10 @@ export default function DatingOnboardingPage() {
                 </div>
               )}
 
+              {!(quick && step === REVIEW_STEP) && (
+                <DatingProfilePreview fields={fields} previews={previewUrls} open={targets.open}
+                  one={targets.oneOnOne} review={step === REVIEW_STEP} />
+              )}
               {step === 4 && (
                 <div>
                   {quick ? <h2 className="sr-only">마지막 확인</h2> : <StepHeading title="마지막 확인" description="등록되는 서비스와 개인정보 안내를 확인해 주세요." />}
@@ -973,11 +1024,11 @@ export default function DatingOnboardingPage() {
               {progress && <p className="mt-3 text-center text-xs font-semibold text-neutral-500">{progress}</p>}
 
               <div className="mt-6 grid grid-cols-[auto_1fr] gap-2">
-                {!quickForm && <button type="button" disabled={submitting || step === 0} onClick={quick ? editQuickProfile : () => setStep((current) => Math.max(0, current - 1))} className="h-12 rounded-xl border border-neutral-300 bg-white px-5 text-sm font-bold text-neutral-700 disabled:opacity-30">이전</button>}
+                {!quickForm && <button type="button" disabled={submitting || step === 0} onClick={quick ? editQuickProfile : () => setStep(visibleSteps[position - 1] ?? 0)} className="h-12 rounded-xl border border-neutral-300 bg-white px-5 text-sm font-bold text-neutral-700 disabled:opacity-30">이전</button>}
                 {quickForm ? (
                   <button type="button" data-onboarding-next disabled={photoPreparation.busy} onClick={reviewQuickProfile} className="col-span-2 min-h-12 rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50">등록 내용 확인</button>
                 ) : step < STEP_LABELS.length - 1 ? (
-                  <button type="button" data-onboarding-next disabled={photoPreparation.busy} onClick={moveNext} className="min-h-12 rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50">{["소개 작성하기", "생활 정보 입력하기", "사진 선택하기", "등록 내용 확인"][step]}</button>
+                  <button type="button" data-onboarding-next disabled={photoPreparation.busy} onClick={moveNext} className="min-h-12 rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50">{shortPath && step === 1 ? "사진 선택하기" : ["소개 작성하기", "생활 정보 입력하기", "사진 선택하기", "등록 내용 확인"][step]}</button>
                 ) : allSelectedDone ? (
                   <button
                     type="button"

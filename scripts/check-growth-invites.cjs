@@ -18,12 +18,14 @@ const baselines = {
  // check-signup-profile-journey-browser covers the same selections and entry paths.
  // Explicit 1:1-only choice and owner-only quick review (check-onboarding-entry-browser).
  // Existing validation, uploads and POSTs remain pinned separately.
- 'app/onboarding/dating/page.tsx': '7c03c49f2859b84fbfbcff386e07790e8fcde69e582e00fdbf63cbf50e0a2119',
+ // Four-step 1:1 default, optional open card, sentence picker and live preview.
+ 'app/onboarding/dating/page.tsx': '4eb2434c6716362b7d5e8f171a8d1c69d18caa9466ce2ba8b269eaca5b8cf6d8',
  // Explicit confirmation, deferred native-file reset, and both full and
  // per-slot uploads are covered by check-dating-1on1-photo-recovery-browser.
  // Edit mode skips the new-application intro; its save handler is pinned below.
  // Only confirmed new member saves continue to the candidate tab. Admin/edit flows tested separately.
- 'app/dating/1on1/page.tsx': '9112040bc54c09cde4af248dbe77e0260a1e7e08c7d4ae561889b68e348d4dbf',
+ // The standalone form shares the picker and preview; the save handler is unchanged.
+ 'app/dating/1on1/page.tsx': '3b913f4aa5f207bfa4c558c65ab7c5b5a1613998423e3f9a0b0c6cb0b01af8f0',
  // Bounded raw/lite/blur upload and error text; save-after-all-upload contract
  // and unchanged-photo preservation exercised by check-dating-trust-ux-browser.cjs.
  // Only the post-success destination changed: new cards from quick match return there.

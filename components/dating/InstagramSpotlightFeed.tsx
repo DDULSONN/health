@@ -34,7 +34,10 @@ function useSpotlightExpiry(items: OpenCardRow[]) {
   return useSyncExternalStore(subscribe, getSnapshot, noExpiry);
 }
 
-export default function InstagramSpotlightFeed<T extends OpenCardRow>({ items, paidCards, emptyNotice, pagination, renderCard, inlineHint }: {
+export default function InstagramSpotlightFeed<T extends OpenCardRow>({ items, paidCards, emptyNotice, pagination, renderCard, inlineHint, event, spotlight, offer }: {
+  event?: ReactNode;
+  spotlight?: ReactNode;
+  offer?: ReactNode;
   inlineHint?: ReactElement | null;
   items: T[];
   paidCards: ReactElement | null;
@@ -57,15 +60,19 @@ export default function InstagramSpotlightFeed<T extends OpenCardRow>({ items, p
         <div className="grid grid-cols-2 gap-2.5 md:gap-3">{pinned.map(renderCard)}</div>
       </section>
     ) : null}
-    {regular.length > 0 ? (
-      <div role="group" aria-label="일반 오픈카드" className="grid grid-cols-2 gap-2.5 md:gap-3">
-        {regular.slice(0, 4).map(renderCard)}
-        {inlineHint}
-        {regular.slice(4).map(renderCard)}
-      </div>
-    ) : null}
     {!paidCards && !pinned.length && !regular.length ? emptyNotice : null}
-    {!regular.length ? inlineHint : null}
+    <div role={regular.length ? "group" : undefined} aria-label={regular.length ? "일반 오픈카드" : undefined}
+      className="grid grid-cols-2 gap-2.5 md:gap-3">
+      {regular.slice(0, 2).map(renderCard)}
+      {event && <div className="col-span-full min-w-0 empty:hidden [&>*]:mb-0">{event}</div>}
+      {regular.slice(2, 4).map(renderCard)}
+      {inlineHint}
+      {regular.slice(4, 6).map(renderCard)}
+      {spotlight && <div className="col-span-full min-w-0 empty:hidden [&>*]:mb-0">{spotlight}</div>}
+      {regular.slice(6, 8).map(renderCard)}
+      {offer && <div className="col-span-full min-w-0 empty:hidden [&>*]:mb-0">{offer}</div>}
+      {regular.slice(8).map(renderCard)}
+    </div>
     {pagination}
   </>;
 }

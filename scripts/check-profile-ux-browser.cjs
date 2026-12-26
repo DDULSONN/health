@@ -66,6 +66,7 @@ async function main() {
     });
     const friendBack = '/s/' + 'z'.repeat(43) + '#candidate-00000000-0000-4000-8000-000000000071';
     await page.goto(origin + '/?share_return=' + encodeURIComponent(friendBack));
+    await page.getByRole('button',{name:/^오픈카드\s*공개 순서/}).click();
     const next = () => page.locator('[data-onboarding-next]').click();
     await next();
     await page.waitForFunction(() => document.activeElement?.id === 'onboarding-field-sex');
@@ -78,7 +79,7 @@ async function main() {
     await page.locator('#onboarding-field-preferredPartnerText').fill('대화가 잘 통하는 분을 만나고 싶어요.');
     // Reload before debounce: pagehide must flush the latest Korean text.
     await page.reload();
-    await page.getByRole('button',{name:'이어서 작성',exact:true}).click();
+    await page.locator('[data-draft-resumed="1"]').waitFor();
     assert.equal(await page.locator('#onboarding-field-introText').inputValue(),'한글 소개가 그대로 저장되어야 해요.');
     await next(); await next();
     await page.waitForFunction(() => document.activeElement?.id === 'onboarding-field-instagramId');
@@ -95,7 +96,7 @@ async function main() {
     await page.screenshot({path:path.join(output,'mobile-consent-errors.png'),fullPage:true});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.reload();
-    await page.getByRole('button',{name:'이어서 작성',exact:true}).click();
+    await page.locator('[data-draft-resumed="3"]').waitFor();
     assert.equal(await page.locator('input[type=file]').count(),2);
     assert.equal(await page.locator('#onboarding-field-photo0').evaluate(el => el.files.length),0);
     for (const i of [0,1]) await page.locator('#onboarding-field-photo'+i).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
@@ -121,16 +122,17 @@ async function main() {
     await page.locator('#onboarding-field-job').fill('저장될 직업');
     await page.waitForTimeout(650);
     existingOpen = true;
-    await page.reload(); await page.getByRole('button',{name:'이어서 작성',exact:true}).click();
+    await page.reload(); await page.locator('[data-draft-resumed="0"]').waitFor();
     assert.equal(await page.getByRole('button',{name:/오픈카드 등록됨/}).isDisabled(),true);
     assert.equal(await page.locator('#onboarding-field-job').inputValue(),'저장될 직업');
     await page.screenshot({path:path.join(output,'mobile-resumed.png'),fullPage:true});
     await page.setViewportSize({width:1280,height:900});
     await page.reload();
-    await page.getByRole('button',{name:'이어서 작성',exact:true}).waitFor();
+    await page.locator('[data-draft-resumed="0"]').waitFor();
     await page.screenshot({path:path.join(output,'desktop-resume-prompt.png'),fullPage:true});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.getByRole('button',{name:'새로 작성',exact:true}).click();
+    page.once('dialog', dialog => dialog.accept());
+    await Promise.all([page.waitForEvent('load'),page.getByRole('button',{name:'새로 작성',exact:true}).click()]);
     assert.equal(await page.locator('#onboarding-field-job').inputValue(),'');
     await page.locator('#onboarding-field-job').fill('로그아웃 시 삭제할 내용');
     await page.waitForTimeout(650);
@@ -153,7 +155,7 @@ async function main() {
       assert.deepEqual(await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.includes('dating-onboarding-draft'))),saved);
       failBootstrap = '';
       await page.getByRole('button',{name:'다시 시도',exact:true}).click();
-      await page.getByRole('button',{name:'이어서 작성',exact:true}).click();
+      await page.locator('[data-draft-resumed="0"]').waitFor();
       assert.equal(await page.locator('#onboarding-field-job').inputValue(),'계정 전환 시 삭제할 내용');
     }
     const writesBeforeRedirect = writes.length;
@@ -166,7 +168,7 @@ async function main() {
     await page.waitForFunction(() => window.fixtureRedirect?.startsWith('/dating/paid?'));
     assert.equal(writes.length,writesBeforeRedirect);
     await page.goto(origin);
-    await page.getByRole('button',{name:'이어서 작성',exact:true}).click();
+    await page.locator('[data-draft-resumed="0"]').waitFor();
     // A different authenticated account must not see or inherit member one's text.
     await page.addInitScript(() => { window.fixtureUser = 'fixture-member-b'; });
     await page.reload();

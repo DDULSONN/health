@@ -7,7 +7,7 @@ const additions = {
     '        {process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && <SocksBanner />}\n',
   ],
   'app/community/dating/cards/page.tsx': [
-    '      {process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && showOpenCardSection && <SocksBanner />}\n',
+    '          event={process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && showOpenCardSection && <SocksBanner />}\n',
   ],
   'app/mypage/page.tsx': [
     '      {process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED === "1" && showProfileSection && <SocksBanner member />}\n',

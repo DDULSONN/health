@@ -48,7 +48,7 @@ const root = path.resolve(__dirname, '..');
       const page = await context.newPage(); page.setDefaultTimeout(10000);
       const errors = []; page.on('pageerror', error => errors.push(error.message));
       await page.goto(origin + '/onboarding/dating');
-      await page.getByRole('button', { name: '이어서 작성', exact: true }).click();
+      await page.locator('[data-draft-resumed="3"]').waitFor();
       await page.getByRole('heading', { name: '사진 두 장', exact: true }).waitFor();
       const first = page.getByLabel('사진 1', { exact: true }), second = page.getByLabel('사진 2', { exact: true });
       const buffer = fs.readFileSync(path.join(root, 'public/mascot/jimnyang-guide-v2.png'));
