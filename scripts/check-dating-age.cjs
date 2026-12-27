@@ -75,10 +75,11 @@ function fixture(year = 1996) { return {
   dating_1on1_match_proposals:[{...pair,contact_exchange_paid_at:null,contact_exchange_approved_at:null,contact_exchange_paid_by_user_id:null}], profiles:[{user_id:'self',phone_verified:true,phone_e164:'+821000000001'}],
 }; }
 const writes = db => db.calls.filter(c => c.op !== 'read');
-function apiLoader(db, userId = 'self') {
+function apiLoader(db, userId = 'self', onOutcome = () => assert.fail('unexpected application')) {
   return loader({
+    '@/lib/adkeke/outcomes': { queueAdKekeOutcome: onOutcome },
     '@/lib/supabase/server': { createAdminClient:()=>db, createClient: async()=>({auth:{getUser:async()=>({data:{user:{id:userId}}})}}) },
-    '@/lib/supabase/request': {getRequestAuthContext:async()=>({user:userId?{id:userId}:null})},
+    '@/lib/supabase/request': {getRequestAuthContext:async()=>({user:userId?{id:userId}:null, authMode:userId?'cookie':'anonymous'})},
     '@/lib/admin': {isAllowedAdminUser:()=>true},
     '@/lib/admin-route': {requireAdminRoute:async()=>({ok:true,admin:db,user:{id:userId}})},
     '@/lib/admin-audit': {recordAdminAuditEvent:async()=>{}},
@@ -143,9 +144,14 @@ test('new selection/acceptance of old proposals is blocked, but rejecting them s
 });
 test('normal adult selection remains successful',async()=>{
   const tables=fixture();tables.dating_1on1_match_proposals[0].state='proposed';
-  const db=database(tables),route=apiLoader(db)('@/app/api/dating/1on1/matches/[id]/route');
-  assert.equal((await route.POST(request({action:'select_candidate'}),params('match'))).status,200);
+  const outcomes=[], req=request({action:'select_candidate'});
+  const db=database(tables),route=apiLoader(db,'self',(...args)=>outcomes.push(args))('@/app/api/dating/1on1/matches/[id]/route');
+  assert.equal((await route.POST(req,params('match'))).status,200);
   assert.equal(tables.dating_1on1_match_proposals[0].state,'source_selected');
+  assert.equal(outcomes.length,1);
+  assert.equal(outcomes[0][0],req);
+  assert.equal(outcomes[0][1],db);
+  assert.deepEqual(outcomes[0].slice(2),['self','cookie','application','match']);
 });
 for(const admin of [false,true]) test(`${admin?'admin':'member'} contact exchange checks ages before changing approval`,async()=>{
   for(const year of [1996,2010]) {

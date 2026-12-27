@@ -93,6 +93,7 @@ test('only new standalone quick-match orders are blocked by an active Pass, incl
  const deps={
   '@/lib/supabase/server':{createAdminClient:()=>fakeDb},
   '@/lib/supabase/request':{getRequestAuthContext:async()=>({user:{id:'member'}})},
+  '@/lib/adkeke/outcomes':{queueAdKekeOutcome:()=>assert.fail('No measurement for a checkout without cookie authentication')},
   '@/lib/dating-1on1-plus':{getActiveOneOnOnePlus:async()=>null,assertOneOnOnePlusSchemaReady:async()=>{},DATING_ALL_PASS_PRICE_KRW:39000,DATING_ALL_PASS_DURATION_DAYS:30},
   '@/lib/dating-swipe':{SWIPE_PREMIUM_PRICE_KRW:30000,SWIPE_PREMIUM_DAILY_LIMIT:30,SWIPE_PREMIUM_DURATION_DAYS:30,
    getLatestSwipeCardForUser:async()=>({id:'swipe-card'}),getLovePassSwipeStatus:async(admin,user)=>{assert.equal(admin,fakeDb);reads.push(user);if(failStatus)throw Error('unavailable');return pass;},

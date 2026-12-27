@@ -2125,9 +2125,11 @@ test('invalid/future activity is ignored and the latest real signal wins', () =>
 async function runSelect(tables, { intercept, sourceId = "source", candidateId = "c0", admin = false, signedIn = true, allowedAdmin = true, atTime } = {}) {
   const db = mockDatabase(tables, intercept);
   const notifications = [];
+  const outcomes = [];
   const apiLoad = createLoader({
+    "@/lib/adkeke/outcomes": { queueAdKekeOutcome: (...args) => outcomes.push(args) },
     "@/lib/supabase/server": { createAdminClient: () => db },
-    "@/lib/supabase/request": { getRequestAuthContext: async () => ({ user: signedIn ? { id: "user-source" } : null }) },
+    "@/lib/supabase/request": { getRequestAuthContext: async () => ({ user: signedIn ? { id: "user-source" } : null, authMode: signedIn ? "cookie" : "anonymous" }) },
     "@/lib/admin": { isAllowedAdminUser: () => allowedAdmin },
     "@/lib/dating-email-templates": {
       buildOneOnOneSelectionReceivedNotification: () => ({
@@ -2142,11 +2144,20 @@ async function runSelect(tables, { intercept, sourceId = "source", candidateId =
     "@/lib/dating-1on1-sms": { sendOneOnOneSelectionSms: async () => { notifications.push("sms"); return false; } },
   }, atTime);
   const { POST } = apiLoad(`@/app/api/dating/1on1/matches/${admin ? "admin" : "auto"}/route`);
-  const response = await POST(new Request("http://localhost/api/dating/1on1/matches/auto", {
+  const req = new Request("http://localhost/api/dating/1on1/matches/auto", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ source_card_id: sourceId, ...(admin ? { candidate_card_ids: [candidateId] } : { candidate_card_id: candidateId }) }),
-  }));
-  return { response, body: await response.json(), calls: db.calls, notifications };
+  });
+  const response = await POST(req);
+  const body = await response.json();
+  assert.equal(outcomes.length, !admin && response.ok ? 1 : 0, "only successful automatic selections queue one application");
+  if (outcomes.length) {
+    assert.equal(outcomes[0][0], req);
+    assert.equal(outcomes[0][1], db);
+    assert.ok(body.id);
+    assert.deepEqual(outcomes[0].slice(2), ["user-source", "cookie", "application", body.id]);
+  }
+  return { response, body, calls: db.calls, notifications };
 }
 async function runFavorite(tables) {
   const db = mockDatabase(tables);

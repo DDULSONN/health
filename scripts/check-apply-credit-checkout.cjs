@@ -137,6 +137,7 @@ async function mount(page = Page) { states = []; refs = []; render(page); for (c
     return q;
   } };
   const paymentRoute = load("app/api/payments/toss/create/route.ts", (id) => {
+    if (id === "@/lib/adkeke/outcomes") return { queueAdKekeOutcome: () => assert.fail("No opt-in in this fixture") };
     if (id.endsWith("dating-private-contact")) return load("lib/dating-private-contact.ts");
     if (id.endsWith("dating-private-contact-server")) return { privateContactEnabled: () => false };
     if (id === "next/server") return require(id);

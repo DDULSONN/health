@@ -115,6 +115,11 @@ function harness() {
     '@/lib/toss-payments': toss,
     '@/lib/supabase/server': { createAdminClient: () => admin },
     '@/lib/supabase/request': { getRequestAuthContext: async () => ({ user: flags.userId ? { id: flags.userId } : null }) },
+    '@/lib/adkeke/outcomes': { queueAdKekeOutcome: (_req, _admin, _user, mode, kind, orderId) => {
+      assert.equal(mode, undefined);
+      assert.equal(kind, 'checkout');
+      assert.ok(orderId);
+    } },
     '@/lib/contact-intro-offer-server': { ContactIntroError: class extends Error {} },
     '@/lib/all-pass-profile-offer-server': { AllPassOfferError: class extends Error {} },
     '@/lib/dating-private-contact-server': {}, '@/lib/dating-purchase-fulfillment': {},

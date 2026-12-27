@@ -21,6 +21,12 @@ function transpile(sourceCode) {
 
 function loadMiddleware(user, scenario = {}) {
   const overrides = {
+    "@/lib/adkeke/kit/google-reader.mjs": {
+      verifiedLanding: scenario.verifiedLanding ?? (async () => ({ state: "unmatched" })),
+    },
+    "@supabase/supabase-js": {
+      createClient: () => { throw new Error("No admin client allowed in auth fixtures"); },
+    },
     "@/lib/auth-confirmed": {
       isEmailConfirmed: (candidate) => Boolean(candidate?.email_confirmed_at),
     },
@@ -63,7 +69,8 @@ function loadMiddleware(user, scenario = {}) {
   const output = transpile(source);
   const loadedModule = { exports: {} };
   const resolve = (name) => Object.hasOwn(overrides, name) ? overrides[name] : require(name);
-  new Function("require", "module", "exports", output)(resolve, loadedModule, loadedModule.exports);
+  const env = { ADKEKE_OUTCOMES_ENABLED: scenario.tracking ? "1" : "0" };
+  new Function("require", "module", "exports", "process", output)(resolve, loadedModule, loadedModule.exports, { env });
   return loadedModule.exports.middleware;
 }
 
@@ -171,6 +178,39 @@ test("the signup callback keeps refreshed cookies when it redirects", async () =
 });
 
 const member = { id: "fixture-member", email: "fixture@example.test", email_confirmed_at: "2026-11-01" };
+test("a verified landing preserves the refreshed session and attaches only the private visit cookie", async () => {
+  const observed = [];
+  const value = "a".repeat(64);
+  const handle = loadMiddleware(member, { tracking: true, verifiedLanding: async (request, options) => {
+    observed.push([request.nextUrl.pathname, options.user]);
+    return { setCookie: `__Host-gymtool-acq=${value}; Max-Age=600; Path=/; Secure; HttpOnly; SameSite=Lax` };
+  } });
+  const response = await handle(new NextRequest("https://helchang.com/dating/1on1?gclid=fixture", {
+    headers: { "sec-fetch-dest": "document" },
+  }));
+  assert.deepEqual(observed, [["/dating/1on1", { id: member.id }]]);
+  assert.equal(response.status, 200);
+  assert.equal(response.cookies.get("sb-test-auth-token")?.value, "fresh-session");
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  const visit = response.cookies.get("__Host-gymtool-acq");
+  assert.equal(visit?.value, value);
+  assert.equal(visit.httpOnly, true);
+  assert.equal(visit.secure, true);
+  assert.equal(visit.path, "/");
+});
+
+test("guest redirect strips ad identifiers but preserves the business target and clears a stale visit", async () => {
+  let reads = 0;
+  const handle = loadMiddleware(null, { tracking: true, verifiedLanding: async () => { reads++; return {}; } });
+  const response = await handle(new NextRequest("https://helchang.com/dating/1on1?editId=fixture-card&gclid=fixture", {
+    headers: { "sec-fetch-dest": "document", cookie: "__Host-gymtool-acq=" + "b".repeat(64) },
+  }));
+  assert.equal(reads, 0);
+  assert.equal(response.status, 307);
+  assert.equal(new URL(response.headers.get("location")).searchParams.get("next"), "/dating/1on1?editId=fixture-card");
+  assert.equal(response.cookies.get("__Host-gymtool-acq")?.maxAge, 0);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+});
 for (const route of ["/dating/1on1?editId=fixture-card", "/dating/card/new?editId=fixture-open", "/mypage", "/admin", "/api/dating/1on1/my"]) {
   test(`auth outage never becomes logout or bypass: ${route}`, async () => {
     let reads = 0;

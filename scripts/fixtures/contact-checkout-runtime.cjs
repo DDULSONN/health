@@ -134,6 +134,7 @@ async function runtime({provider = providerFixture(), privateContact = false} = 
   };
   class OfferError extends Error {}
   const deps={
+    '@/lib/adkeke/outcomes':unavailable('unconsented measurement'),
     '@/lib/supabase/server':{createAdminClient:()=>admin},
     '@/lib/toss-payments':provider,
     '@/lib/dating-purchase-fulfillment':unavailable('fulfillment'),

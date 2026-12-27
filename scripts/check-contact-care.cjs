@@ -575,6 +575,7 @@ test('home, mypage and API all protect the full 72-hour claim window', () => {
 function cancellationApi(f, userId = id(1)) {
   let notifications = 0;
   const api = load('app/api/dating/1on1/matches/[id]/route.ts', {
+    '@/lib/adkeke/outcomes': { queueAdKekeOutcome: () => assert.fail('cancellation must not record a new application') },
     'next/server': { NextResponse: { json: (body,init) => Response.json(body,init) } },
     '@/lib/supabase/request': { getRequestAuthContext: async () => ({user:userId ? {id:userId} : null}) },
     '@/lib/supabase/server': { createAdminClient: () => client(f) },

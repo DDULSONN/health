@@ -267,6 +267,7 @@ for (const action of ['candidate_accept', 'source_accept']) test('real acceptanc
   const db = memoryDb({ dating_1on1_match_proposals: [row] });
   const background = [], sms = [], emails = [], notices = [];
   const route = load('app/api/dating/1on1/matches/[id]/route.ts', {
+    '@/lib/adkeke/outcomes': { queueAdKekeOutcome: () => assert.fail('acceptance must not record a second application') },
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) }, after: fn => background.push(fn) },
     '@/lib/dating-1on1': { getDatingOneOnOneCardsByIds: async () => new Map([[source, { name: '보낸 회원' }], [recipient, { name: '받은 회원' }]]), isDatingOneOnOneLegacyPhoneShareMatch: () => false },
     '@/lib/dating-1on1-metrics': { recordOneOnOneMetricEvent: async () => {} },

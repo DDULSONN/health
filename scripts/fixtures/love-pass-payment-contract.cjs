@@ -173,6 +173,22 @@ function withoutLovePassPaymentAdditions(source, kind) {
 
 function withoutLovePassMypageAdditions(source) {
   source = source.replace(/\r\n/g, '\n');
+  // The optional membership setting must not change any existing control.
+  // Accept only one import and the exact gated component at the reviewed
+  // location, then run the unchanged payment and admin fingerprints.
+  if (source.includes('MeasurementPreference')) {
+    const lines = [
+      ['import MeasurementPreference from "@/components/MeasurementPreference";\n',
+        'import AdminSupportAttention from "@/components/admin/AdminSupportAttention";'],
+      ['      {showSettingsSection && process.env.NEXT_PUBLIC_ADKEKE_PREFERENCES === "1" && <MeasurementPreference />}\n',
+        '      {showSettingsSection && (\n      <section className="mb-4 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs text-neutral-600">'],
+    ];
+    for (const [line, next] of lines) {
+      assert.equal(source.split(line + next).length, 2, 'Exact opt-in placement');
+      source = source.replace(line + next, next);
+    }
+    assert.doesNotMatch(source, /MeasurementPreference|ADKEKE_PREFERENCES/);
+  }
   // Confirm both labels stay after the existing product/paid-status guards
   // and that only paid orders link to their own report. Remove these exact
   // additions before checking the original payment and admin contracts.
