@@ -2,6 +2,10 @@
   "buildCommand": "npm run build",
   "crons": [
     {
+      "path": "/api/cron/adkeke-expiration",
+      "schedule": "0 15,16,17 * * *"
+    },
+    {
       "path": "/api/cron/dating-1on1-refresh-monitor",
       "schedule": "3,18,33,48 * * * *"
     },

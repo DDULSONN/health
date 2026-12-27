@@ -149,6 +149,19 @@ function withoutCheckoutGuards(source, kind) {
 }
 
 function withoutLovePassPaymentAdditions(source, kind) {
+  // Compare the original checkout contract byte-for-byte after removing only
+  // the pinned measurement additions. Reject any edits or extra hooks.
+  if (kind === 'create' && source.includes('queueAdKekeOutcome')) {
+    const normalized = source.replace(/\r\n/g, '\n');
+    const digest = require('node:crypto').createHash('sha256').update(normalized).digest('hex');
+    require('node:assert/strict').equal(digest, 'a99e06ea4ed871b3fc3566213e75b3f9d6f31adaa48a45a4226aa4971140aae5', 'Exact checkout and measurement integration');
+    source = normalized
+      .replace('import { queueAdKekeOutcome } from "@/lib/adkeke/outcomes";\n', '')
+      .replace('const { user, authMode } = await getRequestAuthContext(req);', 'const { user } = await getRequestAuthContext(req);')
+      .replace("        const admin = createAdminClient();\n        const checkout = await createLovePassCheckout(admin, user, getBaseUrl(req), body.resumedFromOrderId);\n        if (\"orderId\" in checkout && checkout.reusedOrder === false && body.resumedFromOrderId === undefined) {\n          queueAdKekeOutcome(req, admin, user.id, authMode, \"checkout\", checkout.orderId);\n        }\n        return json(200, { ...checkout, requestId });",
+        '        return json(200, { ...await createLovePassCheckout(createAdminClient(), user, getBaseUrl(req), body.resumedFromOrderId), requestId });')
+      .replace('    if (authMode === "cookie") queueAdKekeOutcome(req, admin, user.id, authMode, "checkout", tossOrderId);\n', '');
+  }
   source = source.replace(/\r\n/g, '\n');
   source = withoutCheckoutGuards(source, kind);
   for (const addition of kind === 'create' ? createOnly : confirmOnly) {

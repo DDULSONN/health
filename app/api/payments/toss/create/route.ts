@@ -25,6 +25,7 @@ import {
 import { isAllowedAdminUser } from "@/lib/admin";
 import { OPEN_CARD_EXPIRE_HOURS } from "@/lib/dating-open";
 import { getRequestAuthContext } from "@/lib/supabase/request";
+import { queueAdKekeOutcome } from "@/lib/adkeke/outcomes";
 import { createAdminClient } from "@/lib/supabase/server";
 import {
   createTossPayment,
@@ -305,7 +306,7 @@ export async function POST(req: Request) {
   if (originResponse) return originResponse;
 
   try {
-    const { user } = await getRequestAuthContext(req);
+    const { user, authMode } = await getRequestAuthContext(req);
     if (!user) {
       return json(401, {
         ok: false,
@@ -331,7 +332,12 @@ export async function POST(req: Request) {
     const body = ((await req.json().catch(() => null)) ?? {}) as CreateBody;
     if (body.productType === "dating_love_pass_30d") {
       try {
-        return json(200, { ...await createLovePassCheckout(createAdminClient(), user, getBaseUrl(req), body.resumedFromOrderId), requestId });
+        const admin = createAdminClient();
+        const checkout = await createLovePassCheckout(admin, user, getBaseUrl(req), body.resumedFromOrderId);
+        if ("orderId" in checkout && checkout.reusedOrder === false && body.resumedFromOrderId === undefined) {
+          queueAdKekeOutcome(req, admin, user.id, authMode, "checkout", checkout.orderId);
+        }
+        return json(200, { ...checkout, requestId });
       } catch (error) {
         if (error instanceof LovePassCheckoutError) return json(error.status, { ok: false, code: error.code, requestId, message: error.message });
         throw error;
@@ -1386,6 +1392,7 @@ export async function POST(req: Request) {
       });
     }
 
+    if (authMode === "cookie") queueAdKekeOutcome(req, admin, user.id, authMode, "checkout", tossOrderId);
     return json(200, {
       ok: true,
       requestId,

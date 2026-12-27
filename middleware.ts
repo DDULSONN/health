@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { createClient as adkekeAdmin } from "@supabase/supabase-js";
+import { verifiedLanding } from "@/lib/adkeke/kit/google-reader.mjs";
 import { isEmailConfirmed } from "@/lib/auth-confirmed";
 import { filterMalformedSessionCookies } from "@/lib/supabase/session-cookies";
 import { readOnboardingUser } from "@/lib/onboarding-user";
@@ -17,8 +19,53 @@ function getAdminEmails(): string[] {
     .filter(Boolean);
 }
 
+const trackingField = /^(?:utm_|moa_|(?:gclid|fbclid|gbraid|wbraid|dclid|msclkid|ttclid|gad_source|gad_campaignid)$)/i;
+const clickField = /^(?:moa_|(?:gclid|fbclid|gbraid|wbraid|dclid|msclkid|ttclid)$)/i;
+const visitName = "__Host-gymtool-acq";
+
+// Keep business parameters and every login/payment cookie. Never put an ad
+// identifier into the login return path to be measured after a later opt-in.
+function returnPath(request: NextRequest, tagged: boolean) {
+  const { pathname, search, searchParams } = request.nextUrl;
+  if (!tagged) return pathname + search;
+  const clean = new URLSearchParams(searchParams);
+  for (const field of [...clean.keys()]) {
+    if (clickField.test(field) || (field.toLowerCase() === "utm_id" &&
+        clean.getAll(field).some(value => /^moa_/i.test(value)))) clean.delete(field);
+  }
+  if (clean.size === searchParams.size) return pathname + search;
+  const query = clean.toString();
+  return pathname + (query ? "?" + query : "");
+}
+
 export async function middleware(request: NextRequest) {
+  const tagged = process.env.ADKEKE_OUTCOMES_ENABLED === "1" &&
+    new URL(request.url).origin === "https://helchang.com" &&
+    request.method === "GET" && request.headers.get("sec-fetch-dest") === "document" &&
+    !request.headers.has("purpose") &&
+    !request.headers.has("sec-purpose") && !request.headers.has("next-router-prefetch") &&
+    [...request.nextUrl.searchParams.keys()].some(key => trackingField.test(key));
+  const result = await routeRequest(request, tagged);
+  // An earlier redirect, an unsupported channel or a transient lookup error
+  // must not charge the next checkout to an earlier ad. An ordinary untagged
+  // OAuth or payment return never writes or extends a visit ticket.
+  if (tagged && !result.cookies.has(visitName) && request.cookies.has(visitName)) {
+    result.headers.set("Cache-Control", "private, no-store, max-age=0");
+    result.cookies.set(visitName, "", {
+      path: "/", sameSite: "lax", httpOnly: true, secure: true, maxAge: 0,
+    });
+  }
+  return result;
+}
+
+async function routeRequest(request: NextRequest, tagged: boolean) {
   const pathname = request.nextUrl.pathname;
+  const measureDocument = tagged && !request.headers.has("authorization");
+  // Extra matchers exist only for stale-ad protection. Never interrupt the
+  // payment callback or exchange an OAuth code in middleware.
+  if (/^\/(?:login|signup|auth|verify-email|payments)(?:\/|$)/.test(pathname) ||
+      (pathname === "/landing" && !measureDocument)) return NextResponse.next({ request });
+  if (pathname === "/" && !measureDocument) return NextResponse.next({ request });
   const isApiRoute = pathname.startsWith("/api/");
   const isBodyBattlePagePath = pathname === "/bodybattle" || pathname.startsWith("/bodybattle/");
   const isBodyBattleApiPath = pathname.startsWith("/api/bodybattle") || pathname.startsWith("/api/admin/bodybattle");
@@ -159,7 +206,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.json({ ok: false, message: "Login is required." }, { status: 401 });
     }
     const url = new URL("/login", request.url);
-    const original = pathname + request.nextUrl.search;
+    const original = returnPath(request, tagged);
     url.searchParams.set("next", original);
     url.searchParams.set("redirect", original);
     return NextResponse.redirect(url);
@@ -170,7 +217,7 @@ export async function middleware(request: NextRequest) {
       return withSessionCookies(NextResponse.json({ error: "Login is required." }, { status: 401 }));
     }
     const url = new URL("/login", request.url);
-    const original = pathname + request.nextUrl.search;
+    const original = returnPath(request, tagged);
     url.searchParams.set("next", original);
     url.searchParams.set("redirect", original);
     return withSessionCookies(NextResponse.redirect(url));
@@ -178,7 +225,7 @@ export async function middleware(request: NextRequest) {
 
   if (isProtected && user && !confirmed && !isVerifyPage) {
     const url = new URL("/verify-email", request.url);
-    url.searchParams.set("next", pathname + request.nextUrl.search);
+    url.searchParams.set("next", returnPath(request, tagged));
     return withSessionCookies(NextResponse.redirect(url));
   }
 
@@ -210,7 +257,7 @@ export async function middleware(request: NextRequest) {
         ));
       }
       const url = new URL("/admin/unlock", request.url);
-      url.searchParams.set("next", pathname + request.nextUrl.search);
+      url.searchParams.set("next", returnPath(request, tagged));
       return withSessionCookies(NextResponse.redirect(url));
     }
   }
@@ -222,11 +269,40 @@ export async function middleware(request: NextRequest) {
     return withSessionCookies(NextResponse.redirect(new URL("/", request.url)));
   }
 
+  if (measureDocument && (pathname === "/" || pathname === "/landing" || pathname === "/dating" || pathname.startsWith("/dating/") ||
+       pathname.startsWith("/community/"))) {
+    try {
+      const landing = await verifiedLanding(request, {
+        env: process.env, user: confirmed && user ? { id: user.id } : null,
+        createAdmin: () => adkekeAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
+          process.env.SUPABASE_SERVICE_ROLE_KEY ?? "", {
+            auth: { autoRefreshToken: false, persistSession: false },
+          }),
+      });
+      if (landing.setCookie) {
+        const parts = /^__Host-gymtool-acq=([a-f0-9]{64}|); Max-Age=(\d+);/.exec(landing.setCookie);
+        if (parts) {
+          response.headers.set("Cache-Control", "private, no-store, max-age=0");
+          response.cookies.set("__Host-gymtool-acq", parts[1], {
+            path: "/", sameSite: "lax", httpOnly: true, secure: true, maxAge: Number(parts[2]),
+          });
+        }
+      }
+    } catch { /* Never change a business response on a measurement failure. */ }
+  }
   return response;
 }
 
 export const config = {
+  runtime: "nodejs",
   matcher: [
+    "/",
+    "/landing",
+    "/login",
+    "/signup",
+    "/verify-email",
+    "/auth/:path*",
+    "/payments/:path*",
     "/mypage/:path*",
     "/cert/request/:path*",
     "/admin/:path*",

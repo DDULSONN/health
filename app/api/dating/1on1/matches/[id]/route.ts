@@ -17,6 +17,7 @@ import { sendOneOnOneSelectionSms, sendOneOnOneAcceptedSms } from "@/lib/dating-
 import { canDeliverOneOnOneNotification } from "@/lib/dating-1on1-delivery-guard";
 import { createAdminClient } from "@/lib/supabase/server";
 import { getRequestAuthContext } from "@/lib/supabase/request";
+import { queueAdKekeOutcome } from "@/lib/adkeke/outcomes";
 import { after, NextResponse } from "next/server";
 import { isOneOnOnePairAgeEligible } from "@/lib/dating-1on1-age";
 import { DATING_AGE_INELIGIBLE_MESSAGE } from "@/lib/dating-age";
@@ -95,7 +96,7 @@ export async function POST(
   const originResponse = ensureAllowedMutationOrigin(req);
   if (originResponse) return originResponse;
 
-  const { user } = await getRequestAuthContext(req);
+  const { user, authMode } = await getRequestAuthContext(req);
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -176,6 +177,8 @@ export async function POST(
     if (!updateRes.data) {
       return NextResponse.json({ error: "Candidate was already handled." }, { status: 409 });
     }
+
+    queueAdKekeOutcome(req, admin, user.id, authMode, "application", updateRes.data.id);
 
     try {
       const cards = await getDatingOneOnOneCardsByIds(admin, [row.source_card_id, row.candidate_card_id]);

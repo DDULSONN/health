@@ -16,6 +16,7 @@ import {
 } from "@/lib/dating-1on1-admin-user-blocks";
 import { createAdminClient } from "@/lib/supabase/server";
 import { getRequestAuthContext } from "@/lib/supabase/request";
+import { queueAdKekeOutcome } from "@/lib/adkeke/outcomes";
 import { NextResponse } from "next/server";
 import { getCurrentOneOnOneCardIds } from "@/lib/dating-1on1-current-cards";
 import { fetchRecommendationProfiles } from "@/lib/dating-1on1-recommendation-data";
@@ -32,7 +33,7 @@ type CreateAutoMatchPayload = {
 };
 
 export async function POST(req: Request) {
-  const { user } = await getRequestAuthContext(req);
+  const { user, authMode } = await getRequestAuthContext(req);
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -242,6 +243,7 @@ export async function POST(req: Request) {
   }
 
   const matchId = insertRes.data?.id ?? null;
+  queueAdKekeOutcome(req, admin, user.id, authMode, "application", matchId);
   if (matchId) {
     try {
       const cards = await getDatingOneOnOneCardsByIds(admin, [sourceCardId, candidateCardId]);

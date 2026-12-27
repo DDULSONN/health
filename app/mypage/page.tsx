@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import MeasurementPreference from "@/components/MeasurementPreference";
 import AdminSupportAttention from "@/components/admin/AdminSupportAttention";
 import dynamic from "next/dynamic";
 import type { PayerContactChoice } from "@/lib/dating-private-contact";
@@ -16835,6 +16836,7 @@ export default function MyPage() {
       </>
       )}
 
+      {showSettingsSection && process.env.NEXT_PUBLIC_ADKEKE_PREFERENCES === "1" && <MeasurementPreference />}
       {showSettingsSection && (
       <section className="mb-4 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs text-neutral-600">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
