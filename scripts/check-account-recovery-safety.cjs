@@ -56,6 +56,8 @@ const datingLinks = load('lib/dating-auth-return.ts', {
   '@/lib/friend-recommendation': load('lib/friend-recommendation.ts'),
 });
 const apply = '/community/dating/cards/00000000-0000-4000-8000-000000000071/apply';
+const detail = apply.slice(0, -'/apply'.length);
+const instantDetail = detail.replace('/community/dating/cards/', '/dating/paid/');
 const quick = '/community/dating/cards?tab=quick_match';
 test('login opens the member home by default, without replacing explicit destinations or signup', () => {
   const tree = sourceTree('app/login/page.tsx');
@@ -71,7 +73,7 @@ test('login opens the member home by default, without replacing explicit destina
   }
   assert.equal(resolve({ next: '//outside.invalid' }), '/');
 });
-for (const next of [apply, apply + '?from=nearby', apply + '?from=love-pass', quick]) {
+for (const next of [apply, apply + '?from=nearby', apply + '?from=love-pass', quick, detail, instantDetail]) {
   test('login, signup and existing-account recovery preserve ' + next, () => {
     for (const path of [next, '/phone-verification?next=' + encodeURIComponent(next)]) {
       const signup = linkHref('app/login/page.tsx', '이메일로 회원가입', { next: path, ...datingLinks });
@@ -95,6 +97,7 @@ test('signup keeps exact friend returns and ignores untrusted or unrelated actio
   const friend = '/s/' + 'a'.repeat(43) + '#candidate-00000000-0000-4000-8000-000000000071';
   assert.equal(datingLinks.signupHrefForLogin(friend), '/signup?share_return=' + encodeURIComponent(friend));
   for (const bad of ['//invalid', 'https://invalid', '/login', '/admin', '/phone-verification?next=//invalid',
+    detail + '?next=/admin', instantDetail + '#x', detail + '/other', detail.replace('00000000','bad'),
     apply + '?from=unknown', apply + '#other', quick + '&next=/admin', quick + '#x', apply.replace('00000000', 'bad')]) {
     assert.equal(datingLinks.datingAuthReturn(bad), null);
     assert.equal(datingLinks.signupHrefForLogin(bad), '/signup');

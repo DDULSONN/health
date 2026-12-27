@@ -37,11 +37,18 @@ const { startPreview } = require('./preview-profile-writing.cjs');
           assert.equal(await page.locator('body').innerText().then(text => text.includes('마지막 단계')), false);
           assert.equal(await page.getByRole('button', { name: '인증번호 받기', exact: true }).count(), 1);
         } else {
-          assert.equal(await page.getByRole('button', { name: /^오픈카드\s*공개 순서/ }).getAttribute('aria-pressed'), 'true');
+          const openCard = page.getByRole('button', { name: /^오픈카드\s*공개 순서/ });
+          assert.equal(await openCard.getAttribute('aria-pressed'), 'false', 'public listing is opt-in');
           assert.equal(await page.getByRole('button', { name: /^1:1 매칭\s*다른 회원/ }).getAttribute('aria-pressed'), 'true');
           assert.equal(await page.getByRole('button', { name: '소개 작성하기', exact: true }).count(), 1);
           assert.equal(await page.getByRole('button', { name: '기본 정보', exact: true }).innerText(), '기본');
-          assert.equal(await page.getByRole('button', { name: '생활 정보', exact: true }).innerText(), '생활');
+          const lifestyle = page.getByRole('button', { name: '생활 정보', exact: true });
+          assert.equal(await lifestyle.count(), 0, '1:1 combines lifestyle with introduction');
+          await openCard.click();
+          assert.equal(await openCard.getAttribute('aria-pressed'), 'true');
+          assert.equal(await lifestyle.innerText(), '생활');
+          await openCard.click();
+          assert.equal(await openCard.getAttribute('aria-pressed'), 'false');
           await page.getByText('프로필을 등록해도 연락처는 바로 공개되지 않아요.', { exact: true }).waitFor();
         }
         await page.screenshot({ path: path.join(output, `${heading}-${width}.png`), fullPage: true }); passed++;
@@ -73,7 +80,8 @@ const { startPreview } = require('./preview-profile-writing.cjs');
       assert.equal(await chrome.getAttribute('href'), 'intent://' + new URL(origin).host + '/login?redirect=' + encodeURIComponent(next) + '#Intent;scheme=http;package=com.android.chrome;end');
       assert.deepEqual(f.posts, []); assert.deepEqual(f.errors, []); await f.context.close(); passed++;
     }
-    for (const next of ['/community/dating/cards?tab=quick_match', '/community/dating/cards/00000000-0000-4000-8000-000000000071/apply?from=love-pass']) {
+    for (const next of ['/community/dating/cards?tab=quick_match', '/community/dating/cards/00000000-0000-4000-8000-000000000071/apply?from=love-pass',
+      '/community/dating/cards/00000000-0000-4000-8000-000000000071', '/dating/paid/00000000-0000-4000-8000-000000000071']) {
       const f = await fixture(320), { page } = f;
       await page.goto(origin + '/login?redirect=' + encodeURIComponent(next));
       for (const [label, path] of [['이메일로 회원가입', '/signup'], ['계정 찾기', '/account-recovery']]) {
@@ -135,9 +143,10 @@ const { startPreview } = require('./preview-profile-writing.cjs');
       await page.getByRole('button', { name: '인증번호 받기' }).waitFor();
       assert.deepEqual(f.posts, []); assert.deepEqual(f.errors, []); passed++; await f.context.close();
     }
-    for (const scenario of ['success', 'duplicate', 'wrong-code', 'already-verified', 'success-share', 'already-verified-share']) {
-      const outcome = scenario.replace(/-share$/, '');
-      const expectedNext = scenario.endsWith('-share') ? '/s/' + 'z'.repeat(43) + '#candidate-00000000-0000-4000-8000-000000000071' : '/onboarding/dating?target=one_on_one';
+    for (const scenario of ['success', 'duplicate', 'wrong-code', 'already-verified', 'success-share', 'already-verified-share', 'success-detail']) {
+      const outcome = scenario.replace(/-(share|detail)$/, '');
+      const expectedNext = scenario.endsWith('-detail') ? '/community/dating/cards/00000000-0000-4000-8000-000000000071'
+        : scenario.endsWith('-share') ? '/s/' + 'z'.repeat(43) + '#candidate-00000000-0000-4000-8000-000000000071' : '/onboarding/dating?target=one_on_one';
       const f = await fixture(320), { page } = f; const requests = [];
       if (outcome === 'already-verified') await page.route('**/api/mypage/summary?*', route => route.fulfill({ json: { profile: { phone_verified: true } } }));
       await page.route('**/api/mypage/phone-verification/*', async route => {

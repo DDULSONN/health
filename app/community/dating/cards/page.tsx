@@ -1819,8 +1819,15 @@ function OpenCardsContent() {
 
   useEffect(() => {
     if (!openCardsScope) return;
+    // A landing-page preview is a one-time list choice, never the viewer's own sex.
+    const { hash, pathname, search } = window.location;
+    const preview = hash === "#preview-men" ? "male" : hash === "#preview-women" ? "female" : null;
+    if (preview) window.history.replaceState(null, "", pathname + search);
     const snapshot = readOpenCardsSnapshot(openCardsScope);
-    if (snapshot) {
+    if (preview && openCardsScope === "guest") {
+      setActiveSex(preview);
+      activeSexRef.current = preview;
+    } else if (snapshot) {
       setRestoredSnapshot(snapshot);
       setActiveSex(snapshot.activeSex);
       activeSexRef.current = snapshot.activeSex;
@@ -3239,11 +3246,13 @@ function OpenCardsContent() {
       : hasAnyOpenCardProfile
         ? "1:1 추천도 받아볼까요?"
         : "오픈카드에서도 만나보세요";
-  const profileStartBody = !viewerLoggedIn || registeredProfileServiceCount === 0
-    ? "1:1은 인스타 없이 시작할 수 있어요."
-    : hasAnyOpenCardProfile
-      ? "작성한 오픈카드 내용을 가져와 시작할 수 있어요."
-      : "내 카드를 본 회원에게 지원을 받을 수 있어요.";
+  const profileStartBody = !viewerLoggedIn && showOpenCardSection
+    ? "가입하면 상대가 적어둔 이상형도 볼 수 있어요. 내 오픈카드 등록은 선택이에요."
+    : !viewerLoggedIn || registeredProfileServiceCount === 0
+      ? "1:1은 인스타 없이 시작할 수 있어요."
+      : hasAnyOpenCardProfile
+        ? "작성한 오픈카드 내용을 가져와 시작할 수 있어요."
+        : "내 카드를 본 회원에게 지원을 받을 수 있어요.";
   const profileStartCta = !viewerLoggedIn
     ? "로그인하고 시작하기"
     : !viewerPhoneVerified
@@ -3803,11 +3812,13 @@ function OpenCardsContent() {
       ) : null}
 
       {showOpenCardSection && cardsAudience?.canSwitchSex === true ? (
-        <div role="group" aria-label="오픈카드 보기 설정" className="mb-2 inline-flex gap-0.5 rounded-lg border border-neutral-200 bg-white p-0.5">
-          {(["female", "male"] as const).map((sex) => (
+        <div role="group" aria-label="오픈카드 보기 설정" className={`mb-2 gap-0.5 rounded-xl border border-neutral-200 bg-white p-1 ${
+          cardsAudience.status === "guest" ? "grid grid-cols-2 sm:inline-grid" : "inline-flex"
+        }`}>
+          {(cardsAudience.status === "guest" ? ["male", "female"] as const : ["female", "male"] as const).map((sex) => (
             <button key={sex} type="button" aria-pressed={activeSex === sex}
               onClick={() => { if (activeSex !== sex) void handleOpenCardSexChange(sex); }}
-              className={`inline-flex min-h-11 items-center justify-center rounded-md px-3 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 ${
+              className={`inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 ${
                 activeSex === sex ? "bg-rose-50 text-rose-800" : "text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
               }`}>
               {sex === "female" ? "여자 카드" : "남자 카드"}

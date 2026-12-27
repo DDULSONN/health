@@ -15,7 +15,7 @@
   "christmasOpenCard2026Review": "Compared with bd0d478c: logged-in viewers see a seasonal frame even on previously published instant cards without a plan. The badge still requires an owner-selected plan. Existing actions, payment, visibility and ordering are unchanged. Covered by check-christmas-open-card-browser and check-site-audit-fixes.",
   "files": {
     "app/mypage/page.tsx": "cf5afb568c3e285b64f8da9a12e83c3570c52ecf47e8fe60463957857e1a9a2e",
-    "app/community/dating/cards/page.tsx": "15b26f4ce125a605266c59da2622d41486d97c8c401a458e94d21d7426694b50",
+    "app/community/dating/cards/page.tsx": "3410d811bdb4919bbfd1e24db7559486f409d2592456bfcd69ee5d431cdcbc32",
     "app/community/dating/cards/[id]/page.tsx": "02bea0858684f44917419597bfc6406fbd53a8d08e1290dd796703df9a5d457f",
     "app/community/dating/cards/[id]/apply/page.tsx": "0fa6f601eddd5e25245616e5f0d7abd422d722a0dddaa808399171b0f6095fe8",
     "components/dating/DatingPlusOffers.tsx": "177929a327362af7ab958d33cdd9f3404652532dc4c2d6366f64844458efe432",

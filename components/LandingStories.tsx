@@ -52,7 +52,9 @@ export default function LandingStories() {
         {[false, true].map(duplicate => <div key={String(duplicate)} className="landing-stories-group" aria-hidden={duplicate || undefined}>
           {LANDING_REVIEWS.map((review, index) => <button key={review.src} type="button" className="landing-stories-card"
             tabIndex={duplicate ? -1 : 0} aria-label={`회원 후기 ${index + 1} 원문 보기`}
+            aria-describedby={duplicate ? undefined : `${headingId}-excerpt-${index}`}
             onClick={event => openReview(index, event.currentTarget)}>
+            <strong id={duplicate ? undefined : `${headingId}-excerpt-${index}`}>“{review.excerpt}”</strong>
             {failed.includes(review.src) ? <span>후기 {index + 1} · 눌러서 다시 확인</span> :
               // Existing static WebP only; preserve the original screenshots and aspect ratios.
               // eslint-disable-next-line @next/next/no-img-element
@@ -83,13 +85,18 @@ export default function LandingStories() {
 const STYLES = `
 .landing-stories { min-width: 0; color: #202024; }
 .landing-stories-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.landing-stories-heading h2 { margin: 0; font-size: clamp(1.15rem, 2.3vw, 1.6rem); font-weight: 800; letter-spacing: -0.035em; color: #211d21; }
-.landing-stories-heading button { min-height: 44px; padding: 4px 0 4px 10px; border: 0; background: transparent; color: #625b62; font-size: 12px; cursor: pointer; }
+.landing-stories-heading h2 { margin: 0; font-size: clamp(1.15rem, 2.3vw, 1.6rem); font-weight: 800; letter-spacing: -0.035em; color: #1c273e; }
+.landing-stories-heading button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 0 4px 10px; border: 0; background: transparent; color: #4e5766; font-size: 12px; cursor: pointer; }
+.landing-stories-heading button::before { content: ""; width: 8px; height: 10px; border-inline: 3px solid; }
+.landing-stories:has([data-manual="true"]) .landing-stories-heading button::before { height: 0; width: 0; border: 5px solid transparent; border-left: 8px solid currentColor; border-right: 0; }
 .landing-stories-rail { overflow: hidden; border-radius: 12px; }
 .landing-stories-track { display: flex; width: max-content; animation: landing-stories-drift 90s linear infinite; }
 .landing-stories-group { display: flex; flex: 0 0 auto; gap: 12px; padding-right: 12px; }
-.landing-stories .landing-stories-card { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; width: clamp(256px, 34vw, 352px); height: clamp(140px, 16vw, 180px); padding: 7px; overflow: hidden; border: 1px solid #e7e5e7; border-radius: 12px; background: #f8f8f9; color: #625c65; cursor: zoom-in; }
-.landing-stories-card img { width: 100%; height: 100%; object-fit: contain; border-radius: 7px; }
+.landing-stories .landing-stories-card { display: grid; align-content: center; gap: 12px; flex: 0 0 auto; width: clamp(256px, 34vw, 352px); padding: 16px; border: 1px solid #d5e7f0; border-radius: 16px; background: #eaf6ff; color: #1c273e; cursor: zoom-in; }
+.landing-stories-card:nth-child(3n+2) { background: #ffefea; border-color: #f9dfd7; }
+.landing-stories-card:nth-child(3n+3) { background: #e8f5ee; border-color: #d2eadf; }
+.landing-stories-card strong { font-size: clamp(1rem, 1.5vw, 1.2rem); font-weight: 750; letter-spacing: -.035em; line-height: 1.4; text-wrap: balance; word-break: keep-all; }
+.landing-stories-card img { width: 100%; height: auto; max-height: clamp(96px, 10vw, 128px); object-fit: contain; border-radius: 7px; }
 .landing-stories button:focus-visible { outline: 2px solid #ed174c; outline-offset: -3px; }
 .landing-stories-track[data-open="true"], .landing-stories-track:focus-within { animation-play-state: paused; }
 .landing-stories-rail[data-manual="true"], .landing-stories-rail:has(:focus-visible) { overflow-x: auto; }

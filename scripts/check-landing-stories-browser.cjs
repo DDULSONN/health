@@ -48,9 +48,18 @@ const { chromium } = require('./test-browser-runtime.cjs');
       assert.equal(await page.locator('.landing-stories-group').first().locator('.landing-stories-card').count(), 10);
       const cta = page.getByRole('link', { name: '가입하고 프로필 만들기', exact: true });
       const ctaBox = await cta.boundingBox();
-      assert.ok(ctaBox.y + ctaBox.height < (width < 700 ? 440 : 620) && ctaBox.height >= 44, `Main action remains above the fold and sized for touch at ${width}px`);
+      // Measure from the actual page, excluding just the local-only warning above the app.
+      const previewBanner = await page.locator('body > aside').boundingBox();
+      const offset = previewBanner?.height ?? 0;
+      assert.ok(ctaBox.y + ctaBox.height - offset < (width < 700 ? 440 : 620) && ctaBox.height >= 44, `Main action remains above the fold and sized for touch at ${width}px`);
+      const browse = await page.locator('.browseOptions').boundingBox();
+      assert.ok(browse.y + browse.height < (width < 700 ? 580 : 660), 'both previews visible before scrolling');
+      assert.equal(await page.locator('.pulse').evaluate(el => getComputedStyle(el).animationName), 'none');
+      assert.equal(await page.locator('.landing-stories-group').first().locator('.landing-stories-card strong').count(), 10);
       assert.ok(ctaBox.y < (await page.getByRole('heading', { name: '실제 리뷰' }).boundingBox()).y);
       await page.waitForFunction(() => { const img = document.querySelector('.heroPoster'); return img?.complete && img.naturalWidth > 0; });
+      const art = await page.locator('.heroArtwork').boundingBox();
+      if (width < 700) assert.ok(art.y + art.height < ctaBox.y, 'hero cannot overlap signup');
       await page.screenshot({ path: path.join(output, `landing-${engine}-${width}.png`), fullPage: true });
       await page.locator('.landing-stories-rail').evaluate(el => { el.scrollLeft = el.scrollWidth; });
       assert.ok(await page.locator('.landing-stories-rail').evaluate(el => el.scrollLeft > 0));
@@ -74,8 +83,16 @@ const { chromium } = require('./test-browser-runtime.cjs');
         await page.getByRole('link', { name: '로그인', exact: true }).click();
         await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('tab') === 'password' && url.searchParams.get('next') === '/community/dating/cards');
         await page.goto(origin + '/landing');
-        await page.getByRole('link', { name: '먼저 둘러보기', exact: true }).click();
-        await page.waitForURL(origin + '/community/dating/cards');
+        await page.getByRole('link', { name: '1:1만 시작하기', exact: true }).click();
+        await page.waitForURL(origin + '/signup?target=one_on_one');
+        await page.getByRole('heading', { name: '회원가입', exact: true }).waitFor();
+        for (const [name, fragment] of [['남자 카드 보기', '#preview-men'], ['여자 카드 보기', '#preview-women']]) {
+          await page.goto(origin + '/landing');
+          const browse = page.getByRole('link', { name, exact: true });
+          assert.ok((await browse.boundingBox()).height >= 44);
+          await browse.click();
+          await page.waitForURL(origin + '/community/dating/cards' + fragment);
+        }
         for (const [pathName, title] of [['/terms', '이용약관'], ['/privacy', '개인정보처리방침']]) {
           await page.goto(origin + '/landing');
           await page.getByRole('link', { name: title, exact: true }).click();
@@ -98,6 +115,8 @@ const { chromium } = require('./test-browser-runtime.cjs');
         await cta.click({ trial: true, timeout: 1500 });
         assert.equal(await page.locator('.stage').count(), 0, 'No splash layer hides the hero in normal motion');
         assert.equal(await page.locator('.heroCopy').evaluate(el => getComputedStyle(el).opacity), '1');
+        assert.notEqual(await page.locator('.pulse').evaluate(el => getComputedStyle(el).animationName), 'none');
+        assert.equal(await page.locator('.pulse').evaluate(el => getComputedStyle(el).animationIterationCount), '1');
         const track = page.locator('.landing-stories-track');
         assert.equal(await track.evaluate(el => getComputedStyle(el).animationName), 'landing-stories-drift');
         const before = await track.evaluate(el => getComputedStyle(el).transform);

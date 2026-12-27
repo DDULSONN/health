@@ -306,7 +306,7 @@ test('signed-in Quick Match still selects the marked card, but no block or priva
 test('public landing renders without querying or exposing any Open Card records', () => {
   const f = fixture({ cards: [row(6, true), row(5, true), hidden, ...publicRows] });
   const html = f.landing();
-  assert.ok(html.includes('/landing/jimtool-store-hero.webp'));
+  assert.ok(html.includes('/landing/first-lap.webp'));
   assert.ok(html.includes('href="/signup"'));
   assert.deepEqual(f.queries, []);
   assert.deepEqual(f.publicPhotoReads, []);

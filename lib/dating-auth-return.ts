@@ -4,14 +4,18 @@ import { ONE_ON_ONE_HOME_HREF } from "@/lib/dating-navigation";
 import { ONE_ON_ONE_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
 
 const QUICK_MATCH = "/community/dating/cards?tab=quick_match";
+// Keep signup destinations separate from payment return URLs. No query or fragment on details.
+const OPEN_CARD_DETAIL = /^\/(?:community\/dating\/cards|dating\/paid)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // Signup callbacks accept only these exact actions, not arbitrary login redirects.
 export function datingAuthReturn(value: string | null | undefined) {
-  return value === QUICK_MATCH ? value : normalizeDatingApplyReturn(value);
+  if (value && (value === QUICK_MATCH || OPEN_CARD_DETAIL.test(value))) return value;
+  return normalizeDatingApplyReturn(value);
 }
 
 export function datingAuthDestination(value: string) {
   if (value === QUICK_MATCH) return "빠른매칭";
+  if (OPEN_CARD_DETAIL.test(value)) return "보고 있던 오픈카드 상세 화면";
   return normalizeDatingApplyReturn(value) ? "오픈카드 지원 화면" : null;
 }
 

@@ -347,8 +347,8 @@ export default function SignupPage() {
     <main className="mx-auto my-6 w-[calc(100%-2rem)] max-w-[440px] rounded-3xl border border-neutral-200 bg-white p-5 text-neutral-950 sm:my-10 sm:p-7">
       {!destination && <SignupProgress current={0} />}
       <h1 className="mb-2 text-2xl font-bold tracking-tight text-neutral-950">회원가입</h1>
-      <p className="mb-6 text-sm leading-6 text-neutral-500">
-        {destination ? `가입과 휴대폰 인증이 끝나면 ${destination}으로 돌아가요.` : "가입하고 내 소개를 올려보세요."}
+      <p className="mb-5 break-keep text-sm leading-6 text-neutral-600">
+        {destination ? `가입과 휴대폰 인증이 끝나면 ${destination}으로 돌아가요.` : "가입만으로 내 사진이 공개되지는 않아요."}
       </p>
 
       {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</p>}
@@ -605,6 +605,18 @@ export default function SignupPage() {
           로그인
         </Link>
       </p>}
+      {step === "form" && !destination && (
+        <details className="mt-5 rounded-xl border border-neutral-200 bg-neutral-50 px-4 text-sm leading-6">
+          <summary className="cursor-pointer py-3 font-semibold focus-visible:outline-2 focus-visible:outline-rose-600">
+            사진과 연락처는 누가 보나요?
+          </summary>
+          <div className="space-y-2 break-keep pb-4 text-neutral-700">
+            <p><strong>1:1 매칭</strong>에 등록하면 추천 상대와 매칭 요청을 받은 회원에게 사진과 소개가 보여요. 인스타그램은 필요 없어요.</p>
+            <p><strong>연락처</strong>는 두 분이 모두 수락한 뒤 유료 교환을 완료해야 서로 볼 수 있어요.</p>
+            <p><strong>오픈카드</strong>에 내 프로필을 올리는 건 선택이에요.</p>
+          </div>
+        </details>
+      )}
       {step === "form" && <SignupStories />}
     </main>
   );

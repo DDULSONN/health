@@ -791,7 +791,7 @@ export default function DatingOnboardingPage() {
               );
             })}
           </div>
-          {!compactTargets && step === REVIEW_STEP && <p className="mt-2 px-1 text-xs leading-5 text-neutral-600">프로필을 등록해도 연락처는 바로 공개되지 않아요.</p>}
+          {!compactTargets && !nothingAvailable && <p className="mt-2 px-1 text-xs leading-5 text-neutral-600">프로필을 등록해도 연락처는 바로 공개되지 않아요.</p>}
           </>}
           {quick && <p className="mt-2 text-xs leading-5 text-neutral-600">1:1 추천 후보로 사진과 소개가 보여요. 기존 오픈카드는 바뀌지 않고, 연락처는 교환 전까지 공개되지 않아요.</p>}
         </section>

@@ -114,7 +114,8 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
       assert.equal(login.searchParams.get('next'), '/phone-verification?next=' + encodeURIComponent(apply));
       assert.equal(login.searchParams.has('email'), false);
     });
-    for (const next of [apply, quick]) {
+    const detail = apply.split('/apply')[0];
+    for (const next of [apply, quick, detail, detail.replace('/community/dating/cards/', '/dating/paid/')]) {
       await run('email signup and phone gate preserve ' + next, { width: 320, entry: '/signup?next=' + encodeURIComponent(next) }, async f => {
         await fill(f.page); await submit(f.page); await ready(f.page);
         assert.equal(new URL(f.calls.find(c => c.action === 'signup').body.options.emailRedirectTo).searchParams.get('next'), next);

@@ -32,7 +32,7 @@ async function startPreview(port = 0) {
     if (req.method !== 'GET') { res.writeHead(405); res.end('Local preview: writes disabled'); return; }
     if (url.pathname === '/fixture.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(fs.readFileSync(path.join(output, 'fixture.js'))); return; }
     if (url.pathname === '/fixture.css') { res.setHeader('Content-Type', 'text/css'); res.end(css); return; }
-    if (/^\/landing\/reviews\/review-\d{2}\.webp$/.test(url.pathname) || ['/icon-96x96.png', '/icon-192x192.png', '/landing/jimtool-store-hero.webp'].includes(url.pathname)) {
+    if (/^\/landing\/reviews\/review-\d{2}\.webp$/.test(url.pathname) || ['/icon-96x96.png', '/icon-192x192.png', '/landing/first-lap.webp'].includes(url.pathname)) {
       const file = path.join(root, 'public', url.pathname);
       if (!fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
       res.setHeader('Content-Type', url.pathname.endsWith('.webp') ? 'image/webp' : 'image/png'); res.end(fs.readFileSync(file)); return;

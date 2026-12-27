@@ -66,7 +66,8 @@ test('the service and signup path appear before reviews without live member data
   assert.match(source, /<LandingSeenMarker \/>/);
   assert.doesNotMatch(source, /createAdminClient|dating_cards|buildSignedImageUrl|styles\.stage/);
   assert.doesNotMatch(css, /stageExit|contentRise|animation-delay/);
-  for (const url of ['/signup', '/login?tab=password&amp;next=%2Fcommunity%2Fdating%2Fcards', '/community/dating/cards']) assert.ok(source.includes(`href="${url}"`));
+  for (const url of ['/signup', '/login?tab=password&amp;next=%2Fcommunity%2Fdating%2Fcards', '/community/dating/cards#preview-men', '/community/dating/cards#preview-women']) assert.ok(source.includes(`href="${url}"`));
+  assert.ok(source.indexOf('<LandingStories />') < source.indexOf('href="/love-test"'));
   assert.doesNotMatch(source, /무료|18,000|결제/);
 });
 

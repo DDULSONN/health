@@ -19,7 +19,7 @@ const baselines = {
  // Explicit 1:1-only choice and owner-only quick review (check-onboarding-entry-browser).
  // Existing validation, uploads and POSTs remain pinned separately.
  // Four-step 1:1 default, optional open card, sentence picker and live preview.
- 'app/onboarding/dating/page.tsx': '4eb2434c6716362b7d5e8f171a8d1c69d18caa9466ce2ba8b269eaca5b8cf6d8',
+ 'app/onboarding/dating/page.tsx': '8340bad88f532930efa8a047e9d143a0b019e0b686ad8585d53c41d2b6d08016',
  // Explicit confirmation, deferred native-file reset, and both full and
  // per-slot uploads are covered by check-dating-1on1-photo-recovery-browser.
  // Edit mode skips the new-application intro; its save handler is pinned below.

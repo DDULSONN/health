@@ -153,7 +153,7 @@ async function main() {
         'next/link': adapter, 'next/image': adapter, 'next/navigation': adapter,
         '@/lib/supabase/client': adapter, '@/components/DatingAdultNotice': adapter, '@': root,
       } },
-      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED': '"0"', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"' })],
+      plugins: [new webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_SAJU_VISIBLE': '"false"', 'process.env.NEXT_PUBLIC_OPENKAKAO_URL': 'undefined', 'process.env.NEXT_PUBLIC_YEAR_END_SOCKS_ENABLED': '"0"', 'process.env.NEXT_PUBLIC_INSTAGRAM_SPOTLIGHT_ENABLED': '"0"' })],
       module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: {
         loader: path.join(__dirname, 'fixtures/mypage-navigation-loader.cjs'), options: { preserveHomeLazy: true },
       } }] },
@@ -216,6 +216,12 @@ async function main() {
         if (url.pathname.endsWith('.chunk.js')) chunks.push(url.pathname);
         if (!url.pathname.startsWith('/api/')) { await route.continue(); return; }
         calls.push(url.pathname + url.search);
+        // The estimate uses POST for the filter body, but never spends a refresh.
+        if (req.method() === 'POST' && url.pathname === '/api/dating/1on1/recommendations/refresh/preview') {
+          assert.equal(req.postDataJSON().source_card_id, card.id);
+          await route.fulfill({ json: { source_card_id: card.id, fresh_count: 1, rotated_count: 1 } });
+          return;
+        }
         if (bare && req.method() === 'POST' && url.pathname === '/api/dating/1on1/matches/auto') {
           sent.push(req.postDataJSON());
           await route.fulfill({ json: { ok: true } });
@@ -354,6 +360,7 @@ async function main() {
         await tabButton('오픈카드').click(); await page.getByText('유료공개검증', { exact: true }).waitFor(); await page.waitForTimeout(200);
         assert.ok(count('/api/dating/paid/list') > paidBefore, 'return to open cards revalidates');
         assert.equal(count('/api/dating/cards/list'), initialListReads, 'tab return must preserve loaded open-card pages');
+        assert.ok(!calls.some(url => url.split('?')[0] === '/api/dating/1on1/recommendations/refresh'), 'no actual refresh');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow');
         assert.equal(mutations, 0); assert.equal(blocked, 0); assert.deepEqual(errors, []);
         passed++; console.log('PASS home lazy/loading/lifecycle ' + width + 'px / initial ' + firstTab);
