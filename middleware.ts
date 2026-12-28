@@ -1,3 +1,4 @@
+import { getVercelOidcToken } from "@vercel/oidc";
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createClient as adkekeAdmin } from "@supabase/supabase-js";
@@ -273,7 +274,7 @@ async function routeRequest(request: NextRequest, tagged: boolean) {
        pathname.startsWith("/community/"))) {
     try {
       const landing = await verifiedLanding(request, {
-        env: process.env, user: confirmed && user ? { id: user.id } : null,
+        getIdentity: () => getVercelOidcToken(), env: process.env, user: confirmed && user ? { id: user.id } : null,
         createAdmin: () => adkekeAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
           process.env.SUPABASE_SERVICE_ROLE_KEY ?? "", {
             auth: { autoRefreshToken: false, persistSession: false },
