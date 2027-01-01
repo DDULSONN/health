@@ -36,6 +36,56 @@ const { chromium } = require('./test-browser-runtime.cjs');
       assert.deepEqual(errors, []);
       await context.close();
     }
+    {
+      const { page, errors, context } = await fixture({ viewport: { width: 320, height: 640 } });
+      const setTime = async time => {
+        await page.clock.setFixedTime(new Date(time + '+09:00'));
+        await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      };
+      const banner = page.getByRole('button', { name: /결산 보기/ });
+      const letter = page.getByRole('dialog', { name: /2026년 매칭 결산/ });
+      const cards = origin + '/community/dating/cards';
+      await setTime('2026-12-31T23:59:59');
+      await page.goto(cards);
+      await page.getByRole('heading').waitFor();
+      assert.equal(await banner.count(), 0);
+      await setTime('2027-01-01T00:00:00');
+      await banner.waitFor();
+      assert.match(await banner.innerText(), /고맙습니다/);
+      await page.waitForFunction(() => localStorage.getItem('jimtool:recap:2026') === 'seen');
+      await page.goto(origin + '/landing');
+      assert.doesNotMatch(await banner.innerText(), /고맙습니다/);
+      assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('match-recap-2026'))), false);
+      await banner.click();
+      await letter.waitFor();
+      await page.waitForFunction(() => document.querySelector('dialog[open] img')?.naturalWidth === 1080);
+      assert.ok(await letter.evaluate(el => el.scrollWidth <= el.clientWidth));
+      await page.keyboard.press('Escape');
+      await letter.waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => document.activeElement?.textContent?.includes('결산 보기') && document.activeElement.tagName === 'BUTTON');
+      await banner.click();
+      await letter.getByRole('link', { name: '2027년 첫 인연 찾기' }).click();
+      await page.waitForURL(cards + '?tab=one_on_one');
+      await page.goto(cards);
+      await page.getByRole('button', { name: /다시 보지 않기/ }).click();
+      await page.goto(origin + '/landing');
+      await page.getByText(/2만 건 돌파/).waitFor();
+      assert.equal(await banner.count(), 0);
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(cards);
+      await setTime('2027-01-07T23:59:59');
+      await banner.click();
+      await letter.waitFor();
+      await setTime('2027-01-08T00:00:00');
+      await letter.waitFor({ state: 'hidden' });
+      assert.equal(await banner.count(), 0);
+      assert.equal(await page.evaluate(() => document.body.style.overflow), '');
+      await page.goto(origin + '/landing');
+      await page.getByText(/2만 건 돌파/).waitFor();
+      assert.deepEqual(errors, []);
+      passed++;
+      await context.close();
+    }
     for (const width of [320, 390, 768, 1280]) {
       const f = await fixture({ viewport: { width, height: 900 }, reducedMotion: 'reduce' }), { page } = f;
       await page.goto(origin + '/landing'); await page.getByRole('heading', { name: '실제 리뷰', exact: true }).waitFor();

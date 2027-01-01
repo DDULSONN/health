@@ -24,6 +24,7 @@ import { ChristmasBadge, ChristmasOpenCardPromo, useChristmasCardTheme } from "@
 import type { ChristmasCardFields } from "@/lib/dating-christmas";
 import InstagramSpotlightFeed from "@/components/dating/InstagramSpotlightFeed";
 import { SocksBanner } from "@/components/events/SocksBanner";
+import { MatchRecap } from "@/components/events/MatchRecap";
 import {
   appendDistinctOpenCards, reconcileInstagramSpotlightPins, splitInstagramSpotlightRows,
   type InstagramSpotlightPinFields,
@@ -3406,6 +3407,7 @@ function OpenCardsContent() {
       {!showOpenCardSection ? profileOffer : null}
       {!showQuickMatchSection ? profileStartCard : null}
       {showOpenCardSection && viewerLoggedIn ? <PaidRegistrationStatus state={paidRegistration} /> : null}
+      {showOpenCardSection ? <MatchRecap /> : null}
       {showOpenCardSection && showMemberOffers && viewerPhoneVerified && !openCardsAudienceBlocked &&
         openCardPresenceReady && !showInstantOpenCardHint && paidRegistration.ready && !paidRegistration.error &&
         (paidRegistration.presentation?.active && paidRegistration.card?.display_mode === "instant_public"

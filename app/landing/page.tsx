@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import LandingStories from "@/components/LandingStories";
+import { MatchRecap } from "@/components/events/MatchRecap";
 import { SocksBanner } from "@/components/events/SocksBanner";
 import RunningHeart from "@/components/RunningHeart";
 import SajuArt from "@/app/saju/SajuArt";
@@ -70,6 +71,7 @@ export default function LandingPage() {
           </div>
         </section>
 
+        <MatchRecap landing />
         <section className={styles.reviews} aria-label="짐툴 이용자 후기">
           <LandingStories />
         </section>
