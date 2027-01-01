@@ -143,6 +143,9 @@ function fixture({ signedIn = false, legacy = false, missingFlag = false, blocke
     cache.set(key, out);
     new Function('exports', 'require', 'process', 'fetch', 'console', outputText)(out, name => {
       if (Object.hasOwn(deps, name)) return deps[name];
+      if (name === '@/components/events/MatchRecap') return load('components/events/MatchRecap.tsx');
+      if (file === 'components/events/MatchRecap.tsx' && name === 'react') return require('react');
+      if (file === 'components/events/MatchRecap.tsx' && name === '@/lib/dating-navigation') return load('lib/dating-navigation.ts');
       if (name === '@/components/RunningHeart' || name === '@/app/saju/SajuArt') return load(name.slice(2) + '.tsx');
       if (name === '@/lib/images' || name === '@/lib/dating-card-photo-visibility'
         || name === '@/lib/instagram-spotlight-feed' || name === '@/lib/saju/visibility') return load(name.slice(2) + '.ts');
@@ -307,6 +310,7 @@ test('public landing renders without querying or exposing any Open Card records'
   const f = fixture({ cards: [row(6, true), row(5, true), hidden, ...publicRows] });
   const html = f.landing();
   assert.ok(html.includes('/landing/first-lap.webp'));
+  assert.ok(html.includes('2만 건 돌파'));
   assert.ok(html.includes('href="/signup"'));
   assert.deepEqual(f.queries, []);
   assert.deepEqual(f.publicPhotoReads, []);
