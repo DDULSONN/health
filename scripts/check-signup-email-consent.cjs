@@ -67,6 +67,7 @@ assert.equal(server.readSignupEmailConsentToken(token, { ...user, app_metadata: 
     if (id.endsWith("/dating-auth-return")) return load("lib/dating-auth-return.ts", name => load(name.slice(2) + ".ts"));
     if (id.endsWith("/friend-recommendation")) return load("lib/friend-recommendation.ts");
     if (id.endsWith("/signup-email-consent")) return copy;
+    if (id === "@/lib/meta-registration-client") return load("lib/meta-registration-client.ts");
     if (id.endsWith("/growth-analytics")) return load("lib/growth-analytics.ts");
     if (id.endsWith("/nickname")) return { normalizeNickname: (s) => s, validateNickname: () => null };
     if (id.endsWith("/referral-code")) return { normalizeReferralCode: (s) => s || "", isValidReferralCode: () => false };
