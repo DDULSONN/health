@@ -15,9 +15,15 @@ for(const [file,expected] of Object.entries(contract.files))test(file+' preserve
    // Only the independently checked option may add this header on the existing
    // prepare request. Pin its exact position, then verify the original hashes.
    const start = 'method: "POST", headers: { "Content-Type": "application/json"';
-   const option = ', ...(measureSignup ? { "X-Gym-Signup-Measurement": "signup-v1" } : {})';
+   const option = ', ...(measureSignup ? { "X-Gym-Signup-Measurement": "signup-v1" } : {}), ...(metaRegistration ? { "X-Gym-Meta-Registration": "meta-registration-v1" } : {})';
    const end = ' },\n        body: JSON.stringify({ action: "prepare", consented: emailMarketingConsent, provider, email: targetEmail }),';
    assert.equal(reviewed.split('X-Gym-Signup-Measurement').length, 2);
+   assert.equal(reviewed.split('X-Gym-Meta-Registration').length, 2);
+   const hook = '.then(requestMetaRegistration)';
+   const record = 'body: JSON.stringify({ action: "record", token: consentToken }), signal: AbortSignal.timeout(4000),\n        })';
+   assert.equal(reviewed.split(hook).length, 2);
+   assert.equal(reviewed.split(record + hook + '.catch(() => null);').length, 2);
+   reviewed = reviewed.replace(record + hook, record);
    assert.equal(reviewed.split(start + option + end).length, 2);
    reviewed = reviewed.replace(start + option + end, start + end);
  }

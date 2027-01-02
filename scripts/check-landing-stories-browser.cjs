@@ -126,7 +126,8 @@ const { chromium } = require('./test-browser-runtime.cjs');
       }
       await cta.click(); await page.waitForURL(origin + '/signup');
       await page.getByRole('button', { name: 'Google로 계속하기' }).waitFor();
-      assert.equal(await page.getByRole('checkbox').count(), 2);
+      assert.equal(await page.getByRole('checkbox').count(), 3);
+      assert.equal(await page.getByRole('checkbox', { name: '[선택] Meta 가입 전환 측정 동의', exact: true }).isChecked(), false);
       assert.equal(await page.getByRole('checkbox', { name: /이메일 광고성 정보 수신 동의/ }).isChecked(), false, 'Marketing consent unchanged');
       assert.equal(await page.getByRole('checkbox', { name: '[선택] 광고 효과 측정 동의', exact: true }).isChecked(), false);
       if (width === 390) {

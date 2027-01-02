@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { prepareMetaRegistration, markMetaRegistrationReady } from "@/lib/meta-registration-server";
 import { noteSignupChoice, finishSignupMeasurement } from "@/lib/signup-measurement-server";
 import { getRequestAuthContext } from "@/lib/supabase/request";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
       const token = createSignupEmailConsentToken({ consented: body.consented, provider: body.provider, email: body.provider === "email" ? body.email : "" });
       const result = NextResponse.json({ ok: true, token }, { headers: { "Cache-Control": "no-store" } });
       try { noteSignupChoice(request, result, token); } catch { /* Optional measurement. */ }
+      try { prepareMetaRegistration(request, result, token); } catch { /* Optional, independent consent. */ }
       return result;
     }
     if (body.action !== "record") return NextResponse.json({ ok: false }, { status: 400 });
@@ -28,7 +30,11 @@ export async function POST(request: Request) {
       if (authMode === "cookie") finishSignupMeasurement(request, user, body.token);
     } catch { /* This must never affect the existing email preference or signup. */ }
     await recordSignupEmailConsent(createAdminClient(), user, body.token);
-    return NextResponse.json({ ok: true });
+    const result = NextResponse.json({ ok: true }, { headers: { "Cache-Control": "private, no-store" } });
+    try {
+      if (authMode === "cookie") markMetaRegistrationReady(request, result, user, body.token);
+    } catch { /* Do not interfere with the existing signup response. */ }
+    return result;
   } catch {
     return NextResponse.json({ ok: false }, { status: 503 });
   }

@@ -44,6 +44,7 @@ function model(options={}){
  for(const p of ["signup-email-consent","signup-email-consent-server"])mod["@/lib/"+p]=load(path.join(root,"lib",p+".ts"));
  for(const p of ["signup-measurement","signup-measurement-server"])mod["@/lib/"+p]=load(path.join(root,"lib",p+".ts"));
  if(options.crash)mod["@/lib/signup-measurement-server"]={noteSignupChoice(){throw Error()},finishSignupMeasurement(){throw Error()}};
+ mod["@/lib/meta-registration-server"]=load(path.join(root,"lib","meta-registration-server.ts"));
  const prepareRoute=load(path.join(root,"app/api/signup/email-marketing/route.ts")).POST;
  const callback=load(path.join(root,"app/auth/callback/complete/route.ts")).GET;
  const settings=load(path.join(root,"app/api/adkeke/signup-measurement/route.ts"));

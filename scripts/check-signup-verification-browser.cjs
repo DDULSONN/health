@@ -42,7 +42,11 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
           throw Error('Unexpected mock auth action: ' + action);
         }
         if (url.pathname.startsWith('/api/')) {
-          calls.push({ action: url.pathname, body: req.postData() ? req.postDataJSON() : null });
+          calls.push({
+            action: url.pathname, body: req.postData() ? req.postDataJSON() : null,
+            measurement: req.headers()['x-gym-signup-measurement'],
+            metaRegistration: req.headers()['x-gym-meta-registration'],
+          });
           if (url.pathname === '/api/referrals/validate') {
             if (config.referralGate) await config.referralGate.promise;
             return route.fulfill({ json: { valid: config.referralValid !== false } });
@@ -73,29 +77,63 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
     const ready = page => page.getByRole('button', { name: '인증했어요 · 계속하기', exact: true }).waitFor();
     const marketing = page => page.getByRole('checkbox', { name: /이메일 광고성 정보 수신 동의/ });
     const measurement = page => page.getByRole('checkbox', { name: '[선택] 광고 효과 측정 동의', exact: true });
-    await run('email and measurement choices are independent before signup', {}, async ({ page, calls }) => {
-      const states = async () => [await marketing(page).isChecked(), await measurement(page).isChecked()];
-      assert.equal(await page.getByRole('checkbox').count(), 2);
-      assert.deepEqual(await states(), [false, false]);
+    const metaChoice = page => page.getByRole('checkbox', { name: '[선택] Meta 가입 전환 측정 동의', exact: true });
+    await run('email, internal measurement and Meta choices are independent before signup', { width: 320 }, async ({ page, calls }) => {
+      const states = async () => [await marketing(page).isChecked(), await measurement(page).isChecked(), await metaChoice(page).isChecked()];
+      assert.equal(await page.getByRole('checkbox').count(), 3);
+      assert.deepEqual(await states(), [false, false, false]);
+      assert.equal(await metaChoice(page).evaluate(el => el.required), false);
       await page.getByText('보기', { exact: true }).click();
       await page.getByText('접기', { exact: true }).click();
-      assert.deepEqual(await states(), [false, false]);
+      const notice = page.locator('#meta-registration-detail');
+      assert.equal(await notice.isVisible(), false);
+      await page.getByRole('button', { name: '자세히', exact: true }).click();
+      assert.equal(await notice.isVisible(), true);
+      assert.match(await notice.innerText(), /Meta Platforms, Inc\. \(미국\)/);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.getByRole('button', { name: '닫기', exact: true }).click();
+      assert.equal(await notice.isVisible(), false);
+      assert.deepEqual(await states(), [false, false, false]);
       await measurement(page).check();
-      assert.deepEqual(await states(), [false, true]);
+      assert.deepEqual(await states(), [false, true, false]);
       await marketing(page).check();
-      assert.deepEqual(await states(), [true, true]);
+      assert.deepEqual(await states(), [true, true, false]);
+      await metaChoice(page).check();
+      assert.deepEqual(await states(), [true, true, true]);
       await measurement(page).uncheck();
-      assert.deepEqual(await states(), [true, false]);
+      assert.deepEqual(await states(), [true, false, true]);
       await marketing(page).uncheck();
-      assert.deepEqual(await states(), [false, false]);
+      assert.deepEqual(await states(), [false, false, true]);
+      await metaChoice(page).uncheck();
+      assert.deepEqual(await states(), [false, false, false]);
       assert.equal(calls.filter(c => c.action === '/api/signup/email-marketing').length, 0);
     });
+    for (const [email, internal, meta] of [[false, false, true], [true, true, false], [true, true, true]]) {
+      await run('only selected signup headers are sent, choices ' + [email, internal, meta].join('/'), {}, async f => {
+        await fill(f.page);
+        await marketing(f.page).setChecked(email);
+        await measurement(f.page).setChecked(internal);
+        await metaChoice(f.page).check();
+        if (!meta) await metaChoice(f.page).uncheck();
+        await submit(f.page); await ready(f.page);
+        const requests = f.calls.filter(c => c.action === '/api/signup/email-marketing');
+        assert.equal(requests.length, 1);
+        assert.deepEqual(requests[0].body, { action: 'prepare', consented: email, provider: 'email', email: EMAIL });
+        assert.equal(requests[0].measurement, internal ? 'signup-v1' : undefined);
+        assert.equal(requests[0].metaRegistration, meta ? 'meta-registration-v1' : undefined);
+        assert.doesNotMatch(JSON.stringify(f.calls.find(c => c.action === 'signup').body), /meta-registration|signup-v1/);
+      });
+    }
     for (const [width, storage] of [[320, 'blocked'], [390, 'quota'], [1280, '']]) {
       await run(`signup remains successful with ${storage || 'normal'} storage at ${width}px`, { width, storage }, async f => {
         await fill(f.page);
         assert.equal(await marketing(f.page).isChecked(), false);
         assert.equal(await measurement(f.page).isChecked(), false);
+        assert.equal(await metaChoice(f.page).isChecked(), false);
         await submit(f.page); await ready(f.page);
+        const preparation = f.calls.find(c => c.action === '/api/signup/email-marketing');
+        assert.equal(preparation.metaRegistration, undefined);
+        assert.equal(preparation.measurement, undefined);
         assert.equal(f.count('signup'), 1); assert.equal(f.count('resend'), 0);
         await f.page.getByText(EMAIL, { exact: true }).waitFor();
         assert.ok(await f.page.getByRole('button', { name: /초 후 다시 보내기/ }).isDisabled());

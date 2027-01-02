@@ -1,11 +1,13 @@
 ﻿"use client";
 
 import Link from "next/link";
+import { requestMetaRegistration } from "@/lib/meta-registration-client";
 import { ONE_ON_ONE_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
 import { friendReturnPath } from "@/lib/friend-recommendation";
 import { datingAuthDestination, datingAuthReturn } from "@/lib/dating-auth-return";
 import SignupProgress from "@/components/dating/SignupProgress";
 import SignupMeasurementChoice from "@/components/SignupMeasurementChoice";
+import MetaRegistrationChoice from "@/components/MetaRegistrationChoice";
 import SignupStories from "@/components/SignupStories";
 import SignupEmailVerification from "@/components/SignupEmailVerification";
 import InAppAuthNotice from "@/components/InAppAuthNotice";
@@ -73,6 +75,7 @@ export default function SignupPage() {
   const [inAppBrowser, setInAppBrowser] = useState(false);
   const [emailMarketingConsent, setEmailMarketingConsent] = useState(false);
   const [measureSignup, setMeasureSignup] = useState(false);
+  const [metaRegistration, setMetaRegistration] = useState(false);
   const [referralFormOpen, setReferralFormOpen] = useState(false);
   const [referralCode, setReferralCode] = useState("");
   const [referralCodeStatus, setReferralCodeStatus] = useState<ReferralCodeStatus>("idle");
@@ -272,7 +275,7 @@ export default function SignupPage() {
         await fetch("/api/signup/email-marketing", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "record", token: consentToken }), signal: AbortSignal.timeout(4000),
-        }).catch(() => null);
+        }).then(requestMetaRegistration).catch(() => null);
       }
       const pending = newPendingSignup(normalized, cleanReferralCode);
       savePendingSignup(pending);
@@ -293,7 +296,7 @@ export default function SignupPage() {
   const prepareEmailConsent = async (provider: "email" | SocialProvider, targetEmail = ""): Promise<string | null> => {
     try {
       const response = await fetch("/api/signup/email-marketing", {
-        method: "POST", headers: { "Content-Type": "application/json", ...(measureSignup ? { "X-Gym-Signup-Measurement": "signup-v1" } : {}) },
+        method: "POST", headers: { "Content-Type": "application/json", ...(measureSignup ? { "X-Gym-Signup-Measurement": "signup-v1" } : {}), ...(metaRegistration ? { "X-Gym-Meta-Registration": "meta-registration-v1" } : {}) },
         body: JSON.stringify({ action: "prepare", consented: emailMarketingConsent, provider, email: targetEmail }),
         signal: AbortSignal.timeout(4000),
       });
@@ -402,6 +405,7 @@ export default function SignupPage() {
             </label>
             <p id="signup-email-consent-description" className="pb-1 text-[11px] leading-5 text-neutral-500">{EMAIL_CONSENT_DESCRIPTION}</p>
             <SignupMeasurementChoice checked={measureSignup} disabled={loading} onChange={setMeasureSignup} />
+            <MetaRegistrationChoice checked={metaRegistration} disabled={loading} onChange={setMetaRegistration} />
           </div>
 
           {emailFormOpen ? <form id="email-signup-form" onSubmit={handleSignup} className="space-y-3">

@@ -80,7 +80,8 @@ const draft={version:1,userId:'fixture-member',savedAt:Date.now(),step:1,targets
     assert.ok(await page.getByText(/두 분이 모두 수락한 뒤 유료 교환/).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:path.join(output,`privacy-${width}.png`),fullPage:true});
-    assert.equal(await page.getByRole('checkbox').count(),2);
+    assert.equal(await page.getByRole('checkbox').count(),3);
+    assert.equal(await page.getByRole('checkbox',{name:'[선택] Meta 가입 전환 측정 동의',exact:true}).isChecked(),false);
     assert.equal(await page.getByRole('checkbox',{name:/이메일 광고성 정보 수신 동의/}).isChecked(),false);
     assert.equal(await page.getByRole('checkbox',{name:'[선택] 광고 효과 측정 동의',exact:true}).isChecked(),false);
     await page.goto(origin+'/community/dating/cards?tab=one_on_one');await page.waitForLoadState('networkidle');

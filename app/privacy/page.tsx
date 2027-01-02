@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import LegalPageLayout from "@/components/LegalPageLayout";
+import MetaRegistrationNotice from "@/components/MetaRegistrationNotice";
 import { sajuVisible } from "@/lib/saju/visibility";
 
 export const metadata: Metadata = {
@@ -159,6 +160,8 @@ export default function PrivacyPage() {
             { item: "Resend", purpose: "서비스 안내 및 고객지원 이메일 발송", retention: "발송 목적 달성 또는 계약 종료 시까지" },
           ]}
         />
+        <h3 className="font-semibold text-neutral-900">Meta 가입 전환 측정 및 국외 이전(선택)</h3>
+        <MetaRegistrationNotice />
       </Section>
 
       <Section title="5. 사진, 신고, 관리자 열람">

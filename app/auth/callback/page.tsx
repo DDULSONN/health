@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { requestMetaRegistration } from "@/lib/meta-registration-client";
 import { useRouter } from "next/navigation";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
@@ -204,7 +205,7 @@ export default function AuthCallbackPage() {
               method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ action: "record", token: signupConsentToken }),
               signal: AbortSignal.timeout(4000),
-            }).catch(() => null);
+            }).then(requestMetaRegistration).catch(() => null);
           }
           if (active) router.replace(gatedNext);
           return;
