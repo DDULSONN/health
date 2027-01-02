@@ -12,7 +12,7 @@ const root=path.resolve(__dirname,'..');
    module:{rules:[{test:/\.tsx?$/,exclude:/node_modules/,use:path.join(__dirname,'fixtures/profile-ux-loader.cjs')}]}});
   compiler.run((error,stats)=>{compiler.close(()=>{});if(error||stats.hasErrors())reject(error||Error(stats.toString({all:false,errors:true})));else resolve();});
  });
- const cssRoot=path.join(root,'.next/static/css');
+ const cssRoot=process.env.PROFILE_UX_CSS_DIR || path.join(root,'.next/static/css');
  const css=fs.readdirSync(cssRoot).filter(p=>p.endsWith('.css')).map(p=>fs.readFileSync(path.join(cssRoot,p),'utf8')).join('\n');
  const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://localhost');

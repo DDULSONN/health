@@ -11,6 +11,11 @@ const withPWA = withPWAInit({
   disable: process.env.NODE_ENV === "development",
   runtimeCaching: [
     {
+      // A revoked invitation must not be restored from the generic offline page cache.
+      urlPattern: /^https?:\/\/[^/]+\/(?:love-test\/friends\/s|api\/(?:admin\/)?friend-style)(?:\/|[?#]|$)/i,
+      handler: "NetworkOnly",
+    },
+    {
       // Never replay a giveaway claim or an admin view from a different account.
       urlPattern: /^https?:\/\/[^/]+\/(?:api\/)?(?:admin\/)?events\/socks(?:\/|[?#]|$)/i,
       handler: "NetworkOnly",
@@ -90,6 +95,14 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/chat/one-on-one/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
+        source: "/love-test/friends/s/:path*",
         headers: [
           { key: "Cache-Control", value: "private, no-store" },
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },

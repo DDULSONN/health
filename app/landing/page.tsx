@@ -86,6 +86,14 @@ export default function LandingPage() {
             </span>
             <RunningHeart className={styles.heart} />
           </Link>
+          <Link href="/love-test/friends" prefetch={false}>
+            <span>
+              <small>친구가 보는 내 연애 스타일</small>
+              <strong>나, 연애하면 어떨 것 같아?</strong>
+              <b>친구에게 물어보기 <span aria-hidden="true">→</span></b>
+            </span>
+            <Image className={styles.heart} src="/mascot/jimnyang-guide-v2.webp" alt="" width={110} height={120} />
+          </Link>
           {sajuVisible ? <Link href="/saju" prefetch={false}>
             <span>
               <small>연애·결혼 사주</small>

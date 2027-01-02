@@ -6,6 +6,17 @@ export const dynamic = "force-dynamic";
 
 const TOOLS = [
   {
+    href: "/love-test/friends",
+    title: "친구가 보는 내 연애 스타일",
+    description: "익명 6문항 · 짐냥이 유형 비교",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+        <path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
+        <path d="M12 15 8 11a2.5 2.5 0 0 1 4-3 2.5 2.5 0 0 1 4 3Z" />
+      </svg>
+    ),
+  },
+  {
     href: "/love-test",
     title: "운동 연애 성향 테스트",
     description: "무료 12문항 · 친구와 비교",

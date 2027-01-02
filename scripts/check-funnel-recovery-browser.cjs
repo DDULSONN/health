@@ -65,6 +65,12 @@ const { chromium } = require('./test-browser-runtime.cjs');
           await route.fulfill({ status: verificationFails ? 400 : 200, json: verificationFails ?
             { error: '검증용 코드 불일치', phone_verified: false } : { phone_verified: true } }); return;
         }
+        if (url.pathname === '/api/admin/friend-style') {
+          assert.equal(req.method(), 'GET');
+          assert.ok(['1','7','30'].includes(url.searchParams.get('days')));
+          await route.fulfill({ json: { visitors: 81, fresh: 33, signups: 7, profiles: 4, firstRequests: 2 } });
+          return;
+        }
         assert.equal(url.pathname, '/api/admin/onboarding-funnel');
         assert.equal(req.method(), 'GET');
         if (adminMode === 'delay' && url.searchParams.get('days') === '30') { delayedRoute = route; signalDelayed(); return; }
@@ -73,6 +79,11 @@ const { chromium } = require('./test-browser-runtime.cjs');
         else await route.fulfill({ json: { available: true, summary: url.searchParams.get('days') === '1' ? { ...summary, counts: { joined: 0, verified: 0, profile: 0, one_on_one: 0, mutual: 0, exchanged: 0 } } : summary } });
       });
       await page.goto(origin + '/mypage?fixture=admin');
+      for (const [name, value] of [['신규 브라우저 추정','33'], ['실제 신규 가입','7']]) {
+        const metric = page.getByText(name, { exact: true }).locator('..').locator('dd');
+        await metric.waitFor();
+        assert.equal(await metric.innerText(), value);
+      }
       await page.getByText('68', { exact: false }).first().waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.getByText('입력·인증 중 막힌 지점', { exact: true }).click();
@@ -112,7 +123,7 @@ const { chromium } = require('./test-browser-runtime.cjs');
         passed++;
       }
       await page.goto(origin + '/phone-verification?fixture=phone');
-      await page.getByPlaceholder('01012345678').fill('01000000000');
+      await page.getByLabel('휴대폰 번호', { exact: true }).fill('01000000000');
       await page.getByRole('button', { name: '인증번호 받기', exact: true }).click();
       await page.getByText('이미 가입된 휴대폰 번호예요', { exact: true }).waitFor();
       assert.equal(writes.filter(w => w.path === '/api/mypage/phone-verification/send').length, 1);
@@ -120,7 +131,7 @@ const { chromium } = require('./test-browser-runtime.cjs');
       assert.deepEqual(errors, []); passed++;
       phoneMode = 'ok';
       await page.reload();
-      await page.getByPlaceholder('01012345678').fill('01000000000');
+      await page.getByLabel('휴대폰 번호', { exact: true }).fill('01000000000');
       await page.getByRole('button', { name: '인증번호 받기', exact: true }).click();
       await page.getByPlaceholder('인증번호', { exact: true }).fill('000000');
       await page.getByRole('button', { name: '확인', exact: true }).click();

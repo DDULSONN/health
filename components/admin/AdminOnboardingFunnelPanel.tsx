@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import FriendStyleMetrics from "./FriendStyleMetrics";
 import { FUNNEL_STAGES, PROFILE_STAGE_EVENTS, isFunnelSummary, type OnboardingEvent, type OnboardingFunnelSummary } from "@/lib/onboarding-funnel";
 
 const eventLabels: Partial<Record<OnboardingEvent, string>> = {
@@ -80,5 +81,6 @@ export default function AdminOnboardingFunnelPanel() {
       <p className="mt-3 text-[11px] leading-5 text-neutral-500">화면 기록 수집 시작: {new Date(data.tracking_since).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}. 수집 전·다른 작성 경로·전송 실패 기록은 포함되지 않아요. 입력 내용, 사진, 이메일, 전화번호는 통계에 저장하지 않아요.</p>
       <p className="mt-1 text-[11px] text-neutral-400">조회 기준: {new Date(data.measured_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</p>
     </>}
+    <FriendStyleMetrics key={days + ":" + version} days={days} version={version} />
   </section>;
 }
