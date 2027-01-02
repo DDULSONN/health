@@ -55,6 +55,7 @@ const unitFiles = [
   'test-dating-auto-review.cjs',
   'check-signup-verification.cjs',
   'check-signup-email-consent.cjs',
+  'check-signup-measurement.cjs',
   'check-home-performance.cjs',
   'check-home-one-on-one-resilience.cjs',
   'check-dating-read-recovery.cjs',

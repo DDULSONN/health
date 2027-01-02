@@ -5,6 +5,7 @@ import { ONE_ON_ONE_ONBOARDING_HREF } from "@/lib/dating-onboarding-entry";
 import { friendReturnPath } from "@/lib/friend-recommendation";
 import { datingAuthDestination, datingAuthReturn } from "@/lib/dating-auth-return";
 import SignupProgress from "@/components/dating/SignupProgress";
+import SignupMeasurementChoice from "@/components/SignupMeasurementChoice";
 import SignupStories from "@/components/SignupStories";
 import SignupEmailVerification from "@/components/SignupEmailVerification";
 import InAppAuthNotice from "@/components/InAppAuthNotice";
@@ -71,6 +72,7 @@ export default function SignupPage() {
   const [emailFormOpen, setEmailFormOpen] = useState(false);
   const [inAppBrowser, setInAppBrowser] = useState(false);
   const [emailMarketingConsent, setEmailMarketingConsent] = useState(false);
+  const [measureSignup, setMeasureSignup] = useState(false);
   const [referralFormOpen, setReferralFormOpen] = useState(false);
   const [referralCode, setReferralCode] = useState("");
   const [referralCodeStatus, setReferralCodeStatus] = useState<ReferralCodeStatus>("idle");
@@ -291,7 +293,7 @@ export default function SignupPage() {
   const prepareEmailConsent = async (provider: "email" | SocialProvider, targetEmail = ""): Promise<string | null> => {
     try {
       const response = await fetch("/api/signup/email-marketing", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", ...(measureSignup ? { "X-Gym-Signup-Measurement": "signup-v1" } : {}) },
         body: JSON.stringify({ action: "prepare", consented: emailMarketingConsent, provider, email: targetEmail }),
         signal: AbortSignal.timeout(4000),
       });
@@ -399,6 +401,7 @@ export default function SignupPage() {
               <span>{EMAIL_CONSENT_LABEL}</span>
             </label>
             <p id="signup-email-consent-description" className="pb-1 text-[11px] leading-5 text-neutral-500">{EMAIL_CONSENT_DESCRIPTION}</p>
+            <SignupMeasurementChoice checked={measureSignup} disabled={loading} onChange={setMeasureSignup} />
           </div>
 
           {emailFormOpen ? <form id="email-signup-form" onSubmit={handleSignup} className="space-y-3">

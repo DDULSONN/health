@@ -178,9 +178,11 @@ function withoutLovePassMypageAdditions(source) {
   // location, then run the unchanged payment and admin fingerprints.
   if (source.includes('MeasurementPreference')) {
     const lines = [
-      ['import MeasurementPreference from "@/components/MeasurementPreference";\n',
+      ['import MeasurementPreference from "@/components/MeasurementPreference";\n' +
+        'import SignupMeasurementPreference from "@/components/SignupMeasurementPreference";\n',
         'import AdminSupportAttention from "@/components/admin/AdminSupportAttention";'],
-      ['      {showSettingsSection && process.env.NEXT_PUBLIC_ADKEKE_PREFERENCES === "1" && <MeasurementPreference />}\n',
+      ['      {showSettingsSection && process.env.NEXT_PUBLIC_ADKEKE_PREFERENCES === "1" && <MeasurementPreference />}\n' +
+        '      {showSettingsSection && oneOnOneReplaceViewerId && <SignupMeasurementPreference key={oneOnOneReplaceViewerId} viewer={oneOnOneReplaceViewerId} />}\n',
         '      {showSettingsSection && (\n      <section className="mb-4 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs text-neutral-600">'],
     ];
     for (const [line, next] of lines) {

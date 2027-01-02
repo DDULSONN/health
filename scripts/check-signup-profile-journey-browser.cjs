@@ -31,7 +31,9 @@ const { startPreview } = require('./preview-profile-writing.cjs');
         assert.equal(await page.getByRole('list', { name: '시작 단계' }).locator('[aria-current="step"]').innerText(), (step === '회원가입' ? '' : '›') + step);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow');
         if (url === '/signup') {
-          assert.equal(await page.getByRole('checkbox').isChecked(), false, 'marketing remains optional and unchecked');
+          assert.equal(await page.getByRole('checkbox').count(), 2);
+          assert.equal(await page.getByRole('checkbox', { name: /이메일 광고성 정보 수신 동의/ }).isChecked(), false, 'marketing remains optional and unchecked');
+          assert.equal(await page.getByRole('checkbox', { name: '[선택] 광고 효과 측정 동의', exact: true }).isChecked(), false);
           assert.equal(await page.locator('input[type=password]').count(), 0, 'email form stays compact');
         } else if (url === phonePath) {
           assert.equal(await page.locator('body').innerText().then(text => text.includes('마지막 단계')), false);

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { noteSignupChoice, finishSignupMeasurement } from "@/lib/signup-measurement-server";
 import { getRequestAuthContext } from "@/lib/supabase/request";
 import { createAdminClient } from "@/lib/supabase/server";
 import { ensureAllowedMutationOrigin } from "@/lib/request-origin";
@@ -16,11 +17,16 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: false }, { status: 400 });
       }
       const token = createSignupEmailConsentToken({ consented: body.consented, provider: body.provider, email: body.provider === "email" ? body.email : "" });
-      return NextResponse.json({ ok: true, token }, { headers: { "Cache-Control": "no-store" } });
+      const result = NextResponse.json({ ok: true, token }, { headers: { "Cache-Control": "no-store" } });
+      try { noteSignupChoice(request, result, token); } catch { /* Optional measurement. */ }
+      return result;
     }
     if (body.action !== "record") return NextResponse.json({ ok: false }, { status: 400 });
-    const { user } = await getRequestAuthContext(request);
+    const { user, authMode } = await getRequestAuthContext(request);
     if (!user) return NextResponse.json({ ok: false }, { status: 401 });
+    try {
+      if (authMode === "cookie") finishSignupMeasurement(request, user, body.token);
+    } catch { /* This must never affect the existing email preference or signup. */ }
     await recordSignupEmailConsent(createAdminClient(), user, body.token);
     return NextResponse.json({ ok: true });
   } catch {

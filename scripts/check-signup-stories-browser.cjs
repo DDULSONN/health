@@ -30,7 +30,9 @@ const { chromium } = require('./test-browser-runtime.cjs');
       assert.equal(await page.getByRole('button', { name: /만남 후기 \d 크게 보기/ }).count(), 3, 'duplicate group hidden from assistive tech');
       const signupTop = await page.getByRole('button', { name: 'Google로 계속하기' }).boundingBox();
       const storiesTop = await stories.boundingBox(); assert.ok(storiesTop.y > signupTop.y);
-      assert.equal(await page.getByRole('checkbox').isChecked(), false);
+      assert.equal(await page.getByRole('checkbox').count(), 2);
+      assert.equal(await page.getByRole('checkbox', { name: /이메일 광고성 정보 수신 동의/ }).isChecked(), false);
+      assert.equal(await page.getByRole('checkbox', { name: '[선택] 광고 효과 측정 동의', exact: true }).isChecked(), false);
       // Move pointer away so desktop hover does not pause animation under the fixture viewport.
       await page.mouse.move(0, 0);
       const before = await page.locator('.signup-stories-track').evaluate(el => getComputedStyle(el).transform);

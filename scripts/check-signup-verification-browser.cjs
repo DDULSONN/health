@@ -71,9 +71,30 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
     }
     const submit = page => page.getByRole('button', { name: '이메일로 회원가입', exact: true }).click();
     const ready = page => page.getByRole('button', { name: '인증했어요 · 계속하기', exact: true }).waitFor();
+    const marketing = page => page.getByRole('checkbox', { name: /이메일 광고성 정보 수신 동의/ });
+    const measurement = page => page.getByRole('checkbox', { name: '[선택] 광고 효과 측정 동의', exact: true });
+    await run('email and measurement choices are independent before signup', {}, async ({ page, calls }) => {
+      const states = async () => [await marketing(page).isChecked(), await measurement(page).isChecked()];
+      assert.equal(await page.getByRole('checkbox').count(), 2);
+      assert.deepEqual(await states(), [false, false]);
+      await page.getByText('보기', { exact: true }).click();
+      await page.getByText('접기', { exact: true }).click();
+      assert.deepEqual(await states(), [false, false]);
+      await measurement(page).check();
+      assert.deepEqual(await states(), [false, true]);
+      await marketing(page).check();
+      assert.deepEqual(await states(), [true, true]);
+      await measurement(page).uncheck();
+      assert.deepEqual(await states(), [true, false]);
+      await marketing(page).uncheck();
+      assert.deepEqual(await states(), [false, false]);
+      assert.equal(calls.filter(c => c.action === '/api/signup/email-marketing').length, 0);
+    });
     for (const [width, storage] of [[320, 'blocked'], [390, 'quota'], [1280, '']]) {
       await run(`signup remains successful with ${storage || 'normal'} storage at ${width}px`, { width, storage }, async f => {
-        await fill(f.page); assert.equal(await f.page.getByRole('checkbox').isChecked(), false);
+        await fill(f.page);
+        assert.equal(await marketing(f.page).isChecked(), false);
+        assert.equal(await measurement(f.page).isChecked(), false);
         await submit(f.page); await ready(f.page);
         assert.equal(f.count('signup'), 1); assert.equal(f.count('resend'), 0);
         await f.page.getByText(EMAIL, { exact: true }).waitFor();
@@ -336,7 +357,9 @@ const sleepGate = () => { let release; const promise = new Promise(resolve => { 
       await f.page.getByRole('alert').filter({ hasText: 'Apple' }).waitFor(); assert.equal(f.count('oauth'), 2);
     });
     await run('consent recording failure does not invalidate a successful session signup', { state: { consentRecordAbort: true, user: confirmed, signupResult: { data: { user: confirmed, session: { user: confirmed } }, error: null } } }, async f => {
-      await fill(f.page); await f.page.getByRole('checkbox').check(); await submit(f.page);
+      await fill(f.page); await marketing(f.page).check();
+      assert.equal(await measurement(f.page).isChecked(), false);
+      await submit(f.page);
       await f.page.waitForFunction(() => window.fixtureRedirect?.startsWith('/phone-verification?'));
       assert.equal(f.count('signup'), 1);
       assert.equal(f.calls.find(c => c.action === 'signup').body.options.data.signup_email_consent_token, 'fixture-consent-true');
