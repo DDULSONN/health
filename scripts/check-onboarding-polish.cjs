@@ -10,7 +10,17 @@ function declarations(source,names){
   assert.equal(Object.keys(result).length,names.length);return result;
 }
 for(const [file,expected] of Object.entries(contract.files))test(file+' preserves reviewed save, validation and action handlers',()=>{
- const reviewed = require('./fixtures/love-pass-view-contract.cjs').withoutLovePassCardView(read(file), file);
+ let reviewed = require('./fixtures/love-pass-view-contract.cjs').withoutLovePassCardView(read(file), file);
+ if (file === 'app/signup/page.tsx') {
+   // Only the independently checked option may add this header on the existing
+   // prepare request. Pin its exact position, then verify the original hashes.
+   const start = 'method: "POST", headers: { "Content-Type": "application/json"';
+   const option = ', ...(measureSignup ? { "X-Gym-Signup-Measurement": "signup-v1" } : {})';
+   const end = ' },\n        body: JSON.stringify({ action: "prepare", consented: emailMarketingConsent, provider, email: targetEmail }),';
+   assert.equal(reviewed.split('X-Gym-Signup-Measurement').length, 2);
+   assert.equal(reviewed.split(start + option + end).length, 2);
+   reviewed = reviewed.replace(start + option + end, start + end);
+ }
  const raw = file === 'app/community/dating/cards/page.tsx' ? require('./fixtures/love-pass-payment-contract.cjs').withoutSingleCandidateHomeChanges(
    require('./fixtures/matching-participation-contract.cjs').withoutParticipationMetadata(
      require('./fixtures/contact-checkout-contract.cjs').withoutRequestMilestones(reviewed))) : reviewed;
